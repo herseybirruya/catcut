@@ -1,0 +1,14 @@
+{
+  "id": "peaceful_ride",
+  "title": "Huzurlu Motor Compilation",
+  "description": "Konuşma aramaz; motor ve manzara kliplerini müziğin ritmine göre akıcı şekilde dizer.",
+  "pacing": "chill",
+  "preferred_tags": ["motorcycle", "scenic", "sunset", "road"],
+  "pipeline": [
+    "proxy_maker",
+    "media_tagger",
+    "beat_detector",
+    "ai_director",
+    "renderer"
+  ]
+}

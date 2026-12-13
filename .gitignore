@@ -1,0 +1,60 @@
+# ---- Secrets (API keys live only in .env, written by the Settings drawer) ----
+.env
+.env.*
+*.env
+!.env.example
+
+# ---- Personal files (keep your own copies local) ----
+HANDOFF.md
+channel_dna.md
+# channel_dna.example.md IS committed: it is the public template
+
+# ---- Generated workspace: proxies, renders, caches, plans, logs ----
+workspace/
+outputs/
+proxies/
+exports/
+*.log
+
+# ---- Personal media: footage, intro/outro bumpers, music library ----
+music/
+*.mp4
+*.MP4
+*.mov
+*.MOV
+*.m4v
+*.mkv
+*.avi
+*.mts
+*.MTS
+*.mp3
+*.wav
+*.m4a
+*.aac
+*.flac
+*.ogg
+*.lrf
+*.LRF
+
+# ---- Python ----
+.venv/
+venv/
+env/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+
+# ---- OS / editor clutter ----
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*.tmp
+
+# ---- Personal meme clips (blocks/meme_library.py) ----
+assets/memes/*
+!assets/memes/README.txt
+!assets/memes/.gitkeep

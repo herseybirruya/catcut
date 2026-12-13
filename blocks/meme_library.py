@@ -1,0 +1,311 @@
+"""meme_library: the local meme cutaway library in assets/memes/ (tag once, cache forever).
+
+- `list_memes(project_root, workspace_dir)`: every .mp4/.mov/.webm/.gif in assets/memes/ with its
+  ffprobe duration, merged with the cached label/tags from workspace/memes_index.json.
+- `index_memes(project_root, workspace_dir, settings)`: each new (or changed) clip gets ONE
+  lightweight Gemini Vision call on a single representative frame -> short `label` + 3-5 mood
+  tags (awkward, shock, laugh, fail...). Without a Gemini key (or on an API error) the label
+  and tags come from the filename; such entries are retried once a key is available.
+
+Memes are referenced from edit_plan.json as `"meme_after": {"file": "assets/memes/x.mp4",
+"max_sec": 3.0}` (rendered by blocks/renderer.py). The folder is auto-created with a README and
+its clips are git-ignored, so personal meme files never reach GitHub.
+
+CLI:  python -m blocks.meme_library [list|index] [--json]
+"""
+import argparse
+import json
+import re
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+# Auto-rendered by the UI settings drawer. Read from settings["meme_library"].
+SETTINGS_SCHEMA = {
+    "ai_tagging": {"type": "bool", "default": True,
+                   "label": "Tag new memes with Gemini Vision (one frame, one call per clip)"},
+    "max_tags": {"type": "number", "default": 5, "label": "Mood tags per meme (3-5)"},
+}
+ROOT = Path(__file__).resolve().parent.parent
+MEMES_DIR = Path("assets") / "memes"
+INDEX_FILE = "memes_index.json"
+EXTS = (".mp4", ".mov", ".webm", ".gif")
+GITIGNORE_BLOCK = ("# ---- Personal meme clips (blocks/meme_library.py) ----\n"
+                   "assets/memes/*\n!assets/memes/README.txt\n!assets/memes/.gitkeep\n")
+README = ("Drop short meme / reaction clips here (.mp4 .mov .webm .gif, ideally 1-5 s).\n"
+          "Index them with:  python -m blocks.meme_library index\n"
+          "Use one after a scene in workspace/edit_plan.json:\n"
+          '  "meme_after": {"file": "assets/memes/<name>.mp4", "max_sec": 3.0}\n'
+          "These clips are git-ignored (personal media), only this README is committed.\n")
+MOODS = ("awkward", "shock", "laugh", "fail", "cringe", "facepalm", "wow", "sad", "angry",
+         "confused", "win", "celebrate", "suspense", "dramatic", "sarcastic", "deadpan",
+         "panic", "silence", "applause", "nope")
+# filename words -> mood (fallback tagging without an API key)
+WORD_MOODS = {"awkward": "awkward", "blink": "awkward", "stare": "awkward", "cricket": "silence",
+              "shock": "shock", "surpris": "shock", "omg": "shock", "gasp": "shock",
+              "wow": "wow", "laugh": "laugh", "lol": "laugh", "haha": "laugh", "lmao": "laugh",
+              "fail": "fail", "bruh": "fail", "oops": "fail", "cringe": "cringe",
+              "facepalm": "facepalm", "sad": "sad", "cry": "sad", "violin": "sad",
+              "angry": "angry", "rage": "angry", "confus": "confused", "what": "confused",
+              "huh": "confused", "win": "win", "success": "win", "nice": "win",
+              "party": "celebrate", "celebrat": "celebrate", "dance": "celebrate",
+              "suspense": "suspense", "dun": "dramatic", "drama": "dramatic",
+              "zoom": "dramatic", "sarcas": "sarcastic", "slow_clap": "sarcastic",
+              "deadpan": "deadpan", "panic": "panic", "run": "panic", "nope": "nope",
+              "no": "nope", "clap": "applause", "applause": "applause"}
+PROMPT = ("This is a frame from a short meme / reaction clip a video editor drops in as a "
+          "comedic cutaway. Return JSON with 'label': a short lowercase English label (2-5 "
+          "words, e.g. 'awkward side blink') and 'tags': {n} lowercase single-word mood tags "
+          "for when to use it, preferably from {moods}.")
+
+
+def _cfg(settings):
+    user = (settings or {}).get("meme_library", {})
+    return {k: user.get(k, v["default"]) for k, v in SETTINGS_SCHEMA.items()}
+
+
+# ---------------------------------------------------------------- folder / index -----------
+def ensure_meme_folder(project_root=ROOT):
+    """Create assets/memes/ (with README.txt + .gitkeep) and make sure its clips are
+    git-ignored. Idempotent. Returns the folder path."""
+    root = Path(project_root)
+    folder = root / MEMES_DIR
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / ".gitkeep").touch(exist_ok=True)
+    if not (folder / "README.txt").exists():
+        (folder / "README.txt").write_text(README, encoding="utf-8")
+    gi = root / ".gitignore"
+    try:
+        text = gi.read_text(encoding="utf-8") if gi.exists() else ""
+        if "assets/memes/*" not in text.splitlines():
+            gi.write_text(text + ("\n" if text and not text.endswith("\n") else "")
+                          + ("\n" if text else "") + GITIGNORE_BLOCK, encoding="utf-8")
+    except OSError as e:
+        print(f"[meme_library] WARNING: could not update .gitignore: {e}")
+    return folder
+
+
+def _load_index(workspace_dir):
+    try:
+        data = json.loads((Path(workspace_dir) / INDEX_FILE).read_text(encoding="utf-8"))
+        return data if isinstance(data.get("memes"), dict) else {"memes": {}}
+    except (OSError, ValueError, AttributeError):
+        return {"memes": {}}
+
+
+def _save_index(workspace_dir, data):
+    path = Path(workspace_dir) / INDEX_FILE
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(path)
+
+
+def _sig(path):
+    st = path.stat()
+    return {"size": st.st_size, "mtime": round(st.st_mtime, 3)}
+
+
+def _duration(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                          "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout
+    try:
+        return round(float(out.strip()), 3)
+    except ValueError:
+        return None
+
+
+def _scan(project_root):
+    folder = ensure_meme_folder(project_root)
+    return sorted((p for p in folder.iterdir()
+                   if p.is_file() and p.suffix.lower() in EXTS and not p.name.startswith(".")),
+                  key=lambda p: p.name.lower())
+
+
+def _key(path, project_root):
+    """Index key = the path used in edit_plan.json (relative to the project, forward slashes)."""
+    return path.relative_to(Path(project_root)).as_posix()
+
+
+def list_memes(project_root=ROOT, workspace_dir=None):
+    """[{file, name, duration, label, tags, indexed, source}] for every meme clip on disk.
+    `indexed` is False for new or changed files (not yet tagged)."""
+    project_root = Path(project_root)
+    data = _load_index(workspace_dir or project_root / "workspace")
+    out = []
+    for p in _scan(project_root):
+        key, entry = _key(p, project_root), None
+        cached = data["memes"].get(key) or {}
+        if cached.get("sig") == _sig(p):
+            entry = cached
+        out.append({"file": key, "name": p.name,
+                    "duration": (entry or {}).get("duration") or _duration(p),
+                    "label": (entry or {}).get("label") or _filename_label(p),
+                    "tags": (entry or {}).get("tags") or [],
+                    "indexed": entry is not None,
+                    "source": (entry or {}).get("source")})
+    return out
+
+
+# ---------------------------------------------------------------- tagging ------------------
+def _words(path):
+    return [w for w in re.split(r"[^a-z0-9]+", path.stem.lower()) if w]
+
+
+def _filename_label(path):
+    return " ".join(_words(path)) or path.stem
+
+
+def _filename_tags(path, n):
+    stem = "_".join(_words(path))
+    tags = []
+    for word, mood in WORD_MOODS.items():
+        hit = word in _words(path) if len(word) <= 3 else word in stem
+        if hit and mood not in tags:
+            tags.append(mood)
+    for filler in ("reaction", "funny", "cutaway"):  # always 3+ tags
+        if len(tags) >= 3:
+            break
+        if filler not in tags:
+            tags.append(filler)
+    return tags[:n]
+
+
+def _frame_jpeg(path, duration, tmp_dir):
+    """One representative frame (middle of the clip, 480 px wide) as JPEG bytes, or None."""
+    dst = Path(tmp_dir) / "frame.jpg"
+    at = max(0.0, (duration or 0) / 2)
+    for ss in (at, 0.0):  # some GIFs/webm refuse a seek: retry from the first frame
+        r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{ss:.3f}", "-i", str(path),
+                            "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4", str(dst)],
+                           capture_output=True)
+        if r.returncode == 0 and dst.is_file() and dst.stat().st_size:
+            return dst.read_bytes()
+    return None
+
+
+def _gemini_tags(provider, jpeg, n):
+    """ONE Gemini Vision call on a single frame -> (label, tags)."""
+    from google.genai import types
+    schema = {"type": "object",
+              "properties": {"label": {"type": "string"},
+                             "tags": {"type": "array", "items": {"type": "string"}}},
+              "required": ["label", "tags"]}
+    resp = provider.client.models.generate_content(
+        model=provider.model,
+        contents=[types.Part.from_bytes(data=jpeg, mime_type="image/jpeg"),
+                  PROMPT.format(n=n, moods=", ".join(MOODS))],
+        config=types.GenerateContentConfig(
+            response_mime_type="application/json", response_schema=schema, temperature=0.2,
+            media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW))
+    data = json.loads(resp.text)
+    tags = [str(t).strip().lower().lstrip("#").replace(" ", "_") for t in data.get("tags", [])]
+    tags = list(dict.fromkeys(t for t in tags if t))[:n]
+    label = " ".join(str(data.get("label", "")).split())[:60]
+    if not label or not tags:
+        raise ValueError("empty label/tags in response")
+    return label.lower(), tags
+
+
+def index_memes(project_root=ROOT, workspace_dir=None, settings=None):
+    """Tag every new/changed meme once (Gemini on one frame, filename fallback) and save
+    workspace/memes_index.json. Entries of deleted files are pruned. Returns list_memes()."""
+    project_root = Path(project_root)
+    workspace_dir = Path(workspace_dir or project_root / "workspace")
+    cfg = _cfg(settings)
+    n = min(max(int(cfg["max_tags"]), 3), 5)
+    data = _load_index(workspace_dir)
+    files = _scan(project_root)
+    keys = {_key(p, project_root) for p in files}
+    pruned = [k for k in data["memes"] if k not in keys]
+    for k in pruned:
+        data["memes"].pop(k)
+    provider, why = None, "AI tagging disabled in settings"
+    stale, retry = [], []  # new/changed files | filename-fallback entries (retried with a key)
+    for p in files:
+        cached = data["memes"].get(_key(p, project_root)) or {}
+        if cached.get("sig") != _sig(p):
+            stale.append(p)
+        elif cached.get("source") == "filename":
+            retry.append(p)
+    if (stale or retry) and cfg["ai_tagging"]:
+        try:
+            from providers import get_provider  # lazy: no API client unless there is work
+            provider = get_provider(settings or {}, "gemini")
+        except Exception as e:  # no key / SDK missing
+            why = str(e).splitlines()[0][:120] if str(e) else type(e).__name__
+    todo = stale + (retry if provider else [])
+    print(f"[meme_library] {len(files)} meme(s) in {MEMES_DIR.as_posix()}/, "
+          f"{len(todo)} to index" + (f", {len(pruned)} removed" if pruned else ""))
+    if todo and provider is None:
+        print(f"[meme_library] Gemini unavailable ({why}): filename-based labels/tags")
+    changed = bool(pruned)
+    for p in todo:
+        key = _key(p, project_root)
+        dur = _duration(p)
+        label, tags, source = _filename_label(p), _filename_tags(p, n), "filename"
+        if provider:
+            with tempfile.TemporaryDirectory() as tmp:
+                jpeg = _frame_jpeg(p, dur, tmp)
+            try:
+                if not jpeg:
+                    raise RuntimeError("could not extract a frame")
+                label, tags = _gemini_tags(provider, jpeg, n)
+                source = "gemini"
+            except Exception as e:
+                print(f"[meme_library] {p.name}: Gemini tagging failed "
+                      f"({str(e).splitlines()[0][:100] if str(e) else type(e).__name__}), "
+                      f"filename fallback")
+        data["memes"][key] = {"sig": _sig(p), "duration": dur, "label": label, "tags": tags,
+                              "source": source}
+        changed = True
+        print(f"[meme_library] {p.name}: '{label}' {' '.join('#' + t for t in tags)} "
+              f"[{source}]")
+        _save_index(workspace_dir, data)  # incremental
+    if changed or not (workspace_dir / INDEX_FILE).exists():
+        _save_index(workspace_dir, data)
+    return list_memes(project_root, workspace_dir)
+
+
+def run(settings, mode, input_dir, workspace, index):
+    """Orchestrator entry point: index new memes (media_index.json is untouched)."""
+    index_memes(ROOT, workspace, settings)
+    return index
+
+
+# ---------------------------------------------------------------- CLI ----------------------
+def _main(argv=None):
+    ap = argparse.ArgumentParser(prog="python -m blocks.meme_library",
+                                 description="List / index meme cutaway clips in assets/memes/.")
+    ap.add_argument("action", nargs="?", choices=("list", "index"), default="list")
+    ap.add_argument("--project", default=str(ROOT), help="project folder (default: this repo)")
+    ap.add_argument("--workspace", default=None, help="workspace folder (default: <project>/"
+                                                      "workspace)")
+    ap.add_argument("--json", action="store_true", help="print the result as JSON")
+    a = ap.parse_args(argv)
+    project = Path(a.project).expanduser().resolve()
+    workspace = Path(a.workspace).expanduser().resolve() if a.workspace else project / "workspace"
+    if a.action == "index":
+        try:
+            settings = json.loads((project / "settings.json").read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            settings = {}
+        memes = index_memes(project, workspace, settings)
+    else:
+        memes = list_memes(project, workspace)
+    if a.json:
+        print(json.dumps(memes, indent=2, ensure_ascii=False))
+    elif not memes:
+        print(f"[meme_library] no memes yet: drop .mp4/.mov/.webm/.gif clips into "
+              f"{(project / MEMES_DIR).as_posix()}/")
+    else:
+        for m in memes:
+            dur = f"{m['duration']:.1f}s" if m["duration"] else "?s"
+            tags = " ".join("#" + t for t in m["tags"]) or "(not indexed)"
+            print(f"  {m['file']:<40} {dur:>6}  {m['label']:<28} {tags}")
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(_main())

@@ -1,0 +1,15 @@
+{
+  "id": "cinematic_vlog",
+  "title": "Cinematic Vlog",
+  "description": "Konuşmaları temizler, hikayeyi kurar, araya etiketli B-roll ve ritimli müzik ekler.",
+  "pacing": "balanced",
+  "speech_dominant": true,
+  "pipeline": [
+    "proxy_maker",
+    "transcriber",
+    "media_tagger",
+    "beat_detector",
+    "ai_director",
+    "renderer"
+  ]
+}

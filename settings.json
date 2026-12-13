@@ -1,0 +1,137 @@
+{
+  "general": {
+    "language": "tr",
+    "default_ai_provider": "gemini",
+    "revision_ai_provider": "claude",
+    "external_assets_folder": "/Volumes/SSD/VideoAssets"
+  },
+  "intro": {
+    "enabled": true,
+    "file_path": "/Users/herseybirruya/Desktop/ai-video-studio/intro_final.mp4"
+  },
+  "outro": {
+    "enabled": true,
+    "file_path": "/Users/herseybirruya/Desktop/ai-video-studio/outro.mp4"
+  },
+  "audio": {
+    "music_folder": "/Users/herseybirruya/Desktop/ai-video-studio/music",
+    "ducking_level_percent": 20,
+    "beat_sync_enabled": true,
+    "mute_broll_audio": true,
+    "music_source": "hybrid",
+    "music_during_speech": "off",
+    "mastering_enabled": true,
+    "target_lufs": -14,
+    "broll_music_volume": 0.42
+  },
+  "video": {
+    "auto_exposure": true
+  },
+  "visuals": {
+    "lut_preset": "warm_sunset",
+    "subtitles_enabled": true,
+    "subtitle_style": "clean_minimal"
+  },
+  "storage": {
+    "proxy_resolution": "360p",
+    "auto_flag_bad_clips": true
+  },
+  "ai": {
+    "gemini_model": "gemini-3.5-flash-lite"
+  },
+  "transcriber": {
+    "language": "tr",
+    "whisper_model": "large-v3-turbo"
+  },
+  "media_tagger": {
+    "enabled": true,
+    "max_tags": 8
+  },
+  "beat_detector": {
+    "enabled": true,
+    "vibe": "auto",
+    "playlist_size": 3,
+    "api_cache_folder": "music/api_cache"
+  },
+  "ai_director": {
+    "target_chapter_minutes": 5,
+    "max_shaky_clip_seconds": 4,
+    "speech_pad_before_sec": 0.15,
+    "speech_pad_after_sec": 0.4,
+    "max_speech_gap_sec": 0.7,
+    "max_consecutive_broll_sec": 18,
+    "min_speech_ratio": 0.6,
+    "min_broll_duration_sec": 2.5,
+    "min_scene_duration_sec": 2.0,
+    "opening_lookback_sec": 5.0,
+    "reaction_buffer_sec": 0.75,
+    "playbook_path": "editing_playbook.md",
+    "channel_dna_path": "channel_dna.md",
+    "topic_keywords": {
+      "moon": [
+        "moon",
+        "full moon",
+        "moonlight",
+        "dolunay",
+        "ay ışığı",
+        "mehtap"
+      ],
+      "boat": [
+        "boat",
+        "ferry",
+        "tekne",
+        "sürat teknesi",
+        "vapur",
+        "feribot"
+      ],
+      "motorcycle": [
+        "motorbike",
+        "motorcycle",
+        "scooter",
+        "motosiklet",
+        "motor"
+      ],
+      "beach": [
+        "beach",
+        "plaj",
+        "sahil",
+        "kumsal"
+      ],
+      "market": [
+        "market",
+        "night market",
+        "bazaar",
+        "gece pazar",
+        "pazar yeri"
+      ],
+      "fire": [
+        "fire",
+        "fire show",
+        "ateş",
+        "ateş şov"
+      ],
+      "sunset": [
+        "sunset",
+        "gün batımı"
+      ],
+      "food": [
+        "street food",
+        "sokak yemeği"
+      ]
+    }
+  },
+  "renderer": {
+    "draft_mode": true,
+    "final_resolution": "1080p",
+    "fps": 30
+  },
+  "publish_kit": {
+    "thumbnail_mode": "ai_design",
+    "image_model": "gemini-3.1-flash-image",
+    "playbook_path": "publishing_playbook.md"
+  },
+  "reels_maker": {
+    "banner_duration": "full"
+  },
+  "final_resolution": "2160p"
+}

@@ -1,0 +1,2595 @@
+<!doctype html>
+<html lang="tr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CatCut</title>
+<style>
+  /* ===== CatCut — Midnight Cherry / Sunset. Tweak the theme here. ===== */
+  :root {
+    --bg: #130e16; --card: #1b1420; --line: #30253a; --field: #150f19;
+    --ink: #f4eee8; --muted: #a397ad;
+    --cherry: #b51d4c; --coral: #e85d4a;
+    --grad: linear-gradient(135deg, var(--cherry), var(--coral));
+    --accent: var(--coral); --glow: rgba(232, 93, 74, .28);
+    --ok: #5cc98f; --err: #ff6b7a; --run: #e85d4a; --idle: #a397ad;
+  }
+  html { font-size: 100%; }
+  html[data-fs="1"] { font-size: 118%; }
+  html[data-fs="2"] { font-size: 138%; }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; background: var(--bg); color: var(--ink);
+    background-image: radial-gradient(900px 400px at 50% -120px, rgba(181, 29, 76, .16), transparent);
+    font: .9375rem/1.5 -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; padding: 36px 24px 80px; display: flex; flex-direction: column; gap: 22px; }
+  header { display: flex; align-items: center; gap: 12px; }
+  .hctl { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--field); }
+  .seg button { background: transparent; color: var(--muted); padding: 5px 11px; font-size: .8rem; font-weight: 600; border-radius: 0; justify-content: center; }
+  .seg button + button { border-left: 1px solid var(--line); }
+  .seg button:hover { color: var(--ink); }
+  .seg button.on { background: var(--grad); color: #fff; }
+  .seg.fs button:nth-child(1) { font-size: .8rem; } .seg.fs button:nth-child(2) { font-size: .95rem; } .seg.fs button:nth-child(3) { font-size: 1.1rem; }
+  header .logo { width: 34px; height: 34px; color: var(--coral); flex: none; }
+  header h1 { font-size: 1.375rem; font-weight: 650; margin: 0; letter-spacing: -.01em; line-height: 1.1; }
+  header h1 b { background: var(--grad); -webkit-background-clip: text; background-clip: text; color: transparent; }
+  header .sub { color: var(--muted); font-size: 0.8125rem; display: block; }
+  svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+
+  .card { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 24px; transition: box-shadow .4s, border-color .4s; }
+  .card h2 { margin: 0 0 16px; font-size: 0.75rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
+  .card.pulse { animation: glow 1.8s ease-out; }
+  @keyframes glow { 0% { box-shadow: 0 0 0 0 var(--glow); border-color: var(--coral); } 40% { box-shadow: 0 0 32px 4px var(--glow); border-color: var(--coral); } 100% { box-shadow: 0 0 0 0 transparent; } }
+
+  label.f { display: block; font-size: 0.8125rem; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
+  input[type=text], input[type=password], select {
+    width: 100%; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--line);
+    background: var(--field); color: var(--ink); font: inherit; outline: none;
+  }
+  input[type=text]:focus, input[type=password]:focus, select:focus { border-color: var(--coral); box-shadow: 0 0 0 3px var(--glow); }
+  .field { margin-bottom: 16px; }
+  .mode-desc { font-size: 0.8125rem; color: var(--muted); margin-top: 6px; min-height: 20px; }
+
+  button { font: inherit; cursor: pointer; border: 0; display: inline-flex; align-items: center; gap: 8px; color: inherit; }
+  .primary {
+    background: var(--grad); color: #fff; font-weight: 600; box-shadow: 0 6px 24px -8px var(--glow);
+    padding: 13px 22px; border-radius: 12px; width: 100%; justify-content: center; font-size: 1rem;
+  }
+  .primary.sm { width: auto; font-size: 0.875rem; padding: 10px 18px; }
+  .primary:hover:not(:disabled) { filter: brightness(1.1); }
+  .primary:disabled, .secondary:disabled { opacity: .45; cursor: not-allowed; }
+  .secondary { background: transparent; border: 1px solid var(--coral); color: var(--coral); padding: 10px 18px; border-radius: 12px; font-size: 0.875rem; font-weight: 600; }
+  .secondary:hover:not(:disabled) { background: rgba(232, 93, 74, .12); }
+  .ghost { background: transparent; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); font-size: 0.8125rem; }
+  .ghost:hover { color: var(--ink); border-color: var(--muted); }
+
+  #smodal { position: fixed; inset: 0; background: rgba(8,5,11,.82); display: none; align-items: center; justify-content: center; z-index: 55; padding: 24px; }
+  #smodal.open { display: flex; }
+  #smodal .mbox { width: min(640px, 100%); max-height: 90vh; overflow: auto; padding: 22px; }
+  #smodal .shead { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
+  #smodal .shead h3 { margin: 0; font-size: 1.05rem; flex: 1; display: flex; align-items: center; gap: 10px; }
+  #settings-btn { position: relative; background: var(--field); border: 1px solid var(--line); color: var(--ink); border-radius: 10px; padding: 5px 12px; font-size: .8rem; font-weight: 600; }
+  #settings-btn:hover { border-color: var(--coral); color: var(--coral); }
+  .kdot { display: none; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 50%; background: #f0b04a; box-shadow: 0 0 0 2px var(--bg), 0 0 8px rgba(240,176,74,.7); }
+  .kdot.on { display: block; }
+  .scene .grip { cursor: grab; color: var(--muted); letter-spacing: -2px; font-weight: 700; user-select: none; padding: 0 2px; }
+  .scene[draggable=true] { cursor: grab; }
+  .scene.dragging { opacity: .35; }
+  .scene.drop-target { border-color: var(--coral); border-style: dashed; box-shadow: 0 0 0 2px var(--glow); }
+  .scenes.drop-end { outline: 2px dashed var(--coral); outline-offset: 4px; border-radius: 10px; }
+  .scene.locked { cursor: not-allowed; }
+  .ov .nudge { padding: 2px 8px; font-size: .72rem; }
+  .pctl button.pmute { padding: 3px 8px; }
+  .pctl button svg.i { width: 17px; height: 17px; display: block; }
+  details.fold > summary { cursor: pointer; font-size: 0.8125rem; font-weight: 600; color: var(--muted); list-style: none; display: flex; align-items: center; gap: 8px; }
+  details.fold > summary::-webkit-details-marker { display: none; }
+  .qs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; margin-top: 14px; }
+  @media (max-width: 640px) { .qs-grid { grid-template-columns: 1fr; } }
+  .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.875rem; }
+  .row select { width: auto; padding: 6px 10px; font-size: 0.8125rem; }
+  .switch { position: relative; width: 38px; height: 22px; flex: none; }
+  .switch input { opacity: 0; width: 0; height: 0; }
+  .switch span { position: absolute; inset: 0; background: #382e44; border-radius: 22px; transition: .15s; cursor: pointer; }
+  .switch span::before { content: ""; position: absolute; width: 16px; height: 16px; left: 3px; top: 3px; background: #f4eee8; border-radius: 50%; transition: .15s; }
+  .switch input:checked + span { background: var(--grad); }
+  .switch input:checked + span::before { transform: translateX(16px); }
+  .saved { font-size: 0.75rem; color: var(--ok); opacity: 0; transition: opacity .2s; }
+  .saved.on { opacity: 1; }
+
+  .keybox { margin-top: 18px; padding-top: 14px; border-top: 1px dashed var(--line); }
+  .keybox .krow { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+  .keybox input { flex: 1; min-width: 180px; }
+  .kstat { font-size: .78rem; margin-top: 6px; color: var(--muted); }
+  .kstat.ok { color: var(--ok); }
+  .pbar { height: 12px; border-radius: 999px; background: var(--field); border: 1px solid var(--line); overflow: hidden; margin-bottom: 14px; }
+  .pbar > i { display: block; height: 100%; width: 0; background: var(--grad); border-radius: 999px; transition: width .6s ease; }
+  .pbar.error > i { background: var(--err); }
+  .pstage { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 1rem; font-weight: 600; }
+  .pstage .pct { color: var(--coral); font-variant-numeric: tabular-nums; }
+  .vwrap { position: relative; }
+  .vwrap .clickcap { position: absolute; left: 0; right: 0; top: 0; bottom: 0; cursor: pointer; background: transparent; }
+  .vwrap .player { border-radius: 12px 12px 0 0; }
+  .pctl { display: flex; align-items: center; gap: 10px; padding: 8px 10px; background: var(--field); border: 1px solid var(--line); border-top: 0; border-radius: 0 0 12px 12px; }
+  .pctl button { background: transparent; border: 1px solid var(--line); color: var(--ink); border-radius: 8px; padding: 3px 10px; font-size: .8rem; line-height: 1.5; justify-content: center; min-width: 34px; }
+  .pctl button:hover { border-color: var(--coral); color: var(--coral); }
+  .pseek { position: relative; flex: 1; height: 14px; cursor: pointer; touch-action: none; user-select: none; }
+  .pseek::before { content: ""; position: absolute; left: 0; right: 0; top: 4px; height: 6px; border-radius: 6px; background: #382e44; }
+  .pseek .pfill { position: absolute; left: 0; top: 4px; height: 6px; border-radius: 6px; background: var(--grad); width: 0; pointer-events: none; }
+  .pseek .pknob { position: absolute; top: 0; width: 14px; height: 14px; margin-left: -7px; border-radius: 50%; background: #fff; box-shadow: 0 1px 4px #000a; left: 0; pointer-events: none; }
+  .pseek.drag .pknob { background: var(--coral); }
+  .ptime { font-size: .75rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .pvol { width: 70px; accent-color: var(--coral); }
+  .ghost:disabled, .tfoot .ghost:disabled { opacity: .4; cursor: not-allowed; }
+  .klabel { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-bottom: 6px; }
+  .klabel label.f { margin-bottom: 0; }
+  .kbadge { background: rgba(92,201,143,.1); border: 1px solid rgba(92,201,143,.4); color: var(--ok); border-radius: 999px; padding: 1px 10px; font-size: .72rem; font-weight: 600; }
+  .kbadge:hover { background: rgba(92,201,143,.2); }
+  #kmodal { position: fixed; inset: 0; background: rgba(8,5,11,.82); display: none; align-items: center; justify-content: center; z-index: 65; padding: 24px; }
+  #kmodal.open { display: flex; }
+  #kmodal .mbox { width: min(520px, 100%); padding: 22px; }
+  #kmodal h3 { margin: 0 0 12px; font-size: 1.05rem; }
+  #kmodal ol { margin: 0 0 16px; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: .875rem; }
+  #kmodal code { background: var(--field); padding: 1px 6px; border-radius: 5px; font-size: .8rem; }
+  .moved-note { color: var(--coral); font-size: .75rem; font-weight: 600; }
+  #tvideo { cursor: pointer; }
+  .ctag { display: inline-block; padding: 1px 8px; margin: 0 4px 2px 0; border-radius: 999px; font-size: .72rem; font-weight: 600; border: 1px solid transparent; }
+  .keynote { margin-top: 10px; padding: 8px 12px; border-radius: 10px; background: rgba(232,93,74,.08); border: 1px solid rgba(232,93,74,.25); color: var(--ink); font-size: .8rem; }
+  .status-bar { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; }
+  .badge { display: inline-flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 999px; font-size: 0.8125rem; font-weight: 600; background: #261c2e; }
+  .badge::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--idle); }
+  .badge.running { color: var(--run); } .badge.running::before { background: var(--run); animation: pulse 1.1s infinite; }
+  .badge.done { color: var(--ok); } .badge.done::before { background: var(--ok); }
+  .badge.error { color: var(--err); } .badge.error::before { background: var(--err); }
+  @keyframes pulse { 50% { opacity: .25; } }
+  .elapsed { font-size: 0.8125rem; color: var(--muted); font-variant-numeric: tabular-nums; }
+  .last-line { font-size: 0.8125rem; color: var(--muted); flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .toggle-log { margin-left: auto; }
+  .toggle-log svg { transition: transform .15s; }
+  .toggle-log.open svg:last-child { transform: rotate(180deg); }
+  #log {
+    display: none; margin-top: 16px; background: #0f0b12; border: 1px solid var(--line); border-radius: 10px;
+    padding: 14px; height: 280px; overflow: auto; white-space: pre-wrap; word-break: break-word;
+    font: .78rem/1.55 ui-monospace, "SF Mono", Menlo, monospace; color: #cfc8d6;
+  }
+  #log.open { display: block; }
+  #log .err { color: #ff8b9a; } #log .ui { color: #7d7387; } #log .ok { color: #7fd6a2; }
+
+  .player { width: 100%; border-radius: 12px; background: #000; aspect-ratio: 16/9; display: block; }
+  .empty { aspect-ratio: 16/9; border-radius: 12px; border: 1px dashed var(--line); display: flex; align-items: center; justify-content: center; color: var(--muted); }
+  .fresh { display: none; align-items: center; gap: 8px; margin-bottom: 12px; padding: 8px 14px; border-radius: 10px; font-size: 0.8125rem; font-weight: 600; color: #fff; background: var(--grad); width: fit-content; }
+  .fresh.on { display: inline-flex; }
+  .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; align-items: center; }
+  .pill { background: #221b2b; color: var(--ink); padding: 7px 14px; border-radius: 999px; font-size: 0.8125rem; border: 1px solid var(--line); }
+  .pill small { color: var(--muted); margin-left: 6px; font-size: 0.6875rem; }
+  .pill:hover { border-color: var(--coral); }
+  .pill.active { background: var(--grad); border-color: transparent; color: #fff; }
+  .pill.active small { color: rgba(255,255,255,.8); }
+  .meta { font-size: 0.75rem; color: var(--muted); margin-top: 12px; }
+  #toasts { position: fixed; right: 24px; bottom: 24px; display: flex; flex-direction: column; gap: 10px; z-index: 50; align-items: flex-end; pointer-events: none; }
+  .toast { pointer-events: auto; display: flex; align-items: center; gap: 12px; max-width: 380px; background: #2a1620; border: 1px solid var(--err); color: var(--ink); padding: 12px 16px; border-radius: 12px; font-size: 0.875rem; box-shadow: 0 14px 36px rgba(0,0,0,.55); animation: tin .22s ease-out; }
+  .toast.good { background: #1d1620; border-color: var(--coral); }
+  .toast.info { background: #1d1620; border-color: var(--line); }
+  .toast.out { opacity: 0; transform: translateY(8px); transition: .25s; }
+  .toast .tbtn { background: var(--grad); color: #fff; font-weight: 600; font-size: 0.8125rem; padding: 6px 12px; border-radius: 8px; white-space: nowrap; }
+  .toast .tx { background: transparent; color: var(--muted); padding: 0 2px; font-size: 1rem; }
+  @keyframes tin { from { opacity: 0; transform: translateY(10px); } }
+
+  .spin { width: 14px; height: 14px; border-radius: 50%; border: 2px solid rgba(255,255,255,.35); border-top-color: #fff; animation: rot .8s linear infinite; flex: none; }
+  @keyframes rot { to { transform: rotate(360deg); } }
+  .apply-status { font-size: 0.8125rem; color: var(--coral); font-variant-numeric: tabular-nums; font-weight: 600; display: inline-flex; align-items: center; gap: 8px; }
+  .apply-status .spin { border-color: rgba(232,93,74,.3); border-top-color: var(--coral); }
+  .primary.running:disabled { opacity: .85; cursor: progress; }
+  .primary.confirm { background: linear-gradient(135deg, #8f1238, var(--cherry)); }
+
+  /* preview modal */
+  #modal { position: fixed; inset: 0; background: rgba(8,5,11,.82); display: none; align-items: center; justify-content: center; z-index: 60; padding: 24px; }
+  #modal.open { display: flex; }
+  .mbox { width: min(860px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+  .mhead { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 0.8125rem; color: var(--muted); }
+  .mhead b { color: var(--ink); font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mhead .star-btn { background: transparent; border: 1px solid var(--line); color: var(--muted); padding: 5px 11px; border-radius: 9px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
+  .mhead .star-btn:hover { border-color: #ffc15e; color: #ffc15e; }
+  .mhead .star-btn.on { border-color: #ffc15e; color: #ffc15e; background: rgba(255,193,94,.12); }
+  .mhead label { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; }
+  #mvideo { width: 100%; max-height: 70vh; background: #000; border-radius: 10px; display: block; }
+  .pbtn { background: transparent; border: 1px solid var(--line); color: var(--coral); border-radius: 8px; padding: 2px 8px; font-size: 0.75rem; line-height: 1.5; flex: none; }
+  .pbtn:disabled { opacity: .35; cursor: not-allowed; }
+  .pbtn:hover:not(:disabled) { border-color: var(--coral); background: rgba(232,93,74,.12); }
+
+  /* clips */
+  .clip-list { display: flex; flex-direction: column; gap: 6px; margin-top: 14px; max-height: 340px; overflow: auto; }
+  .clip { display: flex; align-items: center; gap: 12px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+  .clip .nm { font-size: 0.8125rem; font-weight: 500; min-width: 0; flex: 1; }
+  .clip .nm div:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clip .sub { font-size: 0.71875rem; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .clip select { width: auto; padding: 4px 8px; font-size: 0.75rem; }
+  .star { background: transparent; font-size: 1.25rem; line-height: 1; color: #4a3f55; padding: 2px 4px; }
+  .star.on { color: #ffc15e; text-shadow: 0 0 12px rgba(255, 193, 94, .5); }
+  .count { color: var(--coral); }
+
+  /* scenes */
+  .chap { margin-top: 18px; }
+  .chap h3 { margin: 0 0 8px; font-size: 0.875rem; font-weight: 600; }
+  .chap h3 span { color: var(--muted); font-weight: 400; font-size: 0.75rem; margin-left: 6px; }
+  .scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
+  .scene { background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; transition: opacity .15s; }
+  .scene.off { opacity: .35; }
+  .scene.off .txt { text-decoration: line-through; }
+  .scene .top { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--muted); }
+  .tag-type { padding: 1px 8px; border-radius: 999px; font-weight: 600; font-size: 0.6875rem; background: #2b2233; color: var(--ink); }
+  .tag-type.a_roll { background: rgba(181, 29, 76, .35); }
+  .tag-type.b_roll { background: rgba(232, 93, 74, .22); }
+  .scene .txt { font-size: 0.78125rem; min-height: 36px; color: var(--ink); overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+  .scene button.rm { font-size: 0.75rem; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line); color: var(--muted); justify-content: center; background: transparent; }
+  .scene button.rm:hover { border-color: var(--coral); color: var(--ink); }
+  .nowbar { display: none; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); flex-direction: column; gap: 8px; }
+  .nowbar.on { display: flex; }
+  .nowbar .nb-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.8125rem; min-width: 0; }
+  .nowbar .nb-lbl { font-size: 0.6875rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--coral); }
+  .nowbar .nb-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.78125rem; }
+  .nowbar .nb-snip { color: var(--ink); font-size: 0.78125rem; flex: 1; min-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nowbar .nb-ctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .nowbar .ghost, .nowbar .primary.sm { padding: 6px 11px; font-size: 0.78125rem; }
+  .nowbar .nb-rm.on { border-color: var(--coral); color: var(--coral); }
+  .nowbar .nb-sp { display: none; }
+  .nowbar .nb-ctl { justify-content: space-between; row-gap: 8px; }
+  .nowbar .nb-row2 { border-top: 1px solid var(--line); padding-top: 8px; }
+  .nowbar .nb-row2 .nb-grp.left { margin-right: auto; }
+  .done-sum { display: none; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--coral); border-radius: 12px; background: rgba(232,93,74,.08); font-size: 0.875rem; }
+  .done-sum.on { display: flex; }
+  .done-sum code { font-family: ui-monospace, Menlo, Consolas, monospace; color: var(--ink); }
+  .done-sum .ghost { padding: 6px 11px; font-size: 0.78125rem; margin-left: auto; }
+  .nowbar .nb-grp { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .nowbar .nb-grp.right { margin-left: auto; justify-content: flex-end; }
+  .nowbar #nb-tune { border-color: var(--coral); background: rgba(232,93,74,.12); color: var(--ink); font-weight: 600; }
+  .nowbar #nb-tune:hover:not(:disabled) { background: rgba(232,93,74,.24); box-shadow: 0 0 0 3px var(--glow); }
+  .cancel-job { padding: 5px 11px; font-size: 0.78125rem; border-color: var(--err); color: var(--err); display: none; }
+  .cancel-job.on { display: inline-flex; }
+  .cancel-job:hover:not(:disabled) { background: rgba(255,90,90,.12); }
+  details.drawer > summary { cursor: pointer; list-style: none; font-size: 0.9375rem; font-weight: 600; display: flex; align-items: center; gap: 8px; padding: 11px 16px; border: 1px solid var(--coral); border-radius: 999px; background: rgba(232,93,74,.07); transition: background .15s, box-shadow .15s, transform .1s; user-select: none; }
+  details.drawer > summary:hover { background: rgba(232,93,74,.18); box-shadow: 0 0 0 3px var(--glow); }
+  details.drawer > summary:active { transform: scale(.995); }
+  details.drawer > summary .dhint { margin-left: auto; font-size: .75rem; font-weight: 600; color: var(--coral); text-transform: uppercase; letter-spacing: .06em; }
+  details.drawer[open] > summary { margin-bottom: 14px; background: rgba(232,93,74,.14); }
+  details.drawer > summary::-webkit-details-marker { display: none; }
+  details.drawer > summary .arr { display: inline-block; transition: transform .15s; color: var(--coral); }
+  details.drawer[open] > summary .arr { transform: rotate(90deg); }
+  details.drawer > summary .cnt { color: var(--coral); font-weight: 500; font-size: 0.8125rem; }
+  .nowbar .mv { color: var(--ink); }
+  .scene.playing { border-color: var(--coral); box-shadow: 0 0 0 2px var(--glow); }
+  /* fine-tune modal */
+  #tune { position: fixed; inset: 0; background: rgba(6,4,9,.82); display: none; align-items: center; justify-content: center; z-index: 45; padding: 24px; }
+  #tune.open { display: flex; }
+  #tune .mbox { width: min(1040px, 100%); max-height: 92vh; overflow: auto; display: flex; flex-direction: column; gap: 14px; }
+  .tgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 14px 22px; align-items: start; }
+  .tgrid .tsec { min-width: 0; }
+  .tcol { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  @media (max-width: 760px) { .tgrid { grid-template-columns: 1fr; } }
+  #tvideo { width: 100%; max-height: 38vh; background: #000; border-radius: 10px; display: block; }
+  #tbarwrap { position: relative; padding: 0 0; }
+  #tbar { position: relative; display: flex; height: 44px; border-radius: 10px; overflow: hidden; cursor: pointer; user-select: none; touch-action: none; border: 1px solid #4a3f55; box-shadow: inset 0 0 0 1px #0004; }
+  #tbar:hover { border-color: var(--coral); }
+  #tbar .z { position: relative; display: flex; align-items: center; justify-content: center; overflow: hidden; font-size: 0.6875rem; white-space: nowrap; min-width: 0; }
+  #tbar .z span { position: relative; z-index: 1; padding: 0 4px; overflow: hidden; text-overflow: ellipsis; }
+  #tbar .z1, #tbar .z3 { background: #2a2433; color: var(--muted); }
+  #tbar .z2 { background: var(--grad); color: #fff; font-weight: 600; }
+  #tbar .z1 { border-right: 1px solid #0006; }
+  #tbar .cutband { position: absolute; top: 0; bottom: 0; background: repeating-linear-gradient(45deg, rgba(200,20,30,.75) 0 4px, rgba(60,0,10,.7) 4px 8px); border-left: 1px solid #fff8; border-right: 1px solid #fff8; display: none; }
+  #tneedle { position: absolute; top: -3px; bottom: -3px; width: 3px; background: #fff; box-shadow: 0 0 8px #fff, 0 0 0 1px #0007; left: 0; pointer-events: none; z-index: 3; border-radius: 2px; }
+  #tneedle::before { content: ""; position: absolute; top: -2px; left: 50%; width: 13px; height: 13px; margin-left: -6.5px; background: #fff; border-radius: 50%; box-shadow: 0 1px 4px #000a; }
+  #tbar.drag #tneedle::before { background: var(--coral); }
+  .tkeys { font-size: 0.6875rem; color: var(--muted); }
+  .tkeys kbd { font: inherit; padding: 0 5px; border: 1px solid var(--line); border-radius: 5px; background: var(--field); }
+  .tctl { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: -6px; }
+  .zpill { padding: 2px 10px; border-radius: 999px; font-size: 0.75rem; background: #2a2433; color: var(--muted); }
+  .zpill.main { background: var(--grad); color: #fff; }
+  .warn { color: #f0b04a; font-size: 0.75rem; margin: 4px 0; }
+  .ttop { position: sticky; top: -14px; z-index: 5; background: var(--card); padding: 14px 0 8px; margin: -14px 0 0; display: flex; flex-direction: column; gap: 10px; }
+  #tune #tvideo { max-height: 34vh; object-fit: contain; }
+  .tacc { display: flex; flex-direction: column; gap: 8px; }
+  .acc { border: 1px solid var(--line); border-radius: 12px; background: rgba(255,255,255,.02); }
+  .acch { all: unset; box-sizing: border-box; display: flex; align-items: center; gap: 8px; width: 100%; padding: 10px 12px; cursor: pointer; font-size: .8125rem; font-weight: 600; color: var(--ink); }
+  .acch:hover { background: rgba(255,255,255,.04); border-radius: 12px; }
+  .acch:focus-visible { outline: 2px solid var(--coral); }
+  .accar { display: inline-block; transition: transform .2s ease; color: var(--muted); }
+  .acc.open .accar { transform: rotate(90deg); }
+  .acct { flex: 1; min-width: 0; }
+  .accbd { font-size: .72rem; font-weight: 600; color: var(--muted); padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line); white-space: nowrap; max-width: 40%; overflow: hidden; text-overflow: ellipsis; }
+  .accbd:empty { display: none; }
+  .accbd.on { color: #fff; background: var(--grad); border-color: transparent; }
+  .accb { display: grid; grid-template-rows: 0fr; transition: grid-template-rows .25s ease; }
+  .acc.open .accb { grid-template-rows: 1fr; }
+  .accin { overflow: hidden; min-height: 0; padding: 0 12px; }
+  .acc.open .accin { padding: 2px 12px 12px; }
+  .splitrow button { font-weight: 700; }
+  .tsec { border-top: 1px solid var(--line); padding-top: 12px; }
+  .tsec h4 { margin: 0 0 8px; font-size: 0.75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 4px 3px 10px; border-radius: 999px; border: 1px dashed var(--line); color: var(--muted); font-size: 0.75rem; cursor: pointer; max-width: 100%; }
+  .chip:hover { border-color: var(--coral); color: var(--ink); }
+  .chip .ct { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 260px; }
+  .chip small { font-variant-numeric: tabular-nums; opacity: .7; }
+  .trow { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; font-size: 0.8125rem; margin-bottom: 8px; }
+  .trow b { min-width: 64px; font-weight: 600; }
+  .trow input[type=number] { width: 84px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink); font: inherit; }
+  .tvwrap { overflow: hidden; border-radius: 10px; background: #000; line-height: 0; }
+  .tvwrap #tvideo { transition: transform .15s ease, filter .15s ease; transform-origin: center center; border-radius: 0; }
+  .tvwrap.fx-punch #tvideo { transform: scale(1.2); }
+  .tvwrap.fx-bw #tvideo { filter: grayscale(1) contrast(1.18) brightness(0.96); }
+  .fxprev { padding: 5px 12px; font-size: .75rem; border-radius: 999px; }
+  .privb { font-size: .68rem; margin-left: 4px; padding: 1px 7px; border-radius: 999px; border: 1px solid rgba(240,176,74,.5); background: rgba(240,176,74,.1); color: #f0b04a; cursor: help; white-space: nowrap; font-weight: 600; }
+  .fxrow { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
+  .fxrow .pill { padding: 5px 12px; }
+  .fxb { font-size: .72rem; margin-left: 4px; opacity: .9; cursor: help; }
+  .memegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; max-height: 190px; overflow: auto; margin-bottom: 8px; }
+  .memecard { text-align: left; background: #221b2b; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; color: var(--ink); font-size: .75rem; display: flex; flex-direction: column; gap: 2px; cursor: pointer; position: relative; }
+  .memecard:hover { border-color: var(--coral); }
+  .memecard.sel { border-color: var(--coral); box-shadow: 0 0 0 1px var(--coral) inset; background: rgba(255,120,90,.1); }
+  .memecard b { font-weight: 600; padding-right: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .memecard small { color: var(--muted); font-size: .68rem; }
+  .memecard .mprev { position: absolute; top: 4px; right: 4px; padding: 0 7px; border-radius: 999px; background: transparent; border: 1px solid var(--line); color: var(--ink); font-size: .7rem; cursor: pointer; }
+  .memeprev { max-width: 100%; max-height: 150px; border-radius: 8px; margin-bottom: 8px; display: block; }
+  .ov { display: flex; align-items: center; gap: 8px; font-size: 0.78125rem; padding: 5px 8px; border: 1px solid var(--line); border-radius: 9px; margin-bottom: 6px; }
+  .ov .pbtn { padding: 2px 10px; }
+  .ov .ot { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--muted); }
+  .tfoot { position: sticky; bottom: 0; z-index: 5; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin: 0 -14px -14px; padding: 12px 14px; border-top: 1px solid var(--line); background: rgba(27,20,32,.94); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); border-radius: 0 0 16px 16px; }
+  .tfoot .linkbtn { background: transparent; color: var(--muted); font-size: 0.78125rem; text-decoration: underline; text-underline-offset: 3px; padding: 6px 4px; }
+  .tfoot .linkbtn:hover:not(:disabled) { color: var(--coral); }
+  .tfoot .linkbtn:disabled { opacity: .45; cursor: not-allowed; }
+  .tfoot .sp { flex: 1; }
+  .primary.pending { box-shadow: 0 0 0 2px var(--glow), 0 6px 24px -6px var(--glow); animation: pend 1.8s ease-in-out infinite; }
+  @keyframes pend { 50% { box-shadow: 0 0 0 5px rgba(232,93,74,.2), 0 6px 24px -6px var(--glow); } }
+  .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; align-items: center; }
+  .hint { font-size: 0.75rem; color: var(--muted); }
+
+  .card.slim { padding-top: 10px; padding-bottom: 10px; }
+  .card.slim details.fold > summary { font-size: .85rem; color: var(--ink); }
+  .ks-bar { margin-top: 10px; display: flex; gap: 8px; }
+  .ks-bar .ghost { font-size: .78rem; padding: 4px 12px; }
+  .row .qnote { flex-basis: 100%; font-size: .72rem; color: var(--muted); margin-top: -4px; }
+  .row.wrapn { flex-wrap: wrap; }
+  .pthumbs button.sel { border-color: var(--coral); box-shadow: 0 0 0 3px var(--glow); }
+  .pthumbs .zoom { position: absolute; right: 6px; top: 6px; background: rgba(0,0,0,.65); color: #fff; border-radius: 6px; padding: 1px 7px; font-size: .75rem; cursor: zoom-in; }
+  .pthumbs .zoom:hover { background: var(--coral); }
+  .dsg { border: 1px solid var(--coral); border-radius: 12px; padding: 12px 14px; background: var(--field); margin-bottom: 12px; }
+  .dsg .pin { width: 100%; }
+  .dsg .qf { display: flex; flex-wrap: wrap; gap: 6px; margin: 8px 0; }
+  .dsg .qf button, .dsg .dmode button { background: #2b2233; border: 1px solid var(--line); color: var(--ink); border-radius: 999px; padding: 2px 11px; font-size: .75rem; }
+  .dsg .qf button:hover, .dsg .dmode button.on { border-color: var(--coral); color: var(--coral); }
+  .dsg .drow { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; }
+  .dsg .dmode { display: flex; gap: 6px; flex-wrap: wrap; }
+  .dsg .dres { margin-top: 12px; display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
+  .dsg .dres img { width: min(100%, 340px); aspect-ratio: 16/9; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }
+  .rhookrow { display: flex; gap: 8px; align-items: center; }
+  .rhookrow .pin { flex: 1; min-width: 0; }
+  /* ===== Publish & Reels ===== */
+  details.fold > summary svg.i { transition: transform .15s; transform: rotate(-90deg); }
+  details.fold[open] > summary svg.i { transform: none; }
+  #pub-card .phead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 0 4px; }
+  #pub-card .phead .sp { flex: 1; }
+  #pub-card .secondary.sm, #pub-card .primary.sm { white-space: nowrap; }
+  .pbadge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border-radius: 999px; font-size: .72rem; font-weight: 600; background: #261c2e; color: var(--muted); border: 1px solid var(--line); }
+  .pbadge.ok { color: var(--ok); border-color: rgba(92,201,143,.4); }
+  .pbadge.warn { color: #f0b04a; border-color: rgba(240,176,74,.4); }
+  .psec { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
+  .psec h4 { margin: 0 0 10px; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 10px; }
+  .psec h4 .sp { flex: 1; }
+  .ptitles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  @media (max-width: 700px) { .ptitles { grid-template-columns: 1fr; } }
+  .ptitle { position: relative; display: block; text-align: left; width: 100%; padding: 9px 34px 9px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); color: var(--ink); font-size: .85rem; font-weight: 500; line-height: 1.35; cursor: pointer; }
+  .ptitle:hover { border-color: var(--coral); background: rgba(232,93,74,.08); }
+  .ptitle.sel { border-color: var(--coral); box-shadow: 0 0 0 2px var(--glow); }
+  .ptitle .cp { position: absolute; right: 10px; top: 9px; opacity: 0; transition: opacity .12s; color: var(--coral); font-size: .85rem; }
+  .ptitle:hover .cp, .ptitle:focus-visible .cp { opacity: 1; }
+  .langpill { display: inline-flex; border: 1px solid var(--line); border-radius: 999px; overflow: hidden; text-transform: none; letter-spacing: 0; }
+  .langpill button { background: transparent; border: 0; color: var(--muted); padding: 1px 9px; font-size: .68rem; font-weight: 700; cursor: pointer; }
+  .langpill button.on { background: var(--coral); color: #fff; }
+  .pcopy { background: transparent; border: 1px solid var(--line); color: var(--coral); padding: 5px 12px; border-radius: 8px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
+  .pcopy:hover { border-color: var(--coral); background: rgba(232,93,74,.12); }
+  .tagbar { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 5px 8px 5px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: .8rem; }
+  .tagbar .sp { flex: 1; }
+  .tagbar .pcopy { padding: 3px 10px; font-size: .74rem; }
+  .tagbar .tgl { background: transparent; border: 0; color: var(--muted); font-size: .72rem; cursor: pointer; text-decoration: underline; }
+  .tagbar .tgl:hover { color: var(--ink); }
+  textarea.ptext { width: 100%; min-height: 190px; resize: vertical; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--ink); font: .8125rem/1.55 ui-monospace, "SF Mono", Menlo, monospace; outline: none; }
+  textarea.ptext:focus, .pin:focus { border-color: var(--coral); box-shadow: 0 0 0 3px var(--glow); outline: none; }
+  .ptags { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+  .ptag { padding: 2px 10px; border-radius: 999px; background: #2b2233; font-size: .75rem; color: var(--ink); }
+  .pthumbs { display: flex; flex-wrap: nowrap; gap: 10px; margin-bottom: 12px; overflow-x: auto; overflow-y: hidden; padding: 4px 2px 10px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #3a2f45 transparent; }
+  .pthumbs::-webkit-scrollbar { height: 8px; }
+  .pthumbs::-webkit-scrollbar-track { background: transparent; }
+  .pthumbs::-webkit-scrollbar-thumb { background: #3a2f45; border-radius: 8px; }
+  .pthumbs::-webkit-scrollbar-thumb:hover { background: var(--coral); }
+  .pthumbs button { flex: 0 0 172px; scroll-snap-align: start; transition: transform .12s; }
+  .pthumbs button:hover { transform: translateY(-2px); }
+  .pthumbs button { padding: 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #000; display: block; position: relative; }
+  .pthumbs button:hover { border-color: var(--coral); box-shadow: 0 0 0 2px var(--glow); }
+  .pthumbs img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; }
+  .pthumbs small { position: absolute; left: 6px; bottom: 6px; background: rgba(0,0,0,.65); color: #fff; padding: 1px 7px; border-radius: 6px; font-size: .68rem; }
+  .pempty { padding: 18px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); text-align: center; font-size: .85rem; }
+  .pwarn { margin-top: 10px; padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(240,176,74,.45); background: rgba(240,176,74,.08); color: #f0b04a; font-size: .78rem; }
+  .rcands { display: flex; flex-wrap: nowrap; gap: 10px; margin-top: 12px; overflow-x: auto; overflow-y: hidden; padding: 4px 2px 10px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #3a2f45 transparent; }
+  .rcands .rcand { flex: 0 0 220px; width: 220px; scroll-snap-align: start; padding: 10px; gap: 4px; }
+  .rcand { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); width: 100%; }
+  .rcand:hover { border-color: var(--muted); }
+  .rcand.sel { border-color: var(--coral); box-shadow: 0 0 0 2px var(--glow); }
+  .rcand .rt { display: flex; align-items: center; gap: 8px; width: 100%; font-weight: 600; font-size: .85rem; }
+  .rcand .rt span { flex: 1; min-width: 0; }
+  .score { padding: 1px 9px; border-radius: 999px; background: var(--grad); color: #fff; font-size: .72rem; font-weight: 700; flex: none; }
+  .rcand .rm { font-size: .72rem; color: var(--muted); }
+  .rcand { position: relative; }
+  .rcand.manual { border-style: dashed; }
+  .mbadge { padding: 1px 9px; border-radius: 999px; border: 1px solid rgba(240,176,74,.5); color: #f0b04a; background: rgba(240,176,74,.1); font-size: .68rem; font-weight: 700; flex: none; }
+  .rdel { flex: none; width: 22px; height: 22px; display: inline-flex; align-items: center; justify-content: center; border-radius: 50%; color: var(--muted); font-size: .72rem; cursor: pointer; border: 1px solid transparent; }
+  .rdel:hover { color: #ff7a6b; border-color: rgba(255,122,107,.5); background: rgba(255,90,90,.1); }
+  .rdel.off { opacity: .35; cursor: not-allowed; }
+  .markgrp { display: inline-flex; align-items: center; gap: 4px; }
+  #mark-btn.marking { background: var(--grad); color: #fff; border-color: transparent; box-shadow: 0 0 0 3px var(--glow); font-variant-numeric: tabular-nums; }
+  #mark-x { padding: 4px 9px; font-size: .75rem; border-radius: 999px; }
+  .rcand .rh { font-size: .78rem; font-style: italic; color: var(--ink); opacity: .85; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .reditor { display: grid; grid-template-columns: 280px 1fr; gap: 22px; margin-top: 16px; align-items: start; }
+  @media (max-width: 760px) { .reditor { grid-template-columns: 1fr; } }
+  .rctl { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+  .pin { width: 100%; padding: 9px 12px; border-radius: 10px; border: 1px solid var(--line); background: var(--field); color: var(--ink); font: inherit; }
+  .rctl .seg button { flex: 1; padding: 7px 12px; }
+  .rctl .seg { display: flex; }
+  .rchk { display: flex; align-items: center; gap: 8px; font-size: .875rem; cursor: pointer; }
+  .rchk input { accent-color: var(--coral); width: 16px; height: 16px; }
+  .rcues { margin-top: 8px; }
+  .rcues > summary { cursor: pointer; font-size: .8rem; color: var(--coral); font-weight: 600; list-style: none; }
+  .rcues > summary::-webkit-details-marker { display: none; }
+  .cuelist { max-height: 240px; overflow: auto; margin: 8px 0; display: flex; flex-direction: column; gap: 5px; }
+  .cue { display: flex; align-items: center; gap: 8px; }
+  .cue time { font-size: .68rem; color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; min-width: 82px; }
+  .cue input { padding: 5px 9px; font-size: .8125rem; }
+  .ractions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .ractions button { padding: 10px 14px; font-size: .85rem; border-radius: 11px; justify-content: center; }
+  .rview { display: flex; flex-direction: column; gap: 8px; align-items: stretch; }
+  .rview .vb { display: flex; gap: 6px; flex-wrap: wrap; }
+  .rview .pill { padding: 4px 12px; font-size: .75rem; }
+  .rvid .vwrap { display: flex; justify-content: center; background: #000; border-radius: 12px 12px 0 0; }
+  .rvid .vwrap .player { height: min(460px, 70vh); width: auto; max-width: 100%; aspect-ratio: 9/16; border-radius: 0; }
+  .rvid .pvol, .rvid .pspd { display: none; }
+  .rvid .empty { aspect-ratio: 9/16; max-height: 460px; margin: 0 auto; width: 70%; text-align: center; padding: 12px; font-size: .8rem; }
+  #imodal { position: fixed; inset: 0; background: rgba(8,5,11,.88); display: none; align-items: center; justify-content: center; z-index: 62; padding: 24px; cursor: zoom-out; }
+  #imodal.open { display: flex; }
+  #imodal img { max-width: 100%; max-height: 90vh; border-radius: 10px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute">
+  <symbol id="i-play" viewBox="0 0 24 24"><polygon points="6 4 20 12 6 20 6 4"/></symbol>
+  <symbol id="i-chev" viewBox="0 0 24 24"><polyline points="6 9 12 15 18 9"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></symbol>
+  <symbol id="i-sliders" viewBox="0 0 24 24"><line x1="4" y1="6" x2="20" y2="6"/><line x1="4" y1="12" x2="20" y2="12"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="9" cy="6" r="2" fill="#1b1420"/><circle cx="15" cy="12" r="2" fill="#1b1420"/><circle cx="8" cy="18" r="2" fill="#1b1420"/></symbol>
+  <symbol id="i-film" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><line x1="8" y1="4" x2="8" y2="20"/><line x1="16" y1="4" x2="16" y2="20"/></symbol>
+  <symbol id="i-vol" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.5 8.5a5 5 0 0 1 0 7"/><path d="M19 5a10 10 0 0 1 0 14"/></symbol>
+  <symbol id="i-mute" viewBox="0 0 24 24"><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="22" y1="9" x2="16" y2="15"/><line x1="16" y1="9" x2="22" y2="15"/></symbol>
+  <symbol id="i-term" viewBox="0 0 24 24"><polyline points="5 8 10 12 5 16"/><line x1="12" y1="17" x2="19" y2="17"/></symbol>
+</svg>
+
+<main>
+  <header>
+    <svg class="logo" viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path d="M8 20 L8 7 L16 13 Q20 12 24 13 L32 7 L32 20 Q32 33 20 33 Q8 33 8 20 Z"/>
+      <path d="M15 22 L25 28 M25 22 L15 28" stroke-width="2"/>
+      <circle cx="14" cy="21" r="1.2" fill="currentColor"/><circle cx="26" cy="21" r="1.2" fill="currentColor"/>
+    </svg>
+    <div><h1><b>CatCut</b></h1><span class="sub" data-i="subtitle"></span></div>
+    <div class="hctl">
+      <div class="seg" id="lang-seg" role="group" aria-label="Language / Dil" data-i-title="lang_title">
+        <button type="button" data-lang="tr">TR</button><button type="button" data-lang="en">EN</button>
+      </div>
+      <div class="seg fs" id="fs-seg" role="group" data-i-title="fs_title">
+        <button type="button" data-fs="0">A</button><button type="button" data-fs="1">A+</button><button type="button" data-fs="2">A++</button>
+      </div>
+      <button type="button" id="settings-btn" data-i-title="settings_t"><span data-i="settings_btn"></span><i class="kdot" id="settings-dot"></i></button>
+    </div>
+  </header>
+
+  <!-- 1. Run controls -->
+  <section class="card" id="run-card">
+    <h2 data-i="run_h"></h2>
+    <div class="field">
+      <label class="f" for="folder" data-i="folder_lbl"></label>
+      <input type="text" id="folder" spellcheck="false" placeholder="~/Desktop/test_videolar">
+    </div>
+    <div class="field">
+      <label class="f" for="mode" data-i="mode_lbl"></label>
+      <select id="mode"></select>
+      <div class="mode-desc" id="mode-desc"></div>
+    </div>
+    <button class="primary" id="run-btn"><svg class="i"><use href="#i-play"/></svg><span id="run-label"></span></button>
+
+  </section>
+
+  <!-- 1b. Key Shots (slim, collapsed by default) -->
+  <section class="card slim" id="clips-card" style="display:none">
+    <details class="fold" id="clips-fold">
+      <summary><svg class="i"><use href="#i-chev"/></svg><span id="ks-sum"></span></summary>
+      <div class="keynote" data-i="keynote"></div>
+      <div class="ks-bar"><button type="button" class="ghost" id="ks-browse"></button></div>
+      <div class="clip-list" id="clips"></div>
+    </details>
+  </section>
+
+  <!-- 2. Progress -->
+  <section class="card dark" id="progress-card">
+    <h2 data-i="progress_h"></h2>
+    <div class="pstage"><span id="pstage"></span><span class="pct" id="ppct"></span></div>
+    <div class="pbar" id="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="pfill"></i></div>
+    <div class="status-bar">
+      <span class="badge" id="badge"></span>
+      <span class="elapsed" id="elapsed"></span>
+      <button class="ghost cancel-job" id="cancel-job" data-i="job_cancel" data-i-title="job_cancel_t"></button>
+      <span class="last-line" id="last-line"></span>
+      <button class="ghost toggle-log" id="toggle-log"><svg class="i"><use href="#i-term"/></svg>Log<svg class="i"><use href="#i-chev"/></svg></button>
+    </div>
+    <div class="done-sum" id="done-sum"><span id="done-txt"></span><button class="ghost" id="done-open"><svg class="i"><use href="#i-folder"/></svg><span data-i="open_finder"></span></button></div>
+    <div id="log"></div>
+  </section>
+
+  <!-- 3. Preview -->
+  <section class="card" id="preview-card">
+    <h2 data-i="preview_h"></h2>
+    <div class="fresh" id="fresh" data-i="fresh"></div>
+    <div id="player-wrap"></div>
+    <div class="nowbar" id="nowbar">
+      <div class="nb-info"><span class="nb-lbl" data-i="nb_lbl"></span><span id="nb-chap"></span><span id="nb-type"></span><span class="nb-time" id="nb-time"></span><span id="nb-fx"></span><span class="moved-note" id="nb-moved" style="display:none" data-i="mv_pending"></span><span class="nb-snip" id="nb-snip"></span></div>
+      <div class="nb-ctl">
+        <div class="nb-grp left">
+          <button class="ghost" id="nb-prev" data-i="nb_prev"></button>
+          <button class="ghost" id="nb-next" data-i="nb_next"></button>
+          <button class="ghost nb-rm" id="nb-rm"></button>
+          <button class="ghost" id="nb-front" data-i="nb_front" data-i-title="nb_front_t"></button>
+          <button class="ghost" id="nb-back" data-i="nb_back" data-i-title="nb_back_t"></button>
+        </div>
+        <div class="nb-grp right">
+          <button class="ghost" id="nb-tune" data-i="nb_tune"></button>
+        </div>
+      </div>
+      <div class="nb-ctl nb-row2">
+        <div class="nb-grp left">
+          <button class="primary sm" id="nb-apply" disabled></button>
+          <button class="ghost" id="nb-undo" style="display:none" data-i="undo"></button>
+          <button class="ghost" id="nb-cancel" style="display:none" data-i="cancel"></button>
+        </div>
+        <div class="nb-grp right">
+          <span class="apply-status" id="nb-status" style="display:none"></span>
+          <button class="ghost cancel-job" id="nb-cancel-job" data-i="job_cancel" data-i-title="job_cancel_t"></button>
+        </div>
+      </div>
+    </div>
+    <div class="meta" id="video-meta"></div>
+    <div class="pills" id="pills"></div>
+    <div class="pills">
+      <button class="ghost" id="open-btn"><svg class="i"><use href="#i-folder"/></svg><span data-i="open_finder"></span></button>
+      <button class="secondary" id="final-btn" data-i="final_btn"></button>
+      <button class="secondary" id="cap-btn" data-i="cap_btn"></button>
+      <span class="markgrp"><button class="secondary" id="mark-btn"></button><button class="ghost" id="mark-x" style="display:none" data-i-title="mk_cancel_t">✕</button></span>
+    </div>
+  </section>
+
+  <!-- 4. Scene cards -->
+  <section class="card" id="scenes-card">
+    <h2 data-i="scenes_h"></h2>
+    <details class="drawer" id="scenes-drawer">
+      <summary><span class="arr">▸</span><span id="scenes-sum"></span><span class="dhint" data-i="open_edit"></span></summary>
+      <div id="scenes"></div>
+    </details>
+    <div class="actions">
+      <button class="primary sm" id="apply-btn" disabled><svg class="i" id="apply-icon"><use href="#i-film"/></svg><span id="apply-label"></span></button>
+      <button class="ghost" id="cancel-btn" style="display:none" data-i="cancel"></button>
+      <button class="ghost" id="undo-btn" style="display:none" data-i="undo_long"></button>
+      <span class="hint" id="apply-hint"></span>
+    </div>
+  </section>
+
+  <!-- 4b. Publish & Reels -->
+  <section class="card" id="pub-card">
+    <details class="fold" id="pub-fold" open>
+      <summary><svg class="i"><use href="#i-chev"/></svg><span data-i="pub_h"></span></summary>
+      <div class="phead">
+        <div class="seg" id="pub-tabs" role="tablist">
+          <button type="button" data-tab="kit" data-i="pub_tab_kit"></button><button type="button" data-tab="reels" data-i="pub_tab_reels"></button>
+        </div>
+      </div>
+      <div id="pub-body"></div>
+    </details>
+  </section>
+
+</main>
+<div id="toasts"></div>
+<div id="imodal" aria-hidden="true"><img id="imodal-img" alt=""></div>
+<div id="tune" aria-hidden="true">
+  <div class="mbox">
+    <div class="mhead"><b id="ttitle"></b><button class="star-btn" id="t-star"></button><button class="ghost" id="tclose" data-i="close"></button></div>
+    <div class="ttop">
+    <div class="tvwrap" id="tvwrap"><video id="tvideo" playsinline preload="metadata"></video></div>
+    <div id="tbarwrap">
+      <div id="tbar" data-i-title="t_bar_t">
+        <div class="z z1"><span></span></div><div class="z z2"><span id="t-zmain"></span><i class="cutband"></i></div><div class="z z3"><span></span></div>
+        <i id="tneedle"></i>
+      </div>
+    </div>
+    <div class="tctl">
+      <button class="ghost" id="t-pp">▶</button>
+      <button class="ghost" id="t-main" data-i="t_main"></button>
+      <span class="zpill" id="t-zone"></span><span class="hint" id="t-time"></span>
+      <span class="tkeys" style="margin-left:auto"><kbd>Space</kbd> <span data-i="t_keys1"></span> · <kbd>←</kbd><kbd>→</kbd> ±1s</span>
+    </div>
+    </div>
+    <div class="tacc" id="t-acc">
+    <div class="acc open" data-acc="a"><button type="button" class="acch" aria-expanded="true"><span class="accar">▸</span><span class="acct" data-i="t_a"></span><span class="accbd" id="acc-bd-a"></span></button>
+      <div class="accb"><div class="accin">
+      <div class="hint" style="margin-bottom:6px" data-i="t_prev_hint"></div>
+      <div class="chips" id="t-before"></div>
+      <div class="warn" id="t-warn-b" style="display:none" data-i="t_overlap"></div>
+      <div class="trow" style="margin-top:10px"><b data-i="t_start"></b>
+        <button class="ghost" data-d="-5" data-w="s">-5s</button><button class="ghost" data-d="-2" data-w="s">-2s</button>
+        <input type="number" step="0.1" id="t-start"><button class="ghost" data-d="2" data-w="s">+2s</button>
+      </div>
+      <div class="trow"><b data-i="t_end"></b>
+        <button class="ghost" data-d="-2" data-w="e">-2s</button><input type="number" step="0.1" id="t-end">
+        <button class="ghost" data-d="2" data-w="e">+2s</button><button class="ghost" data-d="5" data-w="e">+5s</button>
+      </div>
+      <div class="hint" style="margin-bottom:6px" data-i="t_next_hint"></div>
+      <div class="chips" id="t-after"></div>
+      <div class="warn" id="t-warn-a" style="display:none" data-i="t_overlap"></div>
+      </div></div></div>
+    <div class="acc" data-acc="b"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="t_b"></span><span class="accbd" id="acc-bd-b"></span></button>
+      <div class="accb"><div class="accin">
+      <div class="trow splitrow"><button class="primary sm" id="t-split"></button></div>
+      <div class="hint" style="margin-bottom:10px" data-i="split_hint"></div>
+      <div class="trow"><b data-i="t_cut_start"></b><input type="number" step="0.1" id="t-ca" placeholder="—"><button class="ghost" id="t-ca-now" data-i="t_now"></button>
+        <b style="min-width:auto;margin-left:8px" data-i="t_cut_end"></b><input type="number" step="0.1" id="t-cb" placeholder="—"><button class="ghost" id="t-cb-now" data-i="t_now"></button>
+        <button class="ghost" id="t-c-clear" data-i="t_clear"></button></div>
+      <div class="hint" data-i="t_cut_hint"></div>
+      </div></div></div>
+    <div class="acc" data-acc="c" id="t-ov-sec"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="t_c"></span><span class="accbd" id="acc-bd-c"></span></button>
+      <div class="accb"><div class="accin"><div id="t-ov"></div></div></div></div>
+    <div class="acc" data-acc="d" id="t-fx-sec"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="fx_h"></span><span class="accbd" id="acc-bd-d"></span></button>
+      <div class="accb"><div class="accin"><div class="fxrow" id="t-fx"></div></div></div></div>
+    <div class="acc" data-acc="e" id="t-meme-sec"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="meme_h"></span><span class="accbd" id="acc-bd-e"></span></button>
+      <div class="accb"><div class="accin"><div id="t-meme"></div></div></div></div>
+    </div>
+    <div class="tfoot">
+      <button class="primary sm" id="t-save" data-i="t_save"></button>
+      <button class="linkbtn" id="t-apply" data-i="t_apply"></button>
+      <button class="ghost" id="t-reset" data-i="t_reset"></button>
+      <span class="sp"></span>
+      <span class="hint" id="t-hint" data-i="t_hint"></span>
+    </div>
+  </div>
+</div>
+<div id="smodal" aria-hidden="true">
+  <div class="mbox">
+    <div class="shead"><h3><span data-i="settings_btn"></span> <span class="saved" id="saved" data-i="saved"></span></h3><button class="ghost" id="sclose" data-i="close"></button></div>
+    <div class="qs-grid" id="qs"></div>
+      <div class="keybox">
+        <div class="klabel"><label class="f" for="apikey" data-i="key_lbl"></label><button type="button" class="kbadge" id="key-info" data-i="key_badge" data-i-title="key_badge_t"></button></div>
+        <div class="krow">
+          <input type="password" id="apikey" autocomplete="off" spellcheck="false" data-i-ph="key_ph">
+          <button class="secondary" id="key-save" data-i="key_save"></button>
+        </div>
+        <div class="kstat" id="key-stat"></div>
+      </div>
+      <div class="keybox" id="mkeybox" style="display:none">
+        <div class="klabel"><label class="f" for="mapikey" data-i="mkey_lbl"></label><button type="button" class="kbadge" id="mkey-info" data-i="key_badge" data-i-title="key_badge_t"></button></div>
+        <div class="krow">
+          <input type="password" id="mapikey" autocomplete="off" spellcheck="false" data-i-ph="mkey_ph">
+          <button class="secondary" id="mkey-save" data-i="key_save"></button>
+        </div>
+        <div class="kstat" id="mkey-stat"></div>
+      </div>
+  </div>
+</div>
+<div id="kmodal" aria-hidden="true">
+  <div class="mbox">
+    <h3 data-i="ki_title"></h3>
+    <ol>
+      <li data-ihtml="ki_1"></li>
+      <li data-ihtml="ki_2"></li>
+      <li data-ihtml="ki_3"></li>
+    </ol>
+    <button class="primary sm" id="kclose" data-i="ki_ok"></button>
+  </div>
+</div>
+<div id="modal" aria-hidden="true">
+  <div class="mbox">
+    <div class="mhead"><b id="mtitle"></b><label><input type="checkbox" id="mloop" checked><span data-i="loop"></span></label><button class="ghost" id="mclose" data-i="close"></button></div>
+    <video id="mvideo" controls playsinline preload="metadata"></video>
+  </div>
+</div>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const DEFAULT_FOLDER = "~/Desktop/test_videolar";
+const PREFERRED = ["final_draft.mp4"];  // always matches edit_plan.json
+
+
+// ---- i18n (TR default / EN) + font scale --------------------------------
+const L = {
+  lang_title: ["Dil", "Language"], fs_title: ["Yazı boyutu", "Text size"],
+  subtitle: ["Yerel AI Video Stüdyosu", "Local AI Video Studio"],
+  run_h: ["Çalıştır", "Run"], folder_lbl: ["Girdi klasörü", "Input folder"], mode_lbl: ["Mod", "Mode"],
+  gen: ["Taslak Oluştur", "Generate Draft"], running: ["Çalışıyor…", "Running…"],
+  settings_btn: ["⚙️ Ayarlar", "⚙️ Settings"], settings_t: ["Hızlı ayarlar ve API anahtarları", "Quick settings and API keys"],
+  key_dot_t: ["Gemini API anahtarı henüz yok — buraya yapıştır", "No Gemini API key yet — paste it here"],
+  quick: ["Hızlı Ayarlar", "Quick Settings"], saved: ["kaydedildi", "saved"],
+  key_lbl: ["Gemini API Key", "Gemini API Key"], key_ph: ["AIza… (yapıştır)", "AIza… (paste here)"], key_save: ["Anahtarı Kaydet", "Save Key"],
+  key_set: ["✓ Kayıtlı: {0} (.env)", "✓ Saved: {0} (.env)"], key_none: ["Henüz anahtar yok — yapıştırıp kaydet. Dosya düzenlemene gerek yok.", "No key yet — paste it and save. No file editing needed."],
+  key_saved_toast: ["API anahtarı kaydedildi", "API key saved"], key_empty: ["Önce anahtarı yapıştır", "Paste the key first"], key_fail: ["Anahtar kaydedilemedi: ", "Could not save key: "],
+  key_badge: ["🔒 Yerel & Güvenli", "🔒 Local & Private"], key_badge_t: ["Anahtarın nasıl saklandığını göster", "Show how your key is stored"],
+  mkey_lbl: ["Müzik API Key (Jamendo Client ID)", "Music API Key (Jamendo Client ID)"], mkey_ph: ["Client ID (yapıştır)", "Client ID (paste here)"],
+  mkey_none: ["Müzik kaynağı api/hybrid: anahtar yoksa yerel müzik kullanılır.", "Music source is api/hybrid: without a key, local music is used."],
+  ki_title: ["🔒 API anahtarın güvende", "🔒 Your API key stays private"],
+  ki_1: ["Anahtarın <b>yalnızca kendi bilgisayarındaki</b> yerel <code>.env</code> dosyasında saklanır (<code>chmod 600</code>: sadece sen okuyabilirsin).", "Your key is stored <b>only on your own machine</b> in the local <code>.env</code> file (<code>chmod 600</code>: owner-only access)."],
+  ki_2: ["<code>.env</code>, <code>.gitignore</code> ile hariç tutulur; hiçbir üçüncü taraf sunucuya yüklenmez veya gönderilmez.", "<code>.env</code> is excluded via <code>.gitignore</code> and is never uploaded or sent to any third-party server."],
+  ki_3: ["Anahtar, bir iş çalıştırdığında doğrudan bilgisayarından yalnızca resmi API sağlayıcısına gönderilir. Açık kaynak kodu istediğin zaman inceleyebilirsin.", "The key is sent directly from your machine only to the official API provider when you run a job. You can inspect the open-source code anytime."],
+  ki_ok: ["Anladım", "Got it"],
+  p_play: ["Oynat / Duraklat", "Play / Pause"], p_speed: ["Oynatma hızı", "Playback speed"], p_mute: ["Sesi aç / kapat", "Mute / unmute"], p_vol: ["Ses seviyesi", "Volume"], p_seek: ["Tıkla / sürükle: konuma git", "Click / drag to seek"],
+  mv_early: ["Sahne {0} sıra öne taşındı • Değişiklikleri Renderla'ya bas", "Scene moved earlier (now #{0}) • Click Render Changes to preview"],
+  mv_late: ["Sahne {0} sıra geriye taşındı • Değişiklikleri Renderla'ya bas", "Scene moved later (now #{0}) • Click Render Changes to preview"],
+  mv_pending: ["• sıra değişti, render bekliyor", "• reordered, render pending"],
+  mv_no_fixed: ["Intro/Outro kilitli: taşınamaz ve onların önüne/arkasına geçilemez", "Intro/Outro are locked: they can't move and scenes can't pass them"],
+  mv_locked_me: ["Intro/Outro sahneleri kilitli, taşınamaz", "Intro/Outro scenes are locked and cannot be moved"],
+  mv_edge: ["Bu videonun en başı/sonu, daha öteye taşınamaz", "This is the very start/end of the video, can't go further"],
+  mv_only: ["Bölümdeki tek sahne, taşınamaz", "Only scene in its chapter, can't be moved"],
+  mv_cross: ["Sahne {0}. bölüme taşındı • Değişiklikleri Renderla'ya bas", "Scene moved into chapter {0} • Click Render Changes to preview"],
+  dd_done: ["Sahne sırası güncellendi • Değişiklikleri Renderla'ya bas", "Scene order updated • Click Render Changes to preview"],
+  dd_locked: ["Intro/Outro kilitli: sürüklenemez ve üzerine bırakılamaz", "Intro/Outro are locked: can't be dragged or dropped onto"],
+  dd_handle: ["Sürükleyip bırakarak sırayı değiştir", "Drag and drop to reorder"],
+  dd_busy: ["Render sürerken sahneler sürüklenemez", "Can't reorder scenes while a job is running"],
+  t_ov_early: ["Bu overlay'i 1sn erkene al", "Shift this overlay 1s earlier"], t_ov_late: ["Bu overlay'i 1sn geç al", "Shift this overlay 1s later"],
+  t_ov_min: ["Overlay zaten sahnenin başında", "Overlay is already at the scene start"], t_ov_max: ["Overlay zaten sahnenin sonunda", "Overlay is already at the scene end"],
+  mv_busy: ["Render sürerken sahne taşınamaz", "Can't move scenes while a job is running"],
+  mv_nosc: ["Şu an oynayan sahne bulunamadı", "No current scene found"],
+  q_draft: ["Draft modu", "Draft mode"], q_intro: ["Intro", "Intro"], q_outro: ["Outro", "Outro"], q_master: ["Ses mastering", "Audio mastering"],
+  q_mds: ["Konuşmada müzik", "Music during speech"], q_msrc: ["Müzik kaynağı", "Music source"],
+  set_fail: ["Ayar kaydedilemedi: ", "Could not save setting: "],
+  progress_h: ["İlerleme", "Progress"],
+  st_idle: ["Hazır", "Ready"], st_running: ["Çalışıyor", "Running"], st_done: ["Tamamlandı", "Done"], st_error: ["Hata", "Error"],
+  stage_starting: ["Başlatılıyor", "Starting"], stage_analysis: ["Analiz & Transkripsiyon", "Analysis & Transcription"],
+  stage_director: ["AI Yönetmen", "AI Director"], stage_render: ["Render", "Render"], stage_done: ["Tamamlandı", "Done"],
+  stage_idle: ["Hazır — taslak oluşturmak için başla", "Ready — start by generating a draft"], stage_error: ["Hata oluştu — Log'a bak", "Something went wrong — check the Log"],
+  preview_h: ["Taslak Önizleme", "Draft Preview"], fresh: ["Yeni taslak hazır • Az önce güncellendi", "New draft ready • Just updated"],
+  nb_lbl: ["Şu An İzlediğin Sahne", "Scene Now Playing"], nb_prev: ["← Önceki", "← Previous"], nb_next: ["Sonraki →", "Next →"],
+  nb_front: ["← Öne Taşı", "← Move Earlier"], nb_back: ["Sonraya Taşı →", "Move Later →"],
+  nb_front_t: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"], nb_front_t0: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"],
+  nb_back_t: ["Bu sahneyi bir sonraki sahnenin arkasına al", "Place this scene after the next scene"],
+  nb_rm: ["✂️ Bu Sahneyi Çıkar", "✂️ Remove This Scene"], nb_tune: ["🔧 İnce Ayar", "🔧 Fine-Tune"], undo_back: ["Geri Al", "Undo"],
+  moved: ["Sahne taşındı • Toplu render için hazır", "Scene moved • Ready for batch render"], move_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
+  undo: ["↶ Önceki Plana Dön", "↶ Restore Previous Plan"], undo_long: ["↶ Önceki Plana Dön (Geri Al)", "↶ Restore Previous Plan (Undo)"], cancel: ["Vazgeç", "Cancel"],
+  open_finder: ["Çıktı Klasörünü Aç", "Open Output Folder"], done_sum: ["Tamamlandı · {0} · {1} ({2})", "Finished · {0} · {1} ({2})"], final_btn: ["4K Final Render Al", "Render 4K Final"],
+  scenes_h: ["Sahneler • Tembel Revize", "Scenes • Lazy Revision"], open_edit: ["Aç / Düzenle", "Open / Edit"],
+  all_scenes: ["Tüm Sahneler ({0} sahne)", "All Scenes ({0} scenes)"], to_remove: ["· {0} çıkarılacak", "· {0} to remove"],
+  no_plan: ["Henüz plan yok — önce taslak oluştur.", "No plan yet — generate a draft first."],
+  chapter: ["Bölüm", "Chapter"], scenes_n: ["{0} sahne", "{0} scenes"], remove: ["Çıkar", "Remove"], preview_t: ["Önizle", "Preview"],
+  apply_idle: ["Değişiklik yok", "No changes"], apply_confirm: ["Onayla: {0} sahne çıkar", "Confirm: remove {0} scene(s)"], apply_n: ["Değişiklikleri Renderla ({0})", "Render Changes ({0})"],
+  rendering_now: ["Render alınıyor…", "Rendering…"], busy: ["Başka bir işlem çalışıyor...", "Another job is running..."], busy2: ["İşlem çalışıyor...", "Job running..."],
+  hint_none: ["Bir sahneyi “Çıkar” ile işaretle, sırasını değiştir ya da İnce Ayar yap; sonra tek seferde renderla.", "Mark a scene with “Remove”, reorder it, or Fine-Tune it, then render everything at once."],
+  hint_confirm: ["Önceki plan yedeklenir; “Geri Al” ile döndürebilirsin.", "The previous plan is backed up; you can restore it with “Undo”."],
+  hint_ready: ["Sadece renderer çalışır; yeniden transkripsiyon / Gemini yok.", "Only the renderer runs; no re-transcription / Gemini."],
+  clips_h: ["Klipler & ⭐ Key Shot'lar", "Clips & ⭐ Key Shots"],
+  keynote: ["Yıldızlı klipler bir sonraki 'Taslak Oluştur' çalıştırıldığında korunur ve seçilen konuma (En Başta / Veda Konuşması Öncesi / En Sonda) yerleştirilir.", "Starred clips are kept the next time you run 'Generate Draft' and placed at the chosen position (At Start / Before Closing Beat / At End)."],
+  pl_hook: ["En Başta (Açılış)", "At Start (Opening)"], pl_hook_t: ["Videonun en başında, varsa intro'dan hemen sonra oynar", "Plays at the very start of the video, right after the intro if there is one"],
+  pl_auto: ["Veda Konuşması Öncesi", "Before Closing Beat"], pl_auto_t: ["Son konuşma sahnenden hemen önce vurucu görüntü olarak girer", "Comes in as a punchy shot right before your final talking scene"],
+  pl_outro: ["En Sonda (Kapanış)", "At End (Closing)"], pl_outro_t: ["Tüm konuşmalar bittikten sonra, varsa outro'dan hemen önce oynar", "Plays after all speech is finished, right before the outro if there is one"],
+  no_clips: ["Henüz klip yok", "No clips yet"], key_shot_t: ["Key shot", "Key shot"],
+  no_output: ["Henüz çıktı yok", "No output yet"], close: ["Kapat ✕", "Close ✕"], loop: ["Döngü", "Loop"],
+  t_title: ["🔧 İnce Ayar", "🔧 Fine-Tune"], t_bar_t: ["Tıkla / sürükle: konuma git", "Click / drag to seek"],
+  t_before: ["-{0}s Öncesi", "-{0}s Before"], t_after: ["+{0}s Sonrası", "+{0}s After"], t_main_zone: ["Ana Sahne", "Main Scene"], z_before: ["Öncesi", "Before"], z_after: ["Sonrası", "After"],
+  t_main: ["▶ Ana Sahneyi Oynat", "▶ Play Main Scene"], t_keys1: ["oynat/duraklat", "play/pause"],
+  t_a: ["A) Sınırlar & Kesilen Bağlam", "A) Boundaries & Trimmed Context"],
+  t_prev_hint: ["Önceki (kesilmiş) konuşma — tıkla: sahne başlangıcı o ana uzar", "Earlier (trimmed) speech — click to extend the scene start to it"],
+  t_next_hint: ["Sonraki (kesilmiş) konuşma — tıkla: sahne bitişi o ana uzar", "Later (trimmed) speech — click to extend the scene end to it"],
+  t_overlap: ["⚠ Komşu sahneyle çakışabilir", "⚠ May overlap the neighbouring scene"], t_start: ["Başlangıç", "Start"], t_end: ["Bitiş", "End"],
+  t_none_b: ["Öncesinde kesilmiş konuşma yok (önceki sahne zaten videoda).", "No trimmed speech before (previous scene is already in the video)."],
+  t_none_a: ["Sonrasında kesilmiş konuşma yok (sonraki sahne zaten videoda).", "No trimmed speech after (next scene is already in the video)."],
+  chip_t: ["Tıkla: sahneyi buraya uzat", "Click: extend the scene here"],
+  t_b: ["B) ✂️ Kes & Böl", "B) ✂️ Cut & Split"], t_cut_start: ["Kes Başlangıç", "Cut Start"], t_cut_end: ["Kes Bitiş", "Cut End"], t_now: ["▶ Şu an", "▶ Now"], t_clear: ["Temizle", "Clear"],
+  t_cut_hint: ["Aralık sahneden çıkarılır; sahne iki temiz sahneye bölünür.", "The range is removed; the scene is split into two clean scenes."],
+  t_c: ["C) 🎞️ B-Roll Overlay", "C) 🎞️ B-Roll Overlay"], t_watch: ["▶ İzle", "▶ Watch"], t_watch_t: ["Bu overlay'in 360p önizlemesini oynat", "Play this overlay's 360p preview"],
+  t_rm: ["Kaldır", "Remove"], t_rm_all: ["Tüm B-Roll'leri Kaldır", "Remove All B-Rolls"], t_ov_none: ["Tüm B-Roll'ler kaldırılacak.", "All B-rolls will be removed."],
+  ov_title: ["B-Roll Önizleme", "B-Roll Preview"],
+  fx_h: ["D) 🎭 Komedi Efektleri", "D) 🎭 Comedy Effects"],
+  fx_punch_in: ["🔍 1.2× Punch-in", "🔍 1.2× Punch-in"], fx_bw_dramatic: ["🎬 Siyah-Beyaz", "🎬 Black & White"], fx_voice_distort: ["🎙️ Komik Ses", "🎙️ Funny Voice"],
+  fx_punch_in_t: ["Sahneyi ortadan %20 yakınlaştırır", "Zooms the scene 20% into the centre"], fx_bw_dramatic_t: ["Siyah-beyaz, yüksek kontrast", "High-contrast black & white"], fx_voice_distort_t: ["Sesi komik şekilde bozar", "Distorts the voice comically"],
+  priv_badge: ["🛡️ Gizlilik", "🛡️ Privacy"],
+  priv_t: ["Etiket: {0}. Yayınlamadan önce YouTube Studio'nun yerleşik bulanıklaştırma aracıyla (Düzenleyici → Bulanıklaştır) yüzü/plakayı gizlemeyi düşün.", "Tag: {0}. Before publishing, consider hiding the face/plate with YouTube Studio's built-in blur tool (Editor → Blur)."],
+  fx_prev3: ["▶ 3 sn Önizle", "▶ 3 s Preview"], fx_prev3_t: ["Komik Ses efektini bu andan itibaren 3 saniye dinle", "Hear the Funny Voice effect for 3 seconds from the current playback position"],
+  fx_prev_busy: ["Ses önizlemesi hazırlanıyor…", "Preparing audio preview…"], fx_prev_fail: ["Ses önizlemesi başarısız: ", "Audio preview failed: "], fx_prev_play: ["Komik Ses önizlemesi çalıyor (3 sn)", "Playing Funny Voice preview (3 s)"],
+  fx_on: ["Efekt eklendi: {0} • Kaydetmeyi unutma", "Effect on: {0} • Remember to save"], fx_off: ["Efekt kapatıldı: {0}", "Effect off: {0}"],
+  meme_h: ["E) 😹 Sahne Sonrası Meme", "E) 😹 Meme Cutaway"], meme_none: ["Yok", "None"], meme_none_t: ["Sahneden sonra meme koyma", "No meme after this scene"],
+  meme_max: ["Maks. süre (sn)", "Max. length (s)"], meme_max_off: ["Önce bir meme seç", "Pick a meme first"],
+  meme_prev: ["Önizle", "Preview"], meme_sel: ["Meme seçildi: {0}", "Meme selected: {0}"], meme_cleared: ["Meme kaldırıldı", "Meme removed"],
+  meme_empty: ["Henüz meme yok.", "No memes yet."], meme_empty_n: ["Kısa .mp4/.gif meme kliplerini bu klasöre atıp 'Tara'ya bas.", "Drop short .mp4/.gif meme clips into this folder, then press 'Scan'."],
+  meme_open: ["📂 Meme Klasörünü Aç", "📂 Open Meme Folder"], meme_scan: ["✨ Memeleri Tara", "✨ Scan Memes"], meme_scanning: ["Taranıyor…", "Scanning…"],
+  meme_opened: ["Meme klasörü açıldı", "Meme folder opened"], meme_scanned: ["{0} meme bulundu", "{0} meme(s) found"], meme_load_fail: ["Memeler yüklenemedi: ", "Could not load memes: "],
+  meme_missing: ["(dosya bulunamadı)", "(file not found)"], meme_badge_t: ["Sahne sonrası meme: {0}", "Meme after scene: {0}"], fx_badge_t: ["Efektler: {0}", "Effects: {0}"],
+  t_save: ["Plana Kaydet", "Save to Plan"], t_apply: ["Kaydet ve Hemen Renderla", "Save & Render Now"], t_reset: ["Sıfırla", "Reset"],
+  split_btn: ["✂️ Buradan Böl ({0})", "✂️ Split Here ({0})"],
+  split_hint: ["Görüntü silmeden sahneyi bu saniyeden ikiye böler (kısa bir ana efekt/meme eklemek için).", "Splits the scene in two at this second without deleting footage (to add a short punch-in effect/meme)."],
+  split_bad: ["Bölmek için kafayı sahnenin içine getir (her iki yanda en az 0.5s)", "Move the playhead inside the scene (at least 0.5s on each side)"],
+  split_unsaved: ["Önce kaydedilmemiş sınır/kesim değişikliklerini kaydet veya sıfırla", "Save or reset your unsaved boundary/cut changes first"],
+  split_ok: ["Sahne {0}s noktasında ikiye bölündü • Değişiklikleri Renderla'ya bas", "Scene split at {0}s • Click Render Changes to preview"],
+  acc_active: ["{0} aktif", "{0} active"], acc_none: ["Yok", "None"],
+  apply_draft: ["Değişiklikleri Renderla (360p · {0})", "Render Changes (360p · {0})"], apply_4k: ["Değişiklikleri Renderla (4K · {0})", "Render Changes (4K · {0})"],
+  apply_draft_t: ["Hızlı 360p taslak üretir; `final_4k.mp4` dosyan korunur.", "Makes a fast 360p draft; your `final_4k.mp4` is kept."],
+  apply_4k_t: ["Draft modu kapalı: tam kalitede (4K) render eder, daha uzun sürer.", "Draft mode is off: renders at full quality (4K), takes longer."],
+  t_hint: ["Önceki plan yedeklenir; “Önceki Plana Dön” ile geri alabilirsin.", "The previous plan is backed up; use “Restore Previous Plan” to undo."],
+  star_make: ["⭐ Key Shot Yap", "⭐ Make Key Shot"], star_on: ["★ Key Shot (Kaldır)", "★ Key Shot (Remove)"],
+  star_made: ["Key Shot olarak işaretlendi", "Marked as Key Shot"], star_off: ["Key Shot kaldırıldı", "Key Shot removed"], star_missing: ["Bu klip Key Shot olamaz (kütüphanede yok)", "This clip can't be a Key Shot (not in library)"],
+  star_fail: ["Key shot kaydedilemedi: ", "Could not save key shot: "],
+  t_cut_need: ["Kesim için hem başlangıç hem bitiş gerekli", "Both cut start and end are required"],
+  t_saved: ["Plana kaydedildi • Hazır olduğunda toplu render alabilirsin", "Saved to plan • Render everything together when ready"],
+  t_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
+  clip_fail: ["Klip oynatılamadı", "Could not play the clip"],
+  net_fail: ["Sunucuya ulaşılamadı: ", "Cannot reach the server: "], open_log: ["Log'u Aç", "Open Log"],
+  job_cancel: ["✕ İptal Et", "✕ Cancel"], job_cancel_t: ["Çalışan işlemi durdur", "Stop the running job"],
+  job_cancelled: ["İşlem iptal edildi / Job cancelled", "Job cancelled / İşlem iptal edildi"],
+  job_cancel_none: ["Çalışan işlem yok / No job running", "No job running / Çalışan işlem yok"],
+  job_err: ["İşlem hata ile bitti — log'a bak", "The job failed — check the log"],
+  toast_undo: ["Önceki plan geri yükleniyor, render başlatıldı...", "Restoring previous plan, render started..."], toast_4k: ["4K final render başlatıldı...", "4K final render started..."],
+  toast_fast: ["Hızlı render başlatıldı...", "Fast render started..."], toast_render: ["Render başlatıldı...", "Render started..."],
+  done_4k: ["4K final render tamamlandı", "4K final render complete"], done_render: ["Render tamamlandı", "Render complete"], watch: ["Videoyu İzle ↑", "Watch Video ↑"],
+  confirm_4k: ["4K Final Render orijinal 4K dosyaları kullanır ve taslaktan çok daha uzun sürer (MacBook Air'de dakikalar-saatler). Devam edilsin mi?\n\nAyarların (settings.json) değişmez.", "4K Final Render uses the original 4K files and takes much longer than a draft (minutes to hours on a MacBook Air). Continue?\n\nYour settings (settings.json) are not changed."],
+  pub_h: ["Yayınla & Reels", "Publish & Reels"],
+  pub_tab_kit: ["YouTube Yayın Paketi", "YouTube Publish Kit"],
+  pub_tab_reels: ["Reels / Shorts", "Reels / Shorts"],
+  pub_gen: ["✨ Yayın Paketi Oluştur", "✨ Generate Publish Kit"],
+  pub_regen: ["✨ Yenile", "✨ Refresh"],
+  pub_gen_busy: ["Oluşturuluyor… (≈30-60 sn)", "Generating… (≈30-60 s)"],
+  pub_gen_done: ["Yayın paketi hazır", "Publish kit ready"],
+  pub_gen_fail: ["Yayın paketi oluşturulamadı: ", "Could not generate the kit: "],
+  pub_none: ["Henüz yayın paketi yok. Taslağı oluşturduktan sonra yukarıdaki butona bas: başlık, açıklama, bölümler, etiketler ve kapak kareleri hazırlanır.", "No publish kit yet. After a draft exists, press the button above: titles, description, chapters, tags and thumbnails are prepared."],
+  pub_st_ok: ["Hazır · {0}", "Ready · {0}"],
+  pub_st_part: ["Kısmen hazır (AI yok) · {0}", "Partial (no AI) · {0}"],
+  pub_titles: ["Başlık Önerileri (5 Başlık)", "Title Suggestions (5 Titles)"],
+  pub_copy: ["Kopyala", "Copy"],
+  pub_copied: ["Kopyalandı", "Copied"],
+  pub_copy_fail: ["Kopyalanamadı — elle seç ve kopyala", "Copy failed — select and copy manually"],
+  pub_desc: ["Açıklama & Bölümler", "Description & Chapters"],
+  pub_copy_all: ["Tümünü Kopyala", "Copy All"],
+  pub_tags: ["Etiketler", "Tags"],
+  pub_copy_tags: ["Etiketleri Kopyala", "Copy Tags"],
+  pub_thumbs: ["Kapak Kareleri (Thumbnails)", "Thumbnails"],
+  pub_title_copy_t: ["Kopyalamak için tıkla", "Click to copy"],
+  pub_tags_n: ["Etiketler ({0})", "Tags ({0})"],
+  pub_tags_show: ["Göster", "Show"], pub_tags_hide: ["Gizle", "Hide"],
+  dsg_prompt: ["✨ Kapak Promptu Kopyala", "✨ Copy AI Prompt"],
+  dsg_prompt_t: ["Ham kareyi harici bir AI görsel aracına bırakmak için hazır prompt (0 token)", "Ready-to-paste prompt for any external AI image tool (0 tokens)"],
+  dsg_prompt_done: ["Kapak promptu kopyalandı — ham kareyle birlikte AI görsel aracına yapıştır", "AI prompt copied — paste it with the raw frame into an AI image tool"],
+  ks_title: ["★ Key Shot'lar ({0} seçili)", "★ Key Shots ({0} selected)"],
+  ks_browse: ["+ Tüm Kliplerden Seç", "+ Browse All Clips"], ks_only: ["− Sadece Seçilenler", "− Starred Only"],
+  ks_empty: ["Henüz Key Shot seçilmedi. “+ Tüm Kliplerden Seç” ile ekle.", "No Key Shots yet. Use “+ Browse All Clips” to add some."],
+  ks_on: ["Key Shot eklendi", "Key Shot added"], ks_off: ["Key Shot kaldırıldı", "Key Shot removed"],
+  tm_lbl: ["Kapak Tasarım Modu", "Thumbnail Design Mode"],
+  tm_ai: ["AI Kapak Tasarımı (Gemini)", "AI Thumbnail Design (Gemini)"],
+  tm_local: ["Hızlı Yerel Kapak (0 Token)", "Fast Local Thumbnail (0 Tokens)"],
+  tm_raw: ["Sadece Ham Kare", "Raw Frame Only"],
+  tm_note: ["Kota/anahtar yoksa otomatik Yerel moda düşer.", "Falls back to Local if quota/key is unavailable."],
+  cap_btn: ["📸 Kapak Karesi Al", "📸 Capture Thumbnail"],
+  cap_no_t: ["Önce bir video seç/oluştur", "Pick or generate a video first"],
+  cap_busy: ["Kare yakalanıyor…", "Capturing frame…"],
+  cap_done: ["Kapak karesi {0} eklendi (Yayın Paketi → Kapak Kareleri)", "Thumbnail frame {0} added (Publish Kit → Thumbnails)"],
+  cap_fail: ["Kare yakalanamadı: ", "Capture failed: "],
+  cap_see: ["Göster", "Show"],
+  mk_btn: ["🎬 Reels Kesiti Al", "🎬 Mark Reel"],
+  mk_btn_t: ["Başlangıcı şu anki kareye koy, sonra bitişi işaretle", "Set the start at the current frame, then mark the end"],
+  mk_end: ["🎬 Bitişi İşaretle ({0} → {1})", "🎬 Mark End ({0} → {1})"],
+  mk_end_t: ["Videoyu bitiş noktasına getir ve tıkla", "Move to the end point and click"],
+  mk_cancel_t: ["İşaretlemeyi iptal et", "Cancel marking"],
+  mk_in_set: ["Başlangıç {0} işaretlendi — bitiş noktasına git ve “Bitişi İşaretle”ye bas", "Start {0} marked — move to the end and press “Mark End”"],
+  mk_cancelled: ["Reels işaretlemesi iptal edildi", "Reel marking cancelled"],
+  mk_order: ["Bitiş başlangıçtan ({0}) sonra olmalı — videoyu ileri sar", "The end must be after the start ({0}) — move forward"],
+  mk_short: ["Kesit en az 3 sn olmalı (şu an {0} sn)", "A reel must be at least 3 s (now {0} s)"],
+  mk_busy: ["Reels kesiti oluşturuluyor…", "Creating reel clip…"],
+  mk_done: ["Manuel Reels kesiti eklendi ({0} sn) → Reels / Shorts sekmesinde açıldı", "Manual reel added ({0} s) → opened in the Reels / Shorts tab"],
+  mk_fail: ["Reels kesiti oluşturulamadı: ", "Could not create the reel: "],
+  mk_long: ["Kesit {0} sn — Reels/Shorts genelde 60 sn altında daha iyi performans gösterir", "Clip is {0} s — Reels/Shorts usually perform best under 60 s"],
+  mk_trim: ["Kenardaki müzikli B-roll kırpıldı (baş +{0} sn, son −{1} sn)", "Music-only B-roll trimmed off the edges (start +{0} s, end −{1} s)"],
+  mk_src_t: ["Reels kesiti yalnızca final_draft / final_4k videosunda alınabilir", "Reels can only be marked on final_draft / final_4k"],
+  mk_reset: ["Video değişti — reels işaretlemesi sıfırlandı", "Video changed — reel marking reset"],
+  rl_manual: ["Manuel", "Manual"],
+  rl_del_t: ["Manuel kesiti sil", "Delete manual clip"],
+  rl_del_confirm: ["“{0}” manuel kesiti ve render dosyaları silinsin mi?", "Delete manual clip “{0}” and its rendered files?"],
+  rl_deleted: ["Manuel kesit silindi", "Manual clip deleted"],
+  rl_del_fail: ["Silinemedi: ", "Could not delete: "],
+  rl_del_kept: ["Silme iptal edildi", "Delete cancelled"],
+  rl_broll_mid: ["Ortada müzikli B-roll var ({0}) — konuşma durunca izleyici kaydırabilir; daha dar bir aralık seç", "Music-only B-roll in the middle ({0}) — viewers may swipe when talking stops; pick a tighter range"],
+  rl_stale_rm: ["{0} eski önizleme temizlendi", "{0} stale previews cleared"],
+  dsg_text: ["Kapak Yazısı", "Thumbnail Text"],
+  dsg_ph: ["Kapak üzerindeki yazı", "Text on the thumbnail"],
+  dsg_go: ["🎨 Kapak Tasarla", "🎨 Design Thumbnail"],
+  dsg_busy: ["Tasarlanıyor…", "Designing…"],
+  dsg_done: ["Kapak hazır", "Thumbnail ready"],
+  dsg_fail: ["Kapak tasarlanamadı: ", "Thumbnail design failed: "],
+  dsg_no_frame_t: ["Önce bir kapak karesi seç", "Select a frame first"],
+  dsg_no_text_t: ["Önce kapak yazısı gir (ham kare modu hariç)", "Enter thumbnail text first (not needed in raw mode)"],
+  dsg_hint: ["Bir kareye tıkla ve kapak yazısını düzenle", "Click a frame to design its thumbnail"],
+  dsg_used: ["Kullanılan mod: {0}", "Mode used: {0}"],
+  dsg_zoom_t: ["Büyüt", "Zoom"],
+  rl_bd_full: ["Tüm Video", "Full Video"], rl_bd_intro: ["İlk 3.5 sn", "First 3.5 s"],
+  rl_bd_t: ["Başlık ne kadar süre görünsün", "How long the banner stays visible"],
+  pub_thumbs_none: ["Kapak karesi bulunamadı", "No thumbnails found"],
+  pub_open_t: ["Büyütmek için tıkla", "Click to enlarge"],
+  pub_busy_t: ["Bir taslak/render işi çalışıyor — bitmesini bekle", "A draft/render job is running — wait for it"],
+  pub_load_t: ["Başka bir işlem sürüyor", "Another operation is in progress"],
+  rl_suggest: ["✨ Reels Adayları Öner", "✨ Suggest Reel Candidates"],
+  rl_suggest_busy: ["Aday aranıyor…", "Finding candidates…"],
+  rl_suggested: ["{0} reels adayı hazır", "{0} reel candidates ready"],
+  rl_suggest_fail: ["Reels önerilemedi: ", "Could not suggest reels: "],
+  rl_none: ["Henüz reels adayı yok. “Reels Adayları Öner”e bas.", "No reel candidates yet. Press “Suggest Reel Candidates”."],
+  rl_pick: ["Düzenlemek için bir aday seç", "Select a candidate to edit"],
+  rl_sec: ["{0} sn", "{0} s"],
+  rl_hook: ["Üst Kanca Başlığı", "Hook Banner"],
+  rl_hook_ph: ["Üst başlık — boş bırakırsan gizlenir", "Top title — leave empty to hide it"],
+  rl_framing: ["Kadraj", "Framing"],
+  rl_crop: ["Tam Ekran (9:16)", "Full Screen (9:16)"],
+  rl_blur: ["Bulanık Arka Plan", "Blurred Background"],
+  rl_subs: ["Altyazı", "Subtitles"],
+  rl_burn: ["Gömülü Altyazı", "Burned-in Subtitles"],
+  rl_edit_cues: ["Altyazıları Düzenle ({0} satır)", "Edit Subtitles ({0} lines)"],
+  rl_no_cues: ["Kayıtlı satır yok — render sırasında konuşmadan otomatik çıkarılır.", "No saved lines — they are extracted from the speech at render time."],
+  rl_save_cues: ["Düzenlemeleri Kaydet", "Save Edits"],
+  rl_saved: ["Düzenlemeler kaydedildi", "Edits saved"],
+  rl_save_fail: ["Kaydedilemedi: ", "Could not save: "],
+  rl_prev: ["⚡ 360p Hızlı Önizle", "⚡ 360p Quick Preview"],
+  rl_final: ["🎬 1080p Final Render", "🎬 1080p Final Render"],
+  rl_rendering: ["Render ediliyor…", "Rendering…"],
+  rl_no_sel_t: ["Önce bir aday seç", "Select a candidate first"],
+  rl_busy_t: ["Bir reels işi sürüyor", "A reel job is in progress"],
+  rl_start_preview: ["360p önizleme render ediliyor…", "Rendering 360p preview…"],
+  rl_start_final: ["1080p final render başladı — birkaç dakika sürebilir…", "1080p final render started — may take a few minutes…"],
+  rl_done_preview: ["Önizleme hazır", "Preview ready"],
+  rl_done_final: ["Final reel hazır", "Final reel ready"],
+  rl_fail: ["Reel render hatası: ", "Reel render failed: "],
+  rl_vb_prev: ["Önizleme (360p)", "Preview (360p)"],
+  rl_vb_final: ["Final (1080p)", "Final (1080p)"],
+  rl_no_video: ["Henüz render yok — “Hızlı Önizle” ile başla", "Not rendered yet — start with “Quick Preview”"],
+  rl_warn: ["Uyarı: ", "Warning: "],
+  pc_ph: ["Büyütmek için tıkla", "Click to enlarge"],
+  t_ago_now: ["Az önce", "Just now"], t_min: ["{0} dk önce", "{0} min ago"], t_hr: ["{0} sa önce", "{0} h ago"], t_day: ["{0} gün önce", "{0} d ago"],
+};
+let LANG = localStorage.getItem("avs.lang") === "en" ? "en" : "tr";
+let FS = Math.min(2, Math.max(0, parseInt(localStorage.getItem("avs.fs") || "0", 10) || 0));
+const t = (k, ...a) => { const e = L[k]; let x = e ? e[LANG === "en" ? 1 : 0] : k; a.forEach((v, i) => { x = x.replace("{" + i + "}", v); }); return x; };
+const locale = () => (LANG === "en" ? "en-US" : "tr-TR");
+function applyStatic() {
+  document.documentElement.lang = LANG;
+  document.documentElement.dataset.fs = String(FS);
+  document.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.dataset.i); });
+  document.querySelectorAll("[data-ihtml]").forEach(el => { el.innerHTML = t(el.dataset.ihtml); });
+  document.querySelectorAll("[data-i-title]").forEach(el => { el.title = t(el.dataset.iTitle); });
+  document.querySelectorAll("[data-i-ph]").forEach(el => { el.placeholder = t(el.dataset.iPh); });
+  document.querySelectorAll("#lang-seg button").forEach(b => b.classList.toggle("on", b.dataset.lang === LANG));
+  document.querySelectorAll("#fs-seg button").forEach(b => b.classList.toggle("on", Number(b.dataset.fs) === FS));
+}
+
+// ---- tiny helpers -------------------------------------------------------
+async function api(path, opts = {}) {
+  const res = await fetch(path, opts);
+  if (!res.ok) {
+    let msg = res.statusText;
+    try {
+      const d = (await res.json()).detail;
+      if (d) msg = typeof d === "string" ? d : JSON.stringify(d);
+    } catch {}
+    throw new Error(`${msg} (HTTP ${res.status})`);
+  }
+  return res.json();
+}
+const post = (path, body) => api(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body || {}) });
+function errToast(e) {
+  const msg = (e && e.message) || String(e);
+  const m = /Failed to fetch|NetworkError|Load failed/i.test(msg) ? t("net_fail") + msg : msg;
+  return toast(m, false, { ms: 12000, label: t("open_log"), action: () => { setLog(true); $("progress-card").scrollIntoView({ behavior: "smooth" }); } });
+}
+function dismissToast(el) { if (!el) return; el.classList.add("out"); setTimeout(() => el.remove(), 260); }
+function toast(msg, good, opt = {}) {
+  const box = $("toasts"), t = document.createElement("div");
+  t.className = "toast" + (good === "info" ? " info" : good ? " good" : "");
+  const sp = document.createElement("span"); sp.style.flex = "1"; sp.textContent = msg; t.appendChild(sp);
+  const close = () => { t.classList.add("out"); setTimeout(() => t.remove(), 260); };
+  if (opt.action) { const b = document.createElement("button"); b.className = "tbtn"; b.textContent = opt.label; b.onclick = () => { opt.action(); close(); }; t.appendChild(b); }
+  const x = document.createElement("button"); x.className = "tx"; x.textContent = "✕"; x.onclick = close; t.appendChild(x);
+  while (box.children.length > 3) box.firstChild.remove();
+  box.appendChild(t);
+  setTimeout(close, opt.ms || (opt.action ? 15000 : 5000));
+  return t;
+}
+const esc = (x) => String(x ?? "").replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+function relTime(epoch) {
+  const d = Math.max(0, Date.now() / 1000 - epoch);
+  if (d < 60) return t("t_ago_now");
+  if (d < 3600) return t("t_min", Math.floor(d / 60));
+  if (d < 86400) return t("t_hr", Math.floor(d / 3600));
+  return t("t_day", Math.floor(d / 86400));
+}
+const getPath = (o, p) => p.split(".").reduce((a, k) => (a == null ? a : a[k]), o);
+const nest = (p, v) => p.split(".").reverse().reduce((acc, k) => ({ [k]: acc }), v);
+const fmtSize = (b) => b > 1e9 ? (b / 1e9).toFixed(2) + " GB" : (b / 1e6).toFixed(1) + " MB";
+const fmtTime = (s) => { s = Math.round(s); return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+
+// ---- modes --------------------------------------------------------------
+let modes = [];
+async function loadModes() {
+  modes = await api("/api/modes");
+  const sel = $("mode");
+  renderModeOptions();
+  const last = localStorage.getItem("avs.mode");
+  if (last && modes.some(m => m.id === last)) sel.value = last;
+  showModeDesc();
+}
+// English fallbacks by mode id, used when modes/*.json only carries Turkish text
+// (a mode file may also provide "description_en" / "title_en").
+const MODE_EN = {
+  cinematic_vlog: { name: "Cinematic Vlog", desc: "Cleans up the speech, builds the story, and adds tagged B-roll and beat-synced music." },
+  peaceful_ride: { name: "Peaceful Motorcycle Compilation", desc: "No speech needed; arranges motorcycle and scenery clips smoothly to the rhythm of the music." },
+};
+const modeName = (m) => LANG === "en" ? ((MODE_EN[m.id] || {}).name || m.name_en || m.name) : m.name;
+const modeDesc = (m) => LANG === "en" ? ((MODE_EN[m.id] || {}).desc || m.description_en || m.description) : m.description;
+function renderModeOptions() {
+  const sel = $("mode"), cur = sel.value;
+  sel.innerHTML = modes.map(m => `<option value="${esc(m.id)}">${esc(modeName(m))}</option>`).join("");
+  if (cur && modes.some(m => m.id === cur)) sel.value = cur;
+}
+function showModeDesc() {
+  const m = modes.find(m => m.id === $("mode").value);
+  $("mode-desc").textContent = m ? modeDesc(m) : "";
+}
+$("mode").addEventListener("change", () => { localStorage.setItem("avs.mode", $("mode").value); showModeDesc(); });
+
+// ---- quick settings -----------------------------------------------------
+const QUICK = [
+  { path: "renderer.draft_mode", label: "q_draft", type: "bool" },
+  { path: "intro.enabled", label: "q_intro", type: "bool" },
+  { path: "outro.enabled", label: "q_outro", type: "bool" },
+  { path: "audio.mastering_enabled", label: "q_master", type: "bool" },
+  { path: "audio.music_during_speech", label: "q_mds", type: "choice", options: ["off", "duck"] },
+  { path: "audio.music_source", label: "q_msrc", type: "choice", options: ["api", "local", "hybrid"] },
+  { path: "publish_kit.thumbnail_mode", label: "tm_lbl", type: "choice", def: "ai_design", note: "tm_note",
+    options: [["ai_design", "tm_ai"], ["local_styled", "tm_local"], ["raw", "tm_raw"]] },
+];
+let thumbMode = "ai_design";
+let musicSource = "local";
+function updateMusicKeyBox() { $("mkeybox").style.display = (musicSource === "api" || musicSource === "hybrid") ? "" : "none"; }
+async function loadSettings() {
+  const s = await api("/api/settings");
+  musicSource = getPath(s, "audio.music_source") || "local"; updateMusicKeyBox();
+  const dm = getPath(s, "renderer.draft_mode"); draftMode = dm == null ? true : !!dm; applyState();
+  $("qs").innerHTML = "";
+  for (const q of QUICK) {
+    let val = getPath(s, q.path);
+    if (val == null && q.def) val = q.def;
+    if (q.path === "publish_kit.thumbnail_mode") thumbMode = val;
+    const row = document.createElement("div");
+    row.className = "row" + (q.note ? " wrapn" : "");
+    let ctl;
+    if (q.type === "bool") {
+      ctl = `<label class="switch"><input type="checkbox" ${val ? "checked" : ""}><span></span></label>`;
+    } else {
+      const norm = q.options.map(o => Array.isArray(o) ? o : [o, null]);
+      if (val != null && !norm.some(o => o[0] === val)) norm.unshift([val, null]);
+      ctl = `<select>${norm.map(([o, lk]) => `<option value="${esc(o)}" ${o === val ? "selected" : ""}>${esc(lk ? t(lk) : o)}</option>`).join("")}</select>`;
+    }
+    row.innerHTML = `<span>${t(q.label)}</span>${ctl}${q.note ? `<div class="qnote">${esc(t(q.note))}</div>` : ""}`;
+    const input = row.querySelector("input, select");
+    input.addEventListener("change", async () => {
+      const v = q.type === "bool" ? input.checked : input.value;
+      try {
+        await post("/api/settings", nest(q.path, v));
+        if (q.path === "renderer.draft_mode") { draftMode = !!v; applyState(); }
+        if (q.path === "audio.music_source") { musicSource = v; updateMusicKeyBox(); }
+        if (q.path === "publish_kit.thumbnail_mode") { thumbMode = v; dsgMode = null; if (pubTab === "kit") renderKit(); }
+        const sv = $("saved"); sv.classList.add("on"); setTimeout(() => sv.classList.remove("on"), 1200);
+      } catch (e) { toast(t("set_fail") + e.message); loadSettings(); }
+    });
+    $("qs").appendChild(row);
+  }
+}
+
+// ---- Gemini API key (never shows the full secret) ------------------------
+let keyInfo = null;
+async function loadKeyStatus() {
+  try { keyInfo = await api("/api/api-key-status"); } catch { keyInfo = null; }
+  renderKeyStatus();
+}
+function renderKeyStatus() {
+  const dot = $("settings-dot"), noKey = !!keyInfo && !keyInfo.set;
+  dot.classList.toggle("on", noKey);
+  $("settings-btn").title = noKey ? t("key_dot_t") : t("settings_t");
+  const el = $("key-stat");
+  if (!keyInfo) { el.textContent = ""; return; }
+  el.className = "kstat" + (keyInfo.set ? " ok" : "");
+  el.textContent = keyInfo.set ? t("key_set", keyInfo.masked) : t("key_none");
+  const m = keyInfo.music, me = $("mkey-stat");
+  if (m) { me.className = "kstat" + (m.set ? " ok" : ""); me.textContent = m.set ? t("key_set", m.masked) : t("mkey_none"); }
+}
+const openKeyInfo = () => { $("kmodal").classList.add("open"); };
+const closeKeyInfo = () => { $("kmodal").classList.remove("open"); };
+$("key-info").addEventListener("click", openKeyInfo);
+$("mkey-info").addEventListener("click", openKeyInfo);
+$("kclose").addEventListener("click", closeKeyInfo);
+$("kmodal").addEventListener("click", (e) => { if (e.target === $("kmodal")) closeKeyInfo(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("kmodal").classList.contains("open")) { e.stopImmediatePropagation(); closeKeyInfo(); } });
+const settingsOpen = () => $("smodal").classList.contains("open");
+const openSettings = () => { $("smodal").classList.add("open"); };
+const closeSettings = () => { $("smodal").classList.remove("open"); };
+$("settings-btn").addEventListener("click", () => (settingsOpen() ? closeSettings() : openSettings()));
+$("sclose").addEventListener("click", closeSettings);
+$("smodal").addEventListener("click", (e) => { if (e.target === $("smodal")) closeSettings(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && settingsOpen()) closeSettings(); });
+$("mkey-save").addEventListener("click", async () => {
+  const inp = $("mapikey"), key = inp.value.trim();
+  if (!key) { toast(t("key_empty")); return; }
+  $("mkey-save").disabled = true;
+  try {
+    const r = await post("/api/save-api-key", { key, provider: "music" });
+    keyInfo = { ...(keyInfo || {}), music: r };
+    inp.value = ""; renderKeyStatus(); toast(t("key_saved_toast"), true);
+  } catch (e) { toast(t("key_fail") + e.message); }
+  finally { $("mkey-save").disabled = false; }
+});
+$("key-save").addEventListener("click", async () => {
+  const inp = $("apikey"), key = inp.value.trim();
+  if (!key) { toast(t("key_empty")); return; }
+  $("key-save").disabled = true;
+  try {
+    const r = await post("/api/save-api-key", { key, provider: "gemini" });
+    keyInfo = { ...r, music: keyInfo && keyInfo.music };
+    inp.value = ""; renderKeyStatus(); toast(t("key_saved_toast"), true);
+  } catch (e) { toast(t("key_fail") + e.message); }
+  finally { $("key-save").disabled = false; }
+});
+
+// ---- run + status + logs ------------------------------------------------
+let jobStart = null;
+const curElapsed = () => jobStart != null ? Math.max(0, Date.now() / 1000 - jobStart) : null;
+function tickElapsed() {
+  const e = curElapsed(); if (e == null) return;
+  lastElapsed = e;
+  $("elapsed").textContent = fmtTime(e);
+  const ns = $("nb-status"), sp = ns && ns.querySelector(".etm");
+  if (sp) sp.textContent = fmtTime(e);
+  const hs = $("apply-hint") && $("apply-hint").querySelector(".etm");
+  if (hs) hs.textContent = fmtTime(e);
+}
+setInterval(tickElapsed, 1000);
+async function cancelJob() {
+  const btns = [$("cancel-job"), $("nb-cancel-job")];
+  btns.forEach(b => b.disabled = true);
+  try { const st = await post("/api/cancel"); toast(t("job_cancelled"), "info"); lastStatus = "idle"; renderStatus(st); }
+  catch (e) { /409/.test(e.message) ? toast(t("job_cancel_none"), "info") : errToast(e); await pollStatus(); }
+  finally { btns.forEach(b => b.disabled = false); }
+}
+$("cancel-job").addEventListener("click", cancelJob);
+$("nb-cancel-job").addEventListener("click", cancelJob);
+let es = null, logCursor = 0, lastStatus = null, lastMode = null, lastElapsed = null;
+
+function appendLog(line) {
+  const log = $("log");
+  const atBottom = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+  const div = document.createElement("div");
+  div.textContent = line;
+  if (line.startsWith("[ui]")) div.className = "ui";
+  else if (/error|traceback|exception|failed/i.test(line)) div.className = "err";
+  else if (/\bdone\b|✓|passed/i.test(line)) div.className = "ok";
+  log.appendChild(div);
+  while (log.childElementCount > 3000) log.firstChild.remove();
+  if (atBottom) log.scrollTop = log.scrollHeight;
+  if (line.trim()) $("last-line").textContent = line;
+  logCursor++;
+}
+
+function openStream(since) {
+  if (es) es.close();
+  es = new EventSource("/api/logs?since=" + since);
+  es.onmessage = (e) => appendLog(JSON.parse(e.data));
+}
+
+let lastSt = null;
+function renderProgress(st) {
+  const pct = st.status === "done" ? 100 : st.status === "idle" ? 0 : Math.max(0, Math.min(100, st.percent || 0));
+  const stage = st.status === "error" ? t("stage_error") : st.status === "idle" ? t("stage_idle") : t("stage_" + (st.stage || "starting"));
+  $("pstage").textContent = stage;
+  $("ppct").textContent = st.status === "idle" ? "" : "%" + pct;
+  $("pfill").style.width = pct + "%";
+  $("pbar").classList.toggle("error", st.status === "error");
+  $("pbar").setAttribute("aria-valuenow", String(pct));
+  const ds = $("done-sum"), o = st.status === "done" && st.output;
+  ds.classList.toggle("on", !!o);
+  if (o) {
+    const clock = fmtTime(st.elapsed != null ? st.elapsed : 0);
+    $("done-txt").innerHTML = esc(t("done_sum", clock, "@@F@@", fmtSize(o.size))).replace("@@F@@", `<code>${esc(o.name)}</code>`);
+  }
+}
+function renderStatus(st) {
+  lastSt = st;
+  $("badge").className = "badge " + st.status;
+  $("badge").textContent = t("st_" + st.status);
+  renderProgress(st);
+  const running = st.status === "running";
+  // anchor the live timer to the server clock (robust to reloads and clock skew)
+  if (running && st.started_at) {
+    const skew = st.server_time ? Date.now() / 1000 - st.server_time : 0;
+    jobStart = st.started_at + skew;
+  } else jobStart = null;
+  lastElapsed = running ? curElapsed() : st.elapsed;
+  lastMode = st.mode;
+  $("elapsed").textContent = lastElapsed != null ? fmtTime(lastElapsed) : "";
+  for (const id of ["cancel-job", "nb-cancel-job"]) $(id).classList.toggle("on", running);
+  $("run-btn").disabled = running; $("final-btn").disabled = running; applyState();
+  $("run-label").textContent = running ? t("running") : t("gen");
+  if (lastStatus === "running" && !running) {
+    if (st.status === "done") onJobDone(st.mode); else toast(t("job_err"), false, { ms: 9000, action: () => { setLog(true); $("progress-card").scrollIntoView({ behavior: "smooth" }); }, label: t("open_log") });
+  }
+  lastStatus = st.status;
+  pubBtnState();
+}
+
+async function pollStatus() {
+  try { renderStatus(await api("/api/status")); } catch {}
+}
+
+async function startJob(path, body) {
+  $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
+  toast(path === "/api/undo-plan" ? t("toast_undo") : body && body.final ? t("toast_4k") : path === "/api/rerender" || path === "/api/scene-edit" ? t("toast_fast") : t("toast_render"), "info");
+  await post(path, body);
+  lastStatus = "running";
+  openStream(0);
+  pollStatus();   // raw log stays collapsed; users can open it via ">_ Log"
+}
+$("run-btn").addEventListener("click", async () => {
+  const folder = $("folder").value.trim() || DEFAULT_FOLDER;
+  localStorage.setItem("avs.folder", folder);
+  try { await startJob("/api/run", { mode: $("mode").value, input_folder: folder }); } catch (e) { errToast(e); }
+});
+
+async function onJobDone(mode) {
+  loadClips();
+  await loadPlan();   // refreshes /api/edit-plan + can_undo, resets marks
+  if (mode === "rerender" || mode === "render_final") {
+    await loadOutputs(true, "quiet", mode === "render_final" ? "final_4k.mp4" : "final_draft.mp4");
+    toast(mode === "render_final" ? t("done_4k") : t("done_render"), true, { action: watchLatest, label: t("watch") });
+  } else {
+    await loadOutputs(true, true, "final_draft.mp4");
+    toast(t("fresh"), true);
+  }
+}
+async function watchLatest() {
+  await loadOutputs(true, true, lastMode === "render_final" ? "final_4k.mp4" : "final_draft.mp4");
+  const v = $("player-wrap").querySelector("video");
+  if (v) { v.src = v.dataset.src + "&r=" + Date.now(); v.load(); v.play().catch(() => {}); }
+  $("preview-card").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
+function setLog(open) { $("log").classList.toggle("open", open); $("toggle-log").classList.toggle("open", open); }
+$("toggle-log").addEventListener("click", () => setLog(!$("log").classList.contains("open")));
+
+// ---- preview ------------------------------------------------------------
+let current = null, outputs = [];
+async function loadOutputs(newest = false, announce = false, prefer = null) {
+  outputs = await api("/api/outputs");   // newest first
+  const names = outputs.map(f => f.name);
+  if (newest) current = (prefer && names.includes(prefer)) ? prefer : (names[0] || null);
+  else if (!current || !names.includes(current)) current = PREFERRED.find(n => names.includes(n)) || names[0] || null;
+  renderPills();
+  showVideo();
+  if (announce && current) {
+    const card = $("preview-card");
+    card.classList.remove("pulse"); void card.offsetWidth; card.classList.add("pulse");
+    const f = $("fresh"); f.classList.add("on"); clearTimeout(f.t); f.t = setTimeout(() => f.classList.remove("on"), 20000);
+    if (announce !== "quiet") card.scrollIntoView({ behavior: "smooth", block: "nearest" });
+  }
+}
+function renderPills() {
+  $("pills").innerHTML = "";
+  for (const f of outputs) {
+    const b = document.createElement("button");
+    b.className = "pill" + (f.name === current ? " active" : "");
+    b.innerHTML = `${esc(f.name.replace(/\.mp4$/, ""))}<small>${relTime(f.mtime)} · ${fmtSize(f.size)}</small>`;
+    b.addEventListener("click", () => { current = f.name; renderPills(); showVideo(); });
+    $("pills").appendChild(b);
+  }
+}
+function showVideo() {
+  const wrap = $("player-wrap");
+  if (!current) {
+    resetMark("mk_reset");
+    wrap.innerHTML = `<div class="empty">${t("no_output")}</div>`;
+    $("video-meta").textContent = ""; updateCapBtn();
+    return;
+  }
+  const f = outputs.find(x => x.name === current);
+  const src = "/api/video/" + encodeURIComponent(current) + "?t=" + f.mtime;
+  let v = wrap.querySelector("video");
+  if (!v) {
+    wrap.innerHTML = `<div class="vwrap"><video class="player" playsinline preload="metadata"></video><div class="clickcap"></div></div>
+      <div class="pctl">
+        <button type="button" class="pp" data-i-title="p_play">▶</button>
+        <span class="ptime"><span class="pcur">0:00</span> / <span class="pdur">0:00</span></span>
+        <div class="pseek" data-i-title="p_seek"><i class="pfill"></i><i class="pknob"></i></div>
+        <button type="button" class="pspd" data-i-title="p_speed">1x</button>
+        <button type="button" class="pmute" data-i-title="p_mute"><svg class="i"><use href="#i-vol"/></svg></button>
+        <input type="range" class="pvol" min="0" max="1" step="0.05" value="1" data-i-title="p_vol">
+      </div>`;
+    v = wrap.querySelector("video");
+    initPlayerControls(wrap, v);
+    applyStatic();
+    const live = () => { if (markIn != null) updateMarkBtn(); };   // live "MM:SS → MM:SS"
+    v.addEventListener("timeupdate", live); v.addEventListener("seeked", live);
+  }
+  if (v.dataset.src !== src) {
+    if (v.dataset.src) resetMark("mk_reset");   // other video / re-render: old In point is meaningless
+    v.dataset.src = src; v.src = src; v.load();
+  }
+  updateNow(); updateCapBtn();
+  $("video-meta").textContent = `${f.name} · ${fmtSize(f.size)} · ${relTime(f.mtime)} (${new Date(f.mtime * 1000).toLocaleString(locale())})`;
+}
+setInterval(() => { if (outputs.length) { renderPills(); const f = outputs.find(x => x.name === current); if (f) $("video-meta").textContent = $("video-meta").textContent.replace(/· [^·]*? \(/, `· ${relTime(f.mtime)} (`); } }, 30000);
+
+function updateCapBtn() {
+  updateMarkBtn();
+  const b = $("cap-btn"); if (!b) return;
+  b.disabled = !current || capBusy; b.title = !current ? t("cap_no_t") : capBusy ? t("cap_busy") : "";
+}
+
+// ---- manual reel marker: 2-step In/Out on the main preview player ----
+let markIn = null, markBusy = false;
+const MARKABLE = ["final_draft.mp4", "final_4k.mp4"];   // reel timestamps map onto these
+const mainVideo = () => $("player-wrap").querySelector("video");
+function updateMarkBtn() {
+  const b = $("mark-btn"), x = $("mark-x"); if (!b || !x) return;
+  const running = !!(lastSt && lastSt.status === "running");
+  const why = !current ? t("cap_no_t") : !MARKABLE.includes(current) ? t("mk_src_t")
+    : running ? t("pub_busy_t") : markBusy ? t("mk_busy") : "";
+  if (markIn != null) {
+    const v = mainVideo(), cur = v ? v.currentTime : markIn;
+    b.textContent = markBusy ? t("mk_busy") : t("mk_end", fmtTime(markIn), fmtTime(cur));
+    b.classList.add("marking"); x.style.display = "";
+  } else {
+    b.textContent = t("mk_btn"); b.classList.remove("marking"); x.style.display = "none";
+  }
+  b.disabled = !!why; b.title = why || t(markIn != null ? "mk_end_t" : "mk_btn_t");
+  x.disabled = markBusy; x.title = markBusy ? t("mk_busy") : t("mk_cancel_t");
+}
+function resetMark(announce) {
+  if (markIn == null || markBusy) return;
+  markIn = null; updateMarkBtn();
+  if (announce) toast(t(announce), "info");
+}
+function markWarnings(ws) {
+  for (const w of ws || []) {
+    if (w.code === "broll_trimmed") toast(t("mk_trim", (+w.lead).toFixed(1), (+w.tail).toFixed(1)), "info", { ms: 8000 });
+    else if (w.code === "broll_inside") toast(t("rl_broll_mid", (w.spans || []).map(s => fmtTime(s[0]) + "–" + fmtTime(s[1])).join(", ")), "info", { ms: 10000 });
+    else if (w.code === "long") toast(t("mk_long", Math.round(w.sec)), "info", { ms: 8000 });
+  }
+}
+$("mark-btn").addEventListener("click", async () => {
+  const v = mainVideo();
+  if (!v || markBusy || !current) return;
+  if (markIn == null) {
+    markIn = v.currentTime; updateMarkBtn();
+    toast(t("mk_in_set", fmtTime(markIn)), "info", { ms: 7000 });
+    return;
+  }
+  const end = v.currentTime, len = end - markIn;
+  if (len <= 0) { toast(t("mk_order", fmtTime(markIn))); return; }
+  if (len < 3) { toast(t("mk_short", len.toFixed(1))); return; }
+  v.pause();
+  markBusy = true; updateMarkBtn();
+  const busyToast = toast(t("mk_busy"), "info", { ms: 60000 });
+  try {
+    const r = await post("/api/reels/custom", { start_sec: +markIn.toFixed(3), end_sec: +end.toFixed(3) });
+    dismissToast(busyToast);
+    const c = r.candidate;
+    markIn = null;
+    await loadReels(true);
+    selReel = c.id; rWarn = ""; pubTab = "reels"; localStorage.setItem("avs.pubtab", "reels");
+    $("pub-fold").open = true; renderPublish();
+    $("pub-card").scrollIntoView({ behavior: "smooth", block: "start" });
+    const hi = $("hook-in"); if (hi) { hi.focus({ preventScroll: true }); hi.select(); }
+    toast(t("mk_done", Math.round(c.duration_sec || len)), true);
+    markWarnings(r.warnings);
+  } catch (e) { dismissToast(busyToast); toast(t("mk_fail") + ((e && e.message) || e), false, { ms: 10000 }); }
+  finally { dismissToast(busyToast); markBusy = false; updateMarkBtn(); }
+});
+$("mark-x").addEventListener("click", () => {
+  if (markBusy) { toast(t("mk_busy"), "info"); return; }
+  resetMark("mk_cancelled");
+});
+let capBusy = false;
+$("cap-btn").addEventListener("click", async () => {
+  const v = $("player-wrap").querySelector("video");
+  if (!v || !current || capBusy) return;
+  v.pause();
+  const ts = v.currentTime;
+  capBusy = true; updateCapBtn(); toast(t("cap_busy"), "info");
+  try {
+    const r = await post("/api/publish-kit/capture-frame", { timestamp_sec: ts });
+    await loadKit();
+    selFrame = r.name; if (dsgText === null) dsgText = ""; dsgPrefill(); if (pubTab === "kit") renderKit();
+    toast(t("cap_done", r.timestamp || fmtTime(ts)), true, { label: t("cap_see"), action: () => $("pub-card").scrollIntoView({ behavior: "smooth", block: "start" }) });
+  } catch (e) { toast(t("cap_fail") + ((e && e.message) || e), false, { ms: 10000 }); }
+  finally { capBusy = false; updateCapBtn(); }
+});
+
+function initPlayerControls(wrap, v) {
+  const q = (c) => wrap.querySelector(c);
+  const pp = q(".pp"), seek = q(".pseek"), fill = q(".pfill"), knob = q(".pknob");
+  const speeds = [1, 1.25, 1.5, 2]; let si = 0, drag = false;
+  const fmt = (s) => { s = Math.max(0, s || 0); const m = Math.floor(s / 60), x = Math.floor(s % 60); return m + ":" + String(x).padStart(2, "0"); };
+  const draw = () => {
+    const d = v.duration || 0, p = d ? Math.min(1, v.currentTime / d) : 0;
+    fill.style.width = p * 100 + "%"; knob.style.left = p * 100 + "%";
+    q(".pcur").textContent = fmt(v.currentTime); q(".pdur").textContent = fmt(d);
+    pp.textContent = v.paused ? "▶" : "⏸";
+    q(".pmute use").setAttribute("href", v.muted || v.volume === 0 ? "#i-mute" : "#i-vol");
+  };
+  const toggle = () => { v.paused ? v.play().catch(() => {}) : v.pause(); };
+  for (const ev of ["timeupdate", "loadedmetadata", "durationchange", "play", "pause", "volumechange", "seeked"]) v.addEventListener(ev, draw);
+  pp.addEventListener("click", toggle);
+  q(".clickcap").addEventListener("click", toggle);
+  const at = (e) => { const r = seek.getBoundingClientRect(); if (v.duration) v.currentTime = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * v.duration; draw(); };
+  seek.addEventListener("pointerdown", (e) => { drag = true; seek.classList.add("drag"); seek.setPointerCapture(e.pointerId); at(e); });
+  seek.addEventListener("pointermove", (e) => { if (drag) at(e); });
+  const end = () => { drag = false; seek.classList.remove("drag"); };
+  seek.addEventListener("pointerup", end); seek.addEventListener("pointercancel", end);
+  q(".pspd").addEventListener("click", () => { si = (si + 1) % speeds.length; v.playbackRate = speeds[si]; q(".pspd").textContent = speeds[si] + "x"; });
+  q(".pmute").addEventListener("click", () => { v.muted = !v.muted; if (!v.muted && v.volume === 0) v.volume = 1; q(".pvol").value = v.muted ? 0 : v.volume; draw(); });
+  q(".pvol").addEventListener("input", (e) => { v.volume = Number(e.target.value); v.muted = v.volume === 0; draw(); });
+  v.addEventListener("loadedmetadata", () => { v.playbackRate = speeds[si]; });
+  draw();
+}
+
+// ---- main preview keyboard shortcuts (YouTube-style) ----------------------
+document.addEventListener("keydown", (e) => {
+  if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (!["Space", "ArrowLeft", "ArrowRight"].includes(e.code)) return;
+  if (settingsOpen() || $("tune").classList.contains("open") || $("modal").classList.contains("open") || $("kmodal").classList.contains("open")) return;
+  const el = e.target, tag = (el.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select" || tag === "summary" || el.isContentEditable) return;
+  const v = curVideo(); if (!v) return;
+  e.preventDefault();
+  if (e.repeat && e.code === "Space") return;
+  if (tag === "button") el.blur();   // stop the focused button from also "clicking" on Space
+  if (e.code === "Space") { v.paused ? v.play().catch(() => {}) : v.pause(); return; }
+  const d = (e.shiftKey ? 1 : 5) * (e.code === "ArrowLeft" ? -1 : 1);
+  const max = isFinite(v.duration) ? v.duration : Infinity;
+  v.currentTime = Math.max(0, Math.min(max, (v.currentTime || 0) + d));
+});
+
+// ---- 4K final render ----------------------------------------------------
+$("final-btn").addEventListener("click", async () => {
+  if (!confirm(t("confirm_4k"))) return;
+  try { await startJob("/api/rerender", { excluded: [], final: true }); } catch (e) { errToast(e); }
+});
+
+// ---- scene cards --------------------------------------------------------
+// `plan` = current edit_plan.json (may hold un-rendered edits); `playPlan` = plan the
+// currently shown video was rendered from (used for "now playing" timeline mapping).
+let plan = { chapters: [] }, playPlan = { chapters: [] }, excluded = new Set(), pendingEdits = 0;
+const pendingCount = () => excluded.size + pendingEdits;
+async function loadPlan(keepPending = false) {
+  try { plan = await api("/api/edit-plan"); } catch { plan = { chapters: [] }; }
+  if (keepPending) {
+    const ids = new Set(plan.chapters.flatMap(c => c.scenes.map(s => s.scene_id)));
+    excluded = new Set([...excluded].filter(id => ids.has(id)));
+  } else { excluded = new Set(); pendingEdits = 0; playPlan = plan; movedIds.clear(); }
+  confirming = false;
+  renderScenes();
+  updateNow();
+}
+function renderScenes() {
+  const box = $("scenes");
+  const nTot = plan.chapters.reduce((a, c) => a + c.scenes.length, 0);
+  $("scenes-sum").innerHTML = esc(t("all_scenes", nTot)) + (excluded.size ? ` <span class="cnt">${esc(t("to_remove", excluded.size))}</span>` : "");
+  if (!plan.chapters.length) { box.innerHTML = `<div class="hint">${esc(t("no_plan"))}</div>`; applyState(); return; }
+  box.innerHTML = "";
+  for (const [ci, ch] of plan.chapters.entries()) {
+    const sec = document.createElement("div");
+    sec.className = "chap";
+    const total = ch.scenes.reduce((a, s) => a + s.duration, 0);
+    sec.innerHTML = `<h3>${t("chapter")} ${ch.chapter_id}: ${esc(ch.title)}<span>${esc(t("scenes_n", ch.scenes.length))} · ${fmtTime(total)}</span></h3><div class="scenes"></div>`;
+    const grid = sec.querySelector(".scenes");
+    for (const [si, sc] of ch.scenes.entries()) {
+      const el = document.createElement("div");
+      el.className = "scene" + (excluded.has(sc.scene_id) ? " off" : "") + (sc.scene_id === nowId ? " playing" : "");
+      el.dataset.sid = sc.scene_id;
+      const locked = sc.role === "intro" || sc.role === "outro";
+      el.dataset.ci = ci; el.dataset.si = si;
+      const text = sc.preview || sc.tags.map(t => "#" + t).join(" ") || "—";
+      el.innerHTML = `<div class="top">${locked ? "" : `<span class="grip" title="${esc(t("dd_handle"))}">⋮⋮</span>`}<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span><span>${sc.duration}s</span><span style="margin-left:auto">${fxBadges(sc)}${sc.muted ? "🔇" : "🔊"}</span><button class="pbtn" title="${esc(t("preview_t"))}">▶</button></div>
+        <div class="txt">${esc(text)}</div>
+        <button class="rm">${excluded.has(sc.scene_id) ? t("undo_back") : t("remove")}</button>`;
+      const label = `${t("chapter")} ${ch.chapter_id} · ${sc.type} · ${sc.clip_start.toFixed(1)}–${sc.clip_end.toFixed(1)}s`;
+      el.querySelector(".pbtn").addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
+      el.querySelector(".txt").style.cursor = "pointer";
+      el.querySelector(".txt").addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
+      el.querySelector(".rm").addEventListener("click", () => {
+        excluded.has(sc.scene_id) ? excluded.delete(sc.scene_id) : excluded.add(sc.scene_id);
+        confirming = false;
+        renderScenes(); updateNow();
+      });
+      if (locked) { el.classList.add("locked"); el.title = t("dd_locked"); }
+      else {
+        el.draggable = true;
+        el.addEventListener("dragstart", (e) => {
+          if ($("badge").classList.contains("running")) { e.preventDefault(); toast(t("dd_busy"), "info"); return; }
+          dragSrc = { ci, si, id: sc.scene_id };
+          e.dataTransfer.effectAllowed = "move"; e.dataTransfer.setData("text/plain", sc.scene_id);
+          setTimeout(() => el.classList.add("dragging"), 0);
+        });
+        el.addEventListener("dragend", () => { dragSrc = null; clearDropMarks(); el.classList.remove("dragging"); });
+      }
+      el.addEventListener("dragover", (e) => {
+        if (!dragSrc) return;
+        clearDropMarks();
+        if (locked) { e.dataTransfer.dropEffect = "none"; return; }   // no preventDefault = not a drop target
+        e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = "move";
+        if (!(dragSrc.ci === ci && dragSrc.si === si)) el.classList.add("drop-target");
+      });
+      el.addEventListener("drop", (e) => {
+        if (!dragSrc || locked) return;
+        e.preventDefault(); e.stopPropagation();
+        dropScene(ci, si);
+      });
+      grid.appendChild(el);
+    }
+    // dropping on the empty area of a grid = move to the end of that chapter
+    grid.addEventListener("dragover", (e) => {
+      if (!dragSrc) return;
+      const last = ch.scenes[ch.scenes.length - 1];
+      if (last && last.role === "outro") return;
+      e.preventDefault(); clearDropMarks(); grid.classList.add("drop-end");
+    });
+    grid.addEventListener("drop", (e) => {
+      if (!dragSrc) return;
+      e.preventDefault();
+      dropScene(ci, ch.scenes.length - (dragSrc.ci === ci ? 1 : 0));
+    });
+    box.appendChild(sec);
+  }
+  applyState();
+}
+let dragSrc = null;
+function clearDropMarks() { document.querySelectorAll("#scenes .drop-target, #scenes .drop-end").forEach(x => x.classList.remove("drop-target", "drop-end")); }
+async function dropScene(toCi, toSi) {
+  const src = dragSrc; dragSrc = null; clearDropMarks();
+  if (!src || (src.ci === toCi && src.si === toSi)) return;
+  try {
+    const res = await post("/api/scene-reorder", { from_chapter: src.ci, from_scene: src.si, from_scene_id: src.id, to_chapter: toCi, to_scene: toSi });
+    pendingEdits++; movedIds.add(src.id);
+    await loadPlan(true);
+    toast(t("dd_done"), "good");
+  } catch (e) { errToast(e); }
+  finally { applyState(); updateNow(); }
+}
+let confirming = false, confirmTimer = null, applying = false, nowId = null;
+function setConfirming(on) {
+  confirming = on; clearTimeout(confirmTimer);
+  if (on) confirmTimer = setTimeout(() => { confirming = false; applyState(); }, 10000);
+  applyState();
+}
+let draftMode = true;
+const applyLbl = (n) => t(draftMode ? "apply_draft" : "apply_4k", n);
+function applyState() {
+  const n = pendingCount(), nx = excluded.size, running = $("badge").classList.contains("running");
+  const btn = $("apply-btn"), label = $("apply-label"), hint = $("apply-hint");
+  const rendering = running && (lastMode === "rerender" || lastMode === "render_final");
+  if (nx === 0) confirming = false;
+  btn.classList.toggle("running", running);
+  btn.classList.toggle("confirm", confirming && !running);
+  btn.disabled = running || n === 0 || !plan.chapters.length;
+  $("apply-icon").style.display = running ? "none" : "";
+  let sp = btn.querySelector(".spin");
+  if (running && !sp) { sp = document.createElement("span"); sp.className = "spin"; btn.insertBefore(sp, label); }
+  else if (!running && sp) sp.remove();
+  $("cancel-btn").style.display = confirming && !running ? "" : "none";
+  if (running) {
+    label.textContent = t("rendering_now");
+    const tm = lastElapsed != null ? ` <span class="etm">${fmtTime(lastElapsed)}</span>` : "";
+    hint.className = "apply-status";
+    hint.innerHTML = `<span class="spin"></span>${rendering ? t("rendering_now") : t("busy")}${tm}`;
+  } else {
+    hint.className = "hint";
+    if (n === 0) {
+      label.textContent = t("apply_idle");
+      hint.textContent = t("hint_none");
+    } else if (confirming) {
+      label.textContent = t("apply_confirm", nx);
+      hint.textContent = t("hint_confirm");
+    } else {
+      label.textContent = applyLbl(n);
+      hint.textContent = draftMode ? t("apply_draft_t") : t("apply_4k_t");
+    }
+  }
+  $("undo-btn").style.display = plan.can_undo ? "" : "none";
+  $("undo-btn").disabled = running;
+  // inline bar mirror
+  const nb = $("nb-apply");
+  nb.classList.toggle("confirm", confirming && !running);
+  nb.disabled = running || applying || n === 0 || !plan.chapters.length;
+  nb.textContent = confirming && !running ? t("apply_confirm", nx) : applyLbl(n);
+  const tip = draftMode ? t("apply_draft_t") : t("apply_4k_t");
+  btn.title = nb.title = running ? t("busy") : n === 0 ? t("hint_none") : tip;
+  nb.classList.toggle("pending", n > 0 && !running && !confirming);
+  btn.classList.toggle("pending", n > 0 && !running && !confirming);
+  $("nb-cancel").style.display = confirming && !running ? "" : "none";
+  $("nb-undo").style.display = plan.can_undo ? "" : "none";
+  $("nb-undo").disabled = running;
+  const ns = $("nb-status");
+  ns.style.display = running ? "" : "none";
+  if (running) ns.innerHTML = `<span class="spin"></span>${rendering ? t("rendering_now") : t("busy2")}${lastElapsed != null ? ` <span class="etm">${fmtTime(lastElapsed)}</span>` : ""}`;
+}
+async function doApply() {
+  if (applying || !pendingCount()) return;
+  if (excluded.size && !confirming) { setConfirming(true); return; }
+  setConfirming(false);
+  applying = true; applyState();
+  try { await startJob("/api/rerender", { excluded: [...excluded], final: false }); pendingEdits = 0; }
+  catch (e) { errToast(e); }
+  finally { applying = false; applyState(); }
+}
+$("apply-btn").addEventListener("click", doApply);
+$("nb-apply").addEventListener("click", doApply);
+$("cancel-btn").addEventListener("click", () => setConfirming(false));
+$("nb-cancel").addEventListener("click", () => setConfirming(false));
+$("nb-undo").addEventListener("click", () => $("undo-btn").click());
+$("undo-btn").addEventListener("click", async () => {
+  try { await startJob("/api/undo-plan", {}); } catch (e) { errToast(e); }
+});
+
+// ---- now playing --------------------------------------------------------
+// final_draft*.mp4 / final_4k.mp4 -> global timeline; chapter_XX.mp4 -> that chapter's own timeline.
+function nowScenes() {
+  const m = current && current.match(/^chapter_(\d+)\.mp4$/);
+  if (m) {
+    const ch = playPlan.chapters.find(c => Number(c.chapter_id) === Number(m[1]));
+    return ch ? ch.scenes.map(s => ({ s, a: s.chapter_start, b: s.chapter_end })) : [];
+  }
+  if (current && /^final_(draft|4k)/.test(current)) return playPlan.chapters.flatMap(c => c.scenes.map(s => ({ s, a: s.timeline_start, b: s.timeline_end })));
+  return [];
+}
+function curVideo() { return $("player-wrap").querySelector("video"); }
+function nowIndex(list, t) {
+  let i = list.findIndex(x => t >= x.a - 0.02 && t < x.b - 0.02);
+  if (i < 0 && list.length && t >= list[list.length - 1].b - 0.02) i = list.length - 1;  // outro tail etc.
+  return i;
+}
+function updateNow() {
+  const bar = $("nowbar"), v = curVideo(), list = nowScenes();
+  if (!v || !list.length) { bar.classList.remove("on"); setPlaying(null); return; }
+  bar.classList.add("on");
+  const i = nowIndex(list, v.currentTime || 0);
+  const it = list[i] || list[0], sc = it.s;
+  $("nb-chap").textContent = t("chapter") + " " + sc.chapter_id;
+  $("nb-type").innerHTML = `<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span>`;
+  $("nb-time").textContent = `${fmtClock(it.a)}–${fmtClock(it.b)} (${sc.duration}s)`;
+  $("nb-fx").innerHTML = fxBadges(sc);
+  $("nb-snip").textContent = sc.preview || sc.tags.map(t => "#" + t).join(" ") || "—";
+  const off = excluded.has(sc.scene_id);
+  $("nb-rm").textContent = off ? t("undo_back") : t("nb_rm");
+  $("nb-rm").classList.toggle("on", off);
+  $("nb-rm").dataset.sid = sc.scene_id;
+  $("nb-prev").disabled = i <= 0; $("nb-next").disabled = i < 0 || i >= list.length - 1;
+  // reorder buttons: only for standalone scenes with a movable neighbour in the (current) plan
+  const at = curSceneIdx(), fixed = (r) => r === "intro" || r === "outro";
+  let canF = false, canB = false, why0 = "", whyF = "", whyB = "";
+  if (at) {
+    const chs = plan.chapters, arr = chs[at.ci].scenes, me = arr[at.si];
+    // one slot earlier/later; at a chapter edge the scene crosses into the neighbouring chapter
+    const nb = (d) => {
+      const j = at.si + d;
+      if (j >= 0 && j < arr.length) return fixed(arr[j].role) ? "fixed" : "ok";
+      const oc = chs[at.ci + d];
+      if (!oc) return "edge";
+      if (arr.length <= 1) return "only";
+      const e = d < 0 ? oc.scenes[oc.scenes.length - 1] : oc.scenes[0];
+      return e && fixed(e.role) ? "fixed" : "ok";
+    };
+    if (fixed(me.role)) why0 = "me"; else { const f = nb(-1), b = nb(1); canF = f === "ok"; canB = b === "ok"; whyF = f; whyB = b; }
+  }
+  const busy = $("badge").classList.contains("running");
+  const msgOf = (k) => ({ me: t("mv_locked_me"), fixed: t("mv_no_fixed"), edge: t("mv_edge"), only: t("mv_only") }[k] || t("mv_no_fixed"));
+  const why = (can, k) => busy ? t("mv_busy") : !at ? t("mv_nosc") : can ? "" : msgOf(why0 || k);
+  $("nb-front").disabled = busy || !canF; $("nb-back").disabled = busy || !canB;
+  $("nb-front").title = why(canF, whyF) || t("nb_front_t"); $("nb-back").title = why(canB, whyB) || t("nb_back_t");
+  $("nb-moved").style.display = movedIds.has(sc.scene_id) ? "" : "none";
+  setPlaying(sc.scene_id);
+}
+const fmtClock = (s) => { const m = Math.floor(s / 60), x = (s % 60).toFixed(1); return m + ":" + (x < 10 ? "0" : "") + x; };
+function setPlaying(id) {
+  if (id === nowId) return;
+  nowId = id;
+  document.querySelectorAll("#scenes .scene").forEach(el => el.classList.toggle("playing", el.dataset.sid === id));
+}
+function jumpScene(delta) {
+  const v = curVideo(), list = nowScenes(); if (!v || !list.length) return;
+  const i = nowIndex(list, v.currentTime || 0), j = Math.min(list.length - 1, Math.max(0, i + delta));
+  v.currentTime = list[j].a + 0.01; updateNow();
+}
+$("nb-prev").addEventListener("click", () => jumpScene(-1));
+$("nb-next").addEventListener("click", () => jumpScene(1));
+$("nb-rm").addEventListener("click", () => {
+  const id = $("nb-rm").dataset.sid; if (!id) return;
+  excluded.has(id) ? excluded.delete(id) : excluded.add(id);
+  confirming = false; renderScenes(); updateNow();
+});
+const movedIds = new Set();
+async function moveScene(direction) {
+  const at = curSceneIdx();
+  if (!at) { toast(t("move_stale"), "info"); return; }
+  $("nb-front").disabled = $("nb-back").disabled = true;
+  try {
+    const res = await post("/api/scene-move", { chapter_idx: at.ci, scene_idx: at.si, scene_id: at.id, direction });
+    pendingEdits++; movedIds.add(at.id);
+    await loadPlan(true);
+    const pos = Number(res.moved_to) + 1;
+    if (res.moved_chapter_idx !== at.ci) toast(t("mv_cross", plan.chapters[res.moved_chapter_idx].chapter_id), "good");
+    else toast(t(direction === "before" ? "mv_early" : "mv_late", pos), "good");
+    const g = $("scenes-drawer"); if (g) { g.classList.remove("pulse"); }
+  } catch (e) { errToast(e); }
+  finally { applyState(); updateNow(); }
+}
+$("nb-front").addEventListener("click", () => moveScene("before"));
+$("nb-back").addEventListener("click", () => moveScene("after"));
+for (const ev of ["timeupdate", "seeked", "loadedmetadata"]) $("player-wrap").addEventListener(ev, updateNow, true);
+
+// ---- preview modal ------------------------------------------------------
+let mClip = null, mRaf = 0;
+function openClip(clipId, title, start = 0, end = null) {
+  const v = $("mvideo");
+  mClip = { start, end: end && end > start ? end : null };
+  $("mtitle").textContent = title;
+  $("modal").classList.add("open");
+  v.src = "/api/proxy/" + encodeURIComponent(clipId);
+  v.onloadedmetadata = () => { v.currentTime = mClip.start; v.play().catch(() => {}); };
+  v.onerror = () => { toast(t("clip_fail")); closeModal(); };
+  cancelAnimationFrame(mRaf);
+  const tick = () => {
+    if (mClip && mClip.end != null && !v.paused && v.currentTime >= mClip.end - 0.03) {
+      if ($("mloop").checked) v.currentTime = mClip.start; else { v.pause(); v.currentTime = mClip.end; }
+    }
+    mRaf = requestAnimationFrame(tick);
+  };
+  tick();
+}
+function closeModal() {
+  const v = $("mvideo");
+  cancelAnimationFrame(mRaf); v.pause(); v.removeAttribute("src"); v.load(); mClip = null;
+  $("modal").classList.remove("open");
+}
+$("mclose").addEventListener("click", closeModal);
+$("modal").addEventListener("click", (e) => { if (e.target === $("modal")) closeModal(); });
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && $("modal").classList.contains("open")) { e.stopImmediatePropagation(); closeModal(); } });
+
+// ---- fine-tune modal ----------------------------------------------------
+let T = null, tRaf = 0;
+const r1 = (x) => Math.round(x * 10) / 10;
+function curSceneIdx() {
+  const id = $("nb-rm").dataset.sid;
+  for (let ci = 0; ci < plan.chapters.length; ci++) {
+    const si = plan.chapters[ci].scenes.findIndex(s => s.scene_id === id);
+    if (si >= 0) return { ci, si, id };
+  }
+  return null;
+}
+$("nb-tune").addEventListener("click", async () => {
+  const at = curSceneIdx();
+  if (!at) { toast(t("t_stale"), "info"); return; }
+  const v = curVideo(); if (v) v.pause();
+  try {
+    const c = await api(`/api/scene-context/${at.ci}/${at.si}`);
+    T = { ...at, ctx: c, start: c.clip_start, end: c.clip_end, ca: null, cb: null,
+          overlays: c.overlays.map(o => ({ ...o })),
+          effects: [...(c.effects || [])], meme: c.meme_after ? { file: c.meme_after.file, max_sec: Number(c.meme_after.max_sec) || 3 } : null };
+    openTune();
+    loadMemes();
+  } catch (e) { errToast(e); }
+});
+function accReset() {
+  document.querySelectorAll("#t-acc .acc").forEach(a => {
+    const open = a.dataset.acc === "a"; a.classList.toggle("open", open);
+    a.querySelector(".acch").setAttribute("aria-expanded", open);
+  });
+}
+document.querySelectorAll("#t-acc .acch").forEach(h => h.addEventListener("click", () => {
+  const a = h.parentElement, o = !a.classList.contains("open");
+  a.classList.toggle("open", o); h.setAttribute("aria-expanded", o);
+}));
+function accBadges() {
+  const set = (id, txt, on) => { const e = $(id); e.textContent = txt; e.classList.toggle("on", !!on); };
+  set("acc-bd-c", T.overlays.length ? `(${T.overlays.length})` : "", true);
+  set("acc-bd-d", T.effects.length ? `(${t("acc_active", T.effects.length)})` : "", true);
+  const m = T.meme && T.meme.file, ml = m ? ((memeList || []).find(x => x.file === m) || {}).label || m.split("/").pop() : "";
+  set("acc-bd-e", `(${m ? ml : t("acc_none")})`, !!m);
+}
+function splitState() {
+  const b = $("t-split"), v = $("tvideo"), tt = v.currentTime;
+  const dirty = Math.abs(T.start - T.ctx.clip_start) > 0.001 || Math.abs(T.end - T.ctx.clip_end) > 0.001 || (T.ca != null || T.cb != null);
+  const ok = tt >= T.ctx.clip_start + 0.5 && tt <= T.ctx.clip_end - 0.5;
+  const mm = `${String(Math.floor(tt / 60)).padStart(2, "0")}:${String(Math.floor(tt % 60)).padStart(2, "0")}`;
+  b.textContent = t("split_btn", mm);
+  b.disabled = splitBusy || !ok || dirty;
+  b.title = splitBusy ? "…" : dirty ? t("split_unsaved") : !ok ? t("split_bad") : t("split_hint");
+}
+let splitBusy = false;
+async function tSplit() {
+  if (!T || splitBusy) return;
+  const v = $("tvideo"); v.pause();
+  const at = +v.currentTime.toFixed(2);
+  splitBusy = true; splitState();
+  try {
+    const res = await post("/api/scene-split", { chapter_idx: T.ci, scene_idx: T.si, scene_id: T.id, split_sec: at });
+    plan = res; pendingEdits++;
+    closeTune();
+    await loadPlan(true);
+    toast(t("split_ok", at.toFixed(1)), "good");
+  } catch (e) { errToast(e); }
+  finally { splitBusy = false; applyState(); if (T) splitState(); }
+}
+$("t-split").addEventListener("click", tSplit);
+function openTune() {
+  accReset();
+  const v = $("tvideo");
+  $("ttitle").textContent = `${t("t_title")} · ${T.ctx.scene_id} · ${T.ctx.role || ""}`;
+  updateTStar();
+  $("tune").classList.add("open");
+  T.ws = T.ctx.win_start; T.we = T.ctx.win_end; T.stopAt = null;
+  v.src = "/api/proxy/" + encodeURIComponent(T.ctx.clip_id);
+  v.onloadedmetadata = () => { v.currentTime = T.start; v.play().catch(() => {}); T.stopAt = T.end; };
+  cancelAnimationFrame(tRaf);
+  const tick = () => {
+    if (T) {
+      if (!v.paused) {
+        if (T.stopAt != null && v.currentTime >= T.stopAt - 0.03) { v.pause(); v.currentTime = T.stopAt; T.stopAt = null; }
+        else if (v.currentTime >= T.we - 0.03) { v.pause(); v.currentTime = T.we; }
+        else if (v.currentTime < T.ws - 0.1) v.currentTime = T.ws;
+      }
+      tNeedle(); splitState();
+    }
+    tRaf = requestAnimationFrame(tick);
+  };
+  tick();
+  renderTune();
+}
+function tPos(t) { return Math.max(0, Math.min(1, (t - T.ws) / Math.max(0.01, T.we - T.ws))); }
+function tNeedle() {
+  const v = $("tvideo"), tt = v.currentTime, bar = $("tbar");
+  $("tneedle").style.left = `calc(${tPos(tt) * 100}% - 1px)`;
+  const z = tt < T.start - 0.01 ? [t("z_before"), ""] : tt > T.end + 0.01 ? [t("z_after"), ""] : [t("t_main_zone"), "main"];
+  const pill = $("t-zone"); pill.textContent = z[0]; pill.className = "zpill " + z[1];
+  $("t-time").textContent = `${tt.toFixed(1)}s / ${T.we.toFixed(1)}s`;
+  $("t-pp").textContent = v.paused ? "▶" : "⏸";
+}
+function tLayoutBar() {
+  const span = Math.max(0.01, T.we - T.ws), c = (x) => Math.max(T.ws, Math.min(T.we, x));
+  const s = c(T.start), e = c(T.end);
+  const w1 = (s - T.ws) / span * 100, w2 = (e - s) / span * 100, w3 = 100 - w1 - w2;
+  const z = (n) => $("tbar").querySelector(".z" + n);
+  z(1).style.flex = `0 0 ${w1}%`; z(2).style.flex = `0 0 ${w2}%`; z(3).style.flex = `0 0 ${w3}%`;
+  z(1).querySelector("span").textContent = t("t_before", Math.round(T.start - T.ws));
+  z(3).querySelector("span").textContent = t("t_after", Math.round(T.we - T.end));
+  $("t-zmain").textContent = t("t_main_zone");
+  const cb = z(2).querySelector(".cutband");
+  if (T.ca != null && T.cb != null && Math.abs(T.cb - T.ca) >= 0.1 && e > s) {
+    const lo = Math.min(T.ca, T.cb), hi = Math.max(T.ca, T.cb);
+    cb.style.display = "block";
+    cb.style.left = `${Math.max(0, (lo - s) / (e - s) * 100)}%`;
+    cb.style.width = `${Math.max(0, (Math.min(hi, e) - Math.max(lo, s)) / (e - s) * 100)}%`;
+  } else cb.style.display = "none";
+}
+function tSeek(t) { const v = $("tvideo"); T.stopAt = null; v.currentTime = Math.max(T.ws, Math.min(T.we, t)); tNeedle(); }
+(function () {
+  const bar = $("tbar"); let drag = false;
+  const at = (e) => { const r = bar.getBoundingClientRect(); tSeek(T.ws + Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)) * (T.we - T.ws)); };
+  bar.addEventListener("pointerdown", (e) => { if (!T) return; drag = true; bar.classList.add("drag"); bar.setPointerCapture(e.pointerId); at(e); });
+  bar.addEventListener("pointermove", (e) => { if (drag && T) at(e); });
+  bar.addEventListener("pointerup", () => { drag = false; bar.classList.remove("drag"); });
+  bar.addEventListener("pointercancel", () => { drag = false; bar.classList.remove("drag"); });
+  $("t-pp").addEventListener("click", () => {
+    if (!T) return; const v = $("tvideo");
+    if (v.paused) { if (v.currentTime >= T.we - 0.05) v.currentTime = T.ws; T.stopAt = null; v.play().catch(() => {}); } else v.pause();
+  });
+  $("t-main").addEventListener("click", () => { if (T) tPlayFrom(T.start); });
+})();
+function closeTune() {
+  const v = $("tvideo"); cancelAnimationFrame(tRaf);
+  v.pause(); v.muted = false; v.removeAttribute("src"); v.load(); T = null;
+  if (fxAudio) { fxAudio.pause(); fxAudio = null; }
+  $("tvwrap").classList.remove("fx-punch", "fx-bw");
+  $("tune").classList.remove("open");
+}
+function tClamp() {
+  const dur = T.ctx.clip_duration || Infinity;
+  T.start = Math.max(0, Math.min(T.start, dur)); T.end = Math.max(0, Math.min(T.end, dur));
+  if (T.end - T.start < 0.5) T.end = Math.min(dur, T.start + 0.5);
+  if (T.ca != null) T.ca = Math.max(T.start, Math.min(T.ca, T.end));
+  if (T.cb != null) T.cb = Math.max(T.start, Math.min(T.cb, T.end));
+}
+function tPlayFrom(t, free) {
+  const v = $("tvideo");
+  v.currentTime = Math.max(T.ws, t);
+  T.stopAt = free ? null : T.end;
+  v.play().catch(() => {});
+}
+function chip(seg, side) {
+  const el = document.createElement("span");
+  el.className = "chip";
+  el.title = t("chip_t");
+  el.innerHTML = `<small>${seg.start.toFixed(1)}s</small><span class="ct">${esc(seg.text || "…")}</span><button class="pbtn">▶</button>`;
+  el.querySelector(".pbtn").addEventListener("click", (e) => { e.stopPropagation(); tPlayFrom(seg.start, true); });
+  el.addEventListener("click", () => {
+    if (side === "b") T.start = r1(Math.min(T.start, seg.start)); else T.end = r1(Math.max(T.end, seg.end));
+    tClamp(); renderTune(); tPlayFrom(side === "b" ? T.start : Math.max(T.start, T.end - 3));
+  });
+  return el;
+}
+function renderTune() {
+  const c = T.ctx;
+  $("t-start").value = r1(T.start); $("t-end").value = r1(T.end);
+  $("t-ca").value = T.ca == null ? "" : r1(T.ca); $("t-cb").value = T.cb == null ? "" : r1(T.cb);
+  const fill = (id, list, side) => {
+    const box = $(id); box.innerHTML = "";
+    if (!list.length) {
+      box.innerHTML = `<span class="hint">${side === "b" ? t("t_none_b") : t("t_none_a")}</span>`;
+      return;
+    }
+    list.forEach(s => box.appendChild(chip(s, side)));
+  };
+  fill("t-before", c.before_segments.filter(s => s.start < T.start), "b");
+  fill("t-after", c.after_segments.filter(s => s.end > T.end), "a");
+  tLayoutBar();
+  const w1 = c.prev_used_end != null && T.start < c.prev_used_end - 0.05;
+  const w2 = c.next_used_start != null && T.end > c.next_used_start + 0.05;
+  $("t-warn-b").style.display = w1 ? "" : "none"; $("t-warn-a").style.display = w2 ? "" : "none";
+  const ob = $("t-ov"); ob.innerHTML = "";
+  if (T.overlays.length) {
+    T.overlays.forEach((o, i) => {
+      const r = document.createElement("div"); r.className = "ov";
+      r.innerHTML = `<span>+${Math.max(0, Number(o.offset_sec) + T.ctx.clip_start - T.start).toFixed(1)}s · ${Number(o.duration).toFixed(1)}s</span><span class="ot">${(o.tags || []).slice(0, 4).map(t => "#" + esc(t)).join(" ")}</span><button class="pbtn nudge early" title="${esc(t("t_ov_early"))}">◀ -1s</button><button class="pbtn nudge late" title="${esc(t("t_ov_late"))}">+1s ▶</button><button class="pbtn watch" title="${esc(t("t_watch_t"))}">${t("t_watch")}</button><button class="ghost rmov">${t("t_rm")}</button>`;
+      // offsets are relative to the ORIGINAL scene start; shown/clamped relative to the edited start
+      const base = T.ctx.clip_start - T.start, dur = Number(o.duration);
+      const rel = Number(o.offset_sec) + base, maxRel = Math.max(0, (T.end - T.start) - dur);
+      const nudge = (d) => { const nr = Math.min(maxRel, Math.max(0, rel + d)); o.offset_sec = Math.round((nr - base) * 1000) / 1000; renderTune(); };
+      const eb = r.querySelector(".early"), lb = r.querySelector(".late");
+      eb.disabled = rel <= 0.001; lb.disabled = rel >= maxRel - 0.001;
+      if (eb.disabled) eb.title = t("t_ov_min");
+      if (lb.disabled) lb.title = t("t_ov_max");
+      eb.addEventListener("click", () => nudge(-1));
+      lb.addEventListener("click", () => nudge(1));
+      r.querySelector(".watch").addEventListener("click", () => {
+        if (!o.clip_id) return;
+        $("tvideo").pause();
+        openClip(o.clip_id, `${t("ov_title")} · ${(o.tags || []).slice(0, 3).map(x => "#" + x).join(" ")}`, Number(o.clip_start) || 0, (Number(o.clip_start) || 0) + Number(o.duration));
+      });
+      r.querySelector(".rmov").addEventListener("click", () => { T.overlays.splice(i, 1); renderTune(); });
+      ob.appendChild(r);
+    });
+    if (T.overlays.length > 1) {
+      const all = document.createElement("button"); all.className = "ghost"; all.textContent = t("t_rm_all");
+      all.addEventListener("click", () => { T.overlays = []; renderTune(); });
+      ob.appendChild(all);
+    }
+  } else ob.innerHTML = `<span class="hint">${t("t_ov_none")}</span>`;
+  renderFx(); renderMeme(); accBadges(); splitState();
+}
+// ---- comedy effects & meme cutaway (Fine-Tune) ----
+const FX = ["punch_in", "bw_dramatic", "voice_distort"], FX_ICON = { punch_in: "🔍", bw_dramatic: "🎬", voice_distort: "🎙️" };
+let memeList = null, memeErr = "", memeBusy = false;
+const PRIV_TAGS = ["child_visible", "plate_visible"];
+function privBadge(tags) {
+  const hit = PRIV_TAGS.filter(x => (tags || []).map(y => String(y).replace(/^#/, "")).includes(x));
+  return hit.length ? `<span class="privb" title="${esc(t("priv_t", hit.map(x => "#" + x).join(", ")))}">${esc(t("priv_badge"))}</span>` : "";
+}
+function fxBadges(sc) {
+  const fx = (sc.effects || []).filter(e => FX_ICON[e]);
+  let h = "";
+  if (fx.length) h += `<span class="fxb" title="${esc(t("fx_badge_t", fx.map(e => t("fx_" + e).replace(/^\S+\s/, "")).join(", ")))}">${fx.map(e => FX_ICON[e]).join("")}</span>`;
+  if (sc.meme_after && sc.meme_after.file) h += `<span class="fxb" title="${esc(t("meme_badge_t", sc.meme_after.file.split("/").pop()))}">😹</span>`;
+  return h + privBadge(sc.tags);
+}
+async function loadMemes() {
+  try { memeList = (await api("/api/memes")).memes; memeErr = ""; }
+  catch (e) { memeList = []; memeErr = (e && e.message) || String(e); toast(t("meme_load_fail") + memeErr); }
+  if (T) { renderMeme(); accBadges(); }
+}
+function applyFxPreview() {
+  const w = $("tvwrap"); if (!w || !T) return;
+  w.classList.toggle("fx-punch", T.effects.includes("punch_in"));
+  w.classList.toggle("fx-bw", T.effects.includes("bw_dramatic"));
+}
+let fxAudio = null, fxPrevBusy = false;
+async function fxPreviewVoice() {
+  if (!T || fxPrevBusy) return;
+  const v = $("tvideo"); fxPrevBusy = true; renderFx();
+  const busy = toast(t("fx_prev_busy"), "info");
+  try {
+    const r = await post("/api/scene-effect-preview", { clip_id: T.ctx.clip_id, at_sec: +v.currentTime.toFixed(3), effect: "voice_distort", duration: 3 });
+    dismissToast(busy);
+    if (fxAudio) { fxAudio.pause(); fxAudio = null; }
+    v.pause(); v.muted = true;
+    fxAudio = new Audio(r.url + "?t=" + Date.now());
+    fxAudio.onended = fxAudio.onerror = () => { v.muted = false; };
+    await fxAudio.play();
+    toast(t("fx_prev_play"), "info");
+  } catch (e) { dismissToast(busy); v.muted = false; toast(t("fx_prev_fail") + ((e && e.message) || e), false, { ms: 8000 }); }
+  finally { fxPrevBusy = false; if (T) renderFx(); }
+}
+function renderFx() {
+  const box = $("t-fx"); box.innerHTML = "";
+  applyFxPreview();
+  for (const k of FX) {
+    const b = document.createElement("button");
+    b.type = "button"; b.className = "pill" + (T.effects.includes(k) ? " active" : "");
+    b.textContent = t("fx_" + k); b.title = t("fx_" + k + "_t"); b.setAttribute("aria-pressed", T.effects.includes(k));
+    b.addEventListener("click", () => {
+      const on = !T.effects.includes(k);
+      T.effects = FX.filter(x => x === k ? on : T.effects.includes(x));
+      toast(t(on ? "fx_on" : "fx_off", t("fx_" + k)), "info");
+      renderFx(); accBadges();
+    });
+    box.appendChild(b);
+    if (k === "voice_distort") {
+      const pb = document.createElement("button");
+      pb.type = "button"; pb.className = "ghost fxprev"; pb.textContent = fxPrevBusy ? "…" : t("fx_prev3");
+      pb.disabled = fxPrevBusy; pb.title = fxPrevBusy ? t("fx_prev_busy") : t("fx_prev3_t");
+      pb.addEventListener("click", fxPreviewVoice);
+      box.appendChild(pb);
+    }
+  }
+}
+function memePreview(m) {
+  const box = $("t-meme-prev"); if (!box) return;
+  box.innerHTML = /\.gif$/i.test(m.name) ? `<img class="memeprev" src="${esc(m.url)}" alt="">` : `<video class="memeprev" src="${esc(m.url)}" controls autoplay loop playsinline></video>`;
+}
+function renderMeme() {
+  const box = $("t-meme"); box.innerHTML = "";
+  if (memeList == null) { box.innerHTML = `<span class="hint">…</span>`; return; }
+  const cur = T.meme && T.meme.file;
+  if (!memeList.length && !cur) {
+    box.innerHTML = `<div class="hint" style="margin-bottom:8px"><b>${esc(t("meme_empty"))}</b> ${esc(t("meme_empty_n"))}</div>
+      <div class="fxrow"><button type="button" class="ghost" id="meme-open">${esc(t("meme_open"))}</button><button type="button" class="ghost" id="meme-scan"${memeBusy ? " disabled" : ""}>${esc(memeBusy ? t("meme_scanning") : t("meme_scan"))}</button></div>`;
+    $("meme-open").addEventListener("click", async () => {
+      try { await post("/api/memes/open-folder"); toast(t("meme_opened"), "good"); } catch (e) { errToast(e); }
+    });
+    $("meme-scan").addEventListener("click", scanMemes);
+    return;
+  }
+  const grid = document.createElement("div"); grid.className = "memegrid";
+  const card = (file, label, sub, m) => {
+    const c = document.createElement("div");
+    c.className = "memecard" + ((file || null) === (cur || null) ? " sel" : "");
+    c.setAttribute("role", "button"); c.tabIndex = 0;
+    c.innerHTML = `<b>${esc(label)}</b><small>${esc(sub)}</small>` + (m ? `<button type="button" class="mprev" title="${esc(t("meme_prev"))}">▶</button>` : "");
+    const pick = () => {
+      T.meme = file ? { file, max_sec: T.meme ? T.meme.max_sec : 3 } : null;
+      toast(file ? t("meme_sel", label) : t("meme_cleared"), "info");
+      renderMeme(); accBadges();
+    };
+    c.addEventListener("click", pick);
+    c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
+    if (m) c.querySelector(".mprev").addEventListener("click", (e) => { e.stopPropagation(); memePreview(m); });
+    return c;
+  };
+  grid.appendChild(card(null, t("meme_none"), t("meme_none_t")));
+  for (const m of memeList) {
+    const dur = m.duration ? m.duration.toFixed(1) + "s" : "?s";
+    grid.appendChild(card(m.file, m.label || m.name, `${dur}${m.tags.length ? " · " + m.tags.slice(0, 3).map(x => "#" + x).join(" ") : ""}`, m));
+  }
+  if (cur && !memeList.some(m => m.file === cur)) grid.appendChild(card(cur, cur.split("/").pop(), t("meme_missing")));
+  box.appendChild(grid);
+  const pv = document.createElement("div"); pv.id = "t-meme-prev"; box.appendChild(pv);
+  const row = document.createElement("div"); row.className = "trow";
+  row.innerHTML = `<b style="min-width:auto">${esc(t("meme_max"))}</b><input type="number" id="t-meme-max" min="0.5" max="10" step="0.5" value="${T.meme ? T.meme.max_sec : 3.0}"${T.meme ? "" : ` disabled title="${esc(t("meme_max_off"))}"`}>
+    <button type="button" class="ghost" id="meme-open">${esc(t("meme_open"))}</button><button type="button" class="ghost" id="meme-scan"${memeBusy ? " disabled" : ""}>${esc(memeBusy ? t("meme_scanning") : t("meme_scan"))}</button>`;
+  box.appendChild(row);
+  if (T.meme) $("t-meme-max").addEventListener("change", () => {
+    const x = parseFloat($("t-meme-max").value);
+    T.meme.max_sec = isNaN(x) ? 3 : Math.min(10, Math.max(0.5, x));
+    $("t-meme-max").value = T.meme.max_sec;
+  });
+  $("meme-open").addEventListener("click", async () => {
+    try { await post("/api/memes/open-folder"); toast(t("meme_opened"), "good"); } catch (e) { errToast(e); }
+  });
+  $("meme-scan").addEventListener("click", scanMemes);
+}
+async function scanMemes() {
+  if (memeBusy) return;
+  memeBusy = true; renderMeme();
+  try { memeList = (await post("/api/memes/index")).memes; toast(t("meme_scanned", memeList.length), "good"); }
+  catch (e) { errToast(e); }
+  finally { memeBusy = false; if (T) renderMeme(); }
+}
+document.querySelectorAll("#tune [data-d]").forEach(b => b.addEventListener("click", () => {
+  const d = Number(b.dataset.d);
+  if (b.dataset.w === "s") T.start = r1(T.start + d); else T.end = r1(T.end + d);
+  tClamp(); renderTune();
+  tPlayFrom(b.dataset.w === "s" ? T.start : Math.max(T.start, T.end - 3));
+}));
+for (const [id, k] of [["t-start", "start"], ["t-end", "end"], ["t-ca", "ca"], ["t-cb", "cb"]]) {
+  $(id).addEventListener("change", () => {
+    const x = parseFloat($(id).value); T[k] = isNaN(x) ? (k === "ca" || k === "cb" ? null : T[k]) : x;
+    tClamp(); renderTune();
+  });
+}
+$("t-ca-now").addEventListener("click", () => { T.ca = r1($("tvideo").currentTime); tClamp(); renderTune(); });
+$("t-cb-now").addEventListener("click", () => { T.cb = r1($("tvideo").currentTime); tClamp(); renderTune(); });
+$("t-c-clear").addEventListener("click", () => { T.ca = T.cb = null; renderTune(); });
+$("t-reset").addEventListener("click", () => {
+  T.start = T.ctx.clip_start; T.end = T.ctx.clip_end; T.ca = T.cb = null;
+  T.overlays = T.ctx.overlays.map(o => ({ ...o }));
+  T.effects = [...(T.ctx.effects || [])];
+  T.meme = T.ctx.meme_after ? { file: T.ctx.meme_after.file, max_sec: Number(T.ctx.meme_after.max_sec) || 3 } : null;
+  renderTune();
+});
+function tBody(renderNow) {
+  const body = { chapter_idx: T.ci, scene_idx: T.si, scene_id: T.id, clip_start: T.start, clip_end: T.end, overlays: T.overlays, effects: T.effects, meme_after: T.meme, render_now: renderNow };
+  if (T.ca != null && T.cb != null && Math.abs(T.cb - T.ca) >= 0.1) body.cut_range = [T.ca, T.cb];
+  else if ((T.ca == null) !== (T.cb == null)) { toast(t("t_cut_need")); return null; }
+  return body;
+}
+async function tSave(renderNow) {
+  if (!T) return;
+  const body = tBody(false); if (!body) return;
+  const btns = [$("t-save"), $("t-apply")]; btns.forEach(b => b.disabled = true);
+  try {
+    // Always save to the plan first (instant). "Render now" then renders ONE batch,
+    // including any scenes already marked for removal.
+    const res = await post("/api/scene-edit", body);
+    plan = res; pendingEdits++;
+    closeTune();
+    await loadPlan(true);
+    if (renderNow) { await startJob("/api/rerender", { excluded: [...excluded], final: false }); pendingEdits = 0; }
+    else toast(t("t_saved"), "good");
+  } catch (e) { errToast(e); }
+  finally { btns.forEach(b => b.disabled = false); applyState(); }
+}
+$("t-save").addEventListener("click", () => tSave(false));
+$("t-apply").addEventListener("click", () => tSave(true));
+$("tclose").addEventListener("click", closeTune);
+// click the picture = play/pause (same as the ▶/⏸ button)
+$("tvideo").addEventListener("click", () => { if (T) $("t-pp").click(); });
+function updateTStar() {
+  const c = T && clips.find(x => x.id === T.ctx.clip_id), b = $("t-star");
+  b.classList.toggle("on", !!(c && c.starred));
+  b.textContent = c && c.starred ? t("star_on") : t("star_make");
+}
+$("t-star").addEventListener("click", () => {
+  const c = T && clips.find(x => x.id === T.ctx.clip_id);
+  if (!c) { toast(t("star_missing")); return; }
+  c.starred = !c.starred; if (c.starred && !c.placement) c.placement = "auto";
+  updateTStar(); saveStars();
+  toast(t(c.starred ? "star_made" : "star_off"), "good");
+});
+$("tune").addEventListener("click", (e) => { if (e.target === $("tune")) closeTune(); });
+document.addEventListener("keydown", (e) => {
+  if (!T || !$("tune").classList.contains("open")) return;
+  if ($("modal").classList.contains("open")) return;   // overlay preview open: it handles its own keys
+  if (e.key === "Escape") { closeTune(); return; }
+  if (e.metaKey || e.ctrlKey || e.altKey) return;
+  const tag = (e.target.tagName || "").toLowerCase();
+  if (tag === "input" || tag === "textarea" || tag === "select") return;
+  const v = $("tvideo");
+  if (e.code === "Space") { e.preventDefault(); if (e.target.tagName === "BUTTON") e.target.blur(); $("t-pp").click(); }
+  else if (e.key === "ArrowLeft") { e.preventDefault(); tSeek(v.currentTime - 1); }
+  else if (e.key === "ArrowRight") { e.preventDefault(); tSeek(v.currentTime + 1); }
+});
+
+// ---- clips & key shots --------------------------------------------------
+let clips = [];
+function tagPill(tag) {
+  let h = 0; for (const ch of String(tag)) h = (h * 31 + ch.charCodeAt(0)) % 360;
+  return `<span class="ctag" style="background:hsl(${h} 45% 22%);color:hsl(${h} 85% 82%);border-color:hsl(${h} 45% 36%)">#${esc(tag)}</span>`;
+}
+async function loadClips() {
+  try { clips = await api("/api/clips"); } catch { clips = []; }
+  renderClips(); if (T) updateTStar();
+}
+let browseAll = false;
+function renderClips() {
+  const box = $("clips");
+  const nStar = clips.filter(c => c.starred).length;
+  $("clips-card").style.display = clips.length ? "" : "none";
+  $("ks-sum").textContent = t("ks_title", nStar);
+  $("ks-browse").textContent = t(browseAll ? "ks_only" : "ks_browse");
+  const shown = browseAll ? clips : clips.filter(c => c.starred);
+  box.innerHTML = shown.length ? "" : `<div class="hint">${esc(t(clips.length ? "ks_empty" : "no_clips"))}</div>`;
+  for (const c of shown) {
+    const el = document.createElement("div");
+    el.className = "clip";
+    el.innerHTML = `<button class="pbtn" title="${esc(t("preview_t"))}">▶</button><button class="star ${c.starred ? "on" : ""}" title="${t("key_shot_t")}">${c.starred ? "★" : "☆"}</button>
+      <div class="nm"><div>${esc(c.filename)}</div><div class="sub">${c.duration ? fmtTime(c.duration) : "?"} · ${c.tags.map(tagPill).join("")}${privBadge(c.tags)}</div></div>
+      ${c.starred ? `<select>${["hook", "auto", "outro"].map(v => `<option value="${v}" title="${esc(t("pl_" + v + "_t"))}">${esc(t("pl_" + v))}</option>`).join("")}</select>` : ""}`;
+    el.querySelector(".pbtn").addEventListener("click", () => openClip(c.id, c.filename));
+    el.querySelector(".star").addEventListener("click", () => { c.starred = !c.starred; toast(t(c.starred ? "ks_on" : "ks_off") + " · " + c.filename, c.starred ? true : "info"); saveStars(); });
+    const sel = el.querySelector("select");
+    if (sel) { sel.value = c.placement; sel.title = t("pl_" + c.placement + "_t"); sel.addEventListener("change", () => { c.placement = sel.value; saveStars(); }); }
+    box.appendChild(el);
+  }
+}
+$("ks-browse").addEventListener("click", () => { browseAll = !browseAll; renderClips(); });
+async function saveStars() {
+  renderClips();
+  try { await post("/api/key-shots", { key_shots: clips.filter(c => c.starred).map(c => ({ clip_id: c.id, placement: c.placement || "auto" })) }); }
+  catch (e) { toast(t("star_fail") + e.message); loadClips(); }
+}
+
+const openOutputs = async () => {
+  try { await post("/api/open-outputs"); toast(t("open_finder"), "info"); } catch (e) { errToast(e); }
+};
+$("open-btn").addEventListener("click", openOutputs);
+$("done-open").addEventListener("click", openOutputs);
+
+// ---- Publish & Reels ----------------------------------------------------
+let KIT = null, kitDesc = "", REELS = null, pubTab = localStorage.getItem("avs.pubtab") === "reels" ? "reels" : "kit";
+let selReel = null, rview = "preview", reelBusy = null, kitBusy = false, rWarn = "", cuesOpen = false, rStamp = 0;
+let EDIT = {};
+let kitLang = "pri", selTitle = 0, tagsOpen = false;
+let selFrame = null, dsgText = null, dsgMode = null, dsgBusy = false, dsgResults = {};
+const dsgSuggest = () => ((KIT && KIT.thumbnail_texts) || []).filter(Boolean);
+function dsgPrefill() { if (!dsgText) dsgText = dsgSuggest()[0] || ""; }
+function dsgResult(name) {
+  if (dsgResults[name]) return dsgResults[name];
+  const d = ((KIT && KIT.designed_thumbnails) || []).filter(x => x.source_frame === name).pop();
+  return d ? { url: d.url, mode_used: d.mode_used, note: d.fallback_note } : null;
+}
+const modeLbl = (m) => t(m === "ai_design" ? "tm_ai" : m === "raw" ? "tm_raw" : "tm_local");
+const pubIdle = () => !(lastSt && lastSt.status === "running");
+function pubErr(prefixKey, e) { toast(t(prefixKey) + ((e && e.message) || e), false, { ms: 10000 }); }
+async function copyText(txt, msg) {
+  try { await navigator.clipboard.writeText(txt); }
+  catch {
+    const ta = document.createElement("textarea"); ta.value = txt; ta.style.cssText = "position:fixed;opacity:0";
+    document.body.appendChild(ta); ta.select(); let ok = false;
+    try { ok = document.execCommand("copy"); } catch {}
+    ta.remove(); if (!ok) { toast(t("pub_copy_fail")); return; }
+  }
+  toast(msg || t("pub_copied"), true);
+}
+const spin = () => '<span class="spin"></span>';
+function setDisabled(id, off, why) {
+  const el = $(id); if (!el) return;
+  el.disabled = !!off; el.title = off ? why : "";
+}
+function pubBtnState() {
+  const idle = pubIdle(), busyAny = kitBusy || !!reelBusy;
+  const why = !idle ? t("pub_busy_t") : t("pub_load_t");
+  setDisabled("kit-gen", !idle || busyAny, why);
+  setDisabled("reels-suggest", !idle || busyAny, why);
+  const c = curCand(), noSel = !c;
+  const why2 = noSel ? t("rl_no_sel_t") : !idle ? t("pub_busy_t") : t("rl_busy_t");
+  setDisabled("dsg-go", dsgBusy || !selFrame || (((dsgMode || thumbMode) !== "raw") && !(dsgText || "").trim()),
+    dsgBusy ? t("dsg_busy") : !selFrame ? t("dsg_no_frame_t") : t("dsg_no_text_t"));
+  setDisabled("r-prev", noSel || !idle || busyAny, why2);
+  setDisabled("r-final", noSel || !idle || busyAny, why2);
+  updateMarkBtn();
+}
+function renderPublish() {
+  document.querySelectorAll("#pub-tabs button").forEach(b => b.classList.toggle("on", b.dataset.tab === pubTab));
+  if (pubTab === "kit") renderKit(); else renderReels();
+}
+$("pub-tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]"); if (!b) return;
+  pubTab = b.dataset.tab; localStorage.setItem("avs.pubtab", pubTab); renderPublish();
+});
+
+// ---- tab 1: YouTube publish kit
+function setKit(k) {
+  KIT = k && k.exists ? k : null;
+  if (KIT) {
+    kitDesc = KIT.description || "";
+    if (KIT.chapters_text && !kitDesc.includes(KIT.chapters_text.split("\n")[0])) kitDesc += "\n\n" + KIT.chapters_text;
+  }
+}
+async function loadKit() {
+  try { setKit(await api("/api/publish-kit")); } catch (e) { KIT = null; pubErr("pub_gen_fail", e); }
+  if (pubTab === "kit") renderKit();
+}
+function renderKit() {
+  const body = $("pub-body"); if (!body) return;
+  const k = KIT;
+  let h = `<div class="phead"><button class="secondary sm" id="kit-gen" data-act="kit-gen">${kitBusy ? spin() + " " + esc(t("pub_gen_busy")) : esc(t(k ? "pub_regen" : "pub_gen"))}</button><span class="sp"></span>`;
+  if (k) {
+    const when = k.generated_at ? new Date(k.generated_at).toLocaleString(locale()) : "";
+    h += `<span class="pbadge ${k.status === "ok" ? "ok" : "warn"}">${esc(t(k.status === "ok" ? "pub_st_ok" : "pub_st_part", when))}</span>`;
+  }
+  h += "</div>";
+  if (!k) { body.innerHTML = h + `<div class="pempty">${esc(t("pub_none"))}</div>`; pubBtnState(); return; }
+  if ((k.notes || []).length) h += `<div class="pwarn">${k.notes.map(esc).join("<br>")}</div>`;
+  const hasEn = (k.titles || []).some(x => x.en);
+  if (!hasEn) kitLang = "pri";
+  h += `<div class="psec"><h4>${esc(t("pub_titles"))}<span class="sp"></span>${hasEn ? `<span class="langpill"><button type="button" data-act="title-lang" data-l="pri" class="${kitLang === "pri" ? "on" : ""}">TR</button><button type="button" data-act="title-lang" data-l="en" class="${kitLang === "en" ? "on" : ""}">EN</button></span>` : ""}</h4><div class="ptitles">` + (k.titles || []).map((x, i) =>
+    `<button type="button" class="ptitle ${i === selTitle ? "sel" : ""}" data-act="copy-title" data-i="${i}" title="${esc(t("pub_title_copy_t"))}">${esc(kitLang === "en" && x.en ? x.en : x.title)}<span class="cp">⧉</span></button>`).join("") + "</div></div>";
+  h += `<div class="psec"><h4>${esc(t("pub_desc"))}<span class="sp"></span><button class="pcopy" data-act="copy-desc">${esc(t("pub_copy_all"))}</button></h4><textarea class="ptext" id="kit-desc" spellcheck="false">${esc(kitDesc)}</textarea>
+    <div class="tagbar"><b>${esc(t("pub_tags_n", (k.tags || []).length))}</b><span class="sp"></span><button class="pcopy" data-act="copy-tags">${esc(t("pub_copy_tags"))}</button><button type="button" class="tgl" data-act="tags-toggle">${esc(t(tagsOpen ? "pub_tags_hide" : "pub_tags_show"))}</button></div>
+    ${tagsOpen ? `<div class="ptags">${(k.tags || []).map(x => `<span class="ptag">${esc(x)}</span>`).join("")}</div>` : ""}</div>`;
+  h += `<div class="psec"><h4>${esc(t("pub_thumbs"))}</h4>`;
+  const th = k.thumbnails || [];
+  if (selFrame && !th.some(x => x.name === selFrame)) selFrame = null;
+  h += th.length ? `<div class="pthumbs">${th.map((x, i) => `<button data-act="thumb" data-i="${i}" class="${x.name === selFrame ? "sel" : ""}" title="${esc(t("dsg_hint"))}"><img loading="lazy" src="${esc(x.url)}" alt=""><span class="zoom" data-act="thumb-zoom" data-i="${i}" title="${esc(t("dsg_zoom_t"))}">🔍</span><small>${esc(x.timestamp || "")}</small></button>`).join("")}</div>` : `<div class="pempty" style="margin-bottom:12px">${esc(t("pub_thumbs_none"))}</div>`;
+  if (selFrame) {
+    const dm = dsgMode || thumbMode, res = dsgResult(selFrame);
+    h += `<div class="dsg"><label class="f" for="dsg-text">${esc(t("dsg_text"))}</label>
+      <input class="pin" id="dsg-text" type="text" maxlength="60" value="${esc(dsgText || "")}" placeholder="${esc(t("dsg_ph"))}">
+      ${dsgSuggest().length ? `<div class="qf">${dsgSuggest().map((x, i) => `<button type="button" data-act="dsg-fill" data-i="${i}">${esc(x)}</button>`).join("")}</div>` : ""}
+      <div class="drow"><button class="primary sm" id="dsg-go" data-act="dsg-go">${dsgBusy ? spin() + " " + esc(t("dsg_busy")) : esc(t("dsg_go"))}</button>
+        <button type="button" class="secondary sm" data-act="dsg-prompt" title="${esc(t("dsg_prompt_t"))}">${esc(t("dsg_prompt"))}</button>
+        <div class="dmode">${["ai_design", "local_styled", "raw"].map(m => `<button type="button" data-act="dsg-mode" data-m="${m}" class="${m === dm ? "on" : ""}">${esc(t(m === "ai_design" ? "tm_ai" : m === "raw" ? "tm_raw" : "tm_local"))}</button>`).join("")}</div></div>
+      ${dm === "ai_design" ? `<div class="hint" style="margin-top:6px">${esc(t("tm_note"))}</div>` : ""}
+      ${res ? `<div class="dres"><img data-act="zoom-url" data-url="${esc(res.url)}" src="${esc(res.url)}" alt="" title="${esc(t("dsg_zoom_t"))}"><div>
+        <div class="pbadge ok">${esc(t("dsg_used", modeLbl(res.mode_used)))}</div>
+        ${res.note ? `<div class="pwarn">${esc(res.note)}</div>` : ""}
+        <div style="margin-top:8px"><button class="ghost" data-act="open"><svg class="i"><use href="#i-folder"/></svg>${esc(t("open_finder"))}</button></div></div></div>` : ""}
+    </div>`;
+  } else if (th.length) h += `<div class="hint" style="margin-bottom:10px">${esc(t("dsg_hint"))}</div>`;
+  h += `<button class="ghost" data-act="open"><svg class="i"><use href="#i-folder"/></svg>${esc(t("open_finder"))}</button></div>`;
+  body.innerHTML = h; pubBtnState();
+}
+function buildAiPrompt() {
+  const inp = $("dsg-text"), text = ((inp ? inp.value : dsgText) || "").trim();
+  const ti = KIT && KIT.titles && KIT.titles[selTitle] || (KIT && KIT.titles && KIT.titles[0]) || {};
+  const title = ti.title || ti.en || "";
+  return [
+    "Edit the attached video frame into a high-CTR 16:9 (1920x1080) YouTube thumbnail.",
+    title ? `Video title / topic: "${title}"` : "",
+    text ? `Overlay text (spell EXACTLY, character for character, keep Turkish letters İ ı Ğ ğ Ş ş Ö ö Ü ü Ç ç): "${text}"` : "No overlay text.",
+    "Composition: keep the real people, faces and place authentic and recognisable; do not add, remove or replace people or invent objects.",
+    "Lighting & colour: expressive, dramatic lighting, strong contrast, vivid but natural colours, crisp detail, subtle dark vignette; emphasise emotion with light only.",
+    "Typography: huge, bold, highly readable display text (1-2 stacked lines, about 40% of the frame), thick dark outline and deep drop shadow, key word in bright yellow (#FFD400); place it on the calmer side and never over faces; it must read on a phone.",
+    "No logos, watermarks, emojis, borders or extra text."
+  ].filter(Boolean).join("\n");
+}
+async function designThumb() {
+  if (dsgBusy || !selFrame) return;
+  const mode = dsgMode || thumbMode, text = (dsgText || "").trim(), frame = selFrame;
+  dsgBusy = true; renderKit(); toast(t("dsg_busy"), "info");
+  try {
+    const r = await post("/api/publish-kit/design-thumbnail", { frame_filename: frame, overlay_text: text, mode });
+    dsgResults[frame] = { url: r.url, mode_used: r.mode_used, note: r.fallback_note };
+    toast(r.fallback_note ? t("dsg_done") + " · " + modeLbl(r.mode_used) : t("dsg_done"), true);
+  } catch (e) { pubErr("dsg_fail", e); }
+  finally { dsgBusy = false; renderKit(); }
+}
+async function genKit() {
+  if (kitBusy) return;
+  kitBusy = true; renderKit(); toast(t("pub_gen_busy"), "info");
+  try { setKit(await post("/api/publish-kit/generate")); toast(t("pub_gen_done"), true); }
+  catch (e) { pubErr("pub_gen_fail", e); }
+  finally { kitBusy = false; renderKit(); }
+}
+
+// ---- tab 2: reels / shorts studio
+const curCand = () => (REELS && REELS.candidates || []).find(c => c.id === selReel) || null;
+function shortTitle(c) {
+  const clean = (x) => String(x || "").replace(/#\S+/g, " ").replace(/[^\p{L}\p{N}\s'’?!.,:-]/gu, " ").split(/\s+/).filter(Boolean).slice(0, 6).join(" ");
+  return clean(c.title) || clean(c.hook);
+}
+function ed(c) {
+  return EDIT[c.id] || (EDIT[c.id] = { banner: (c.hook_banner || "").trim() || shortTitle(c), bdur: "full", framing: c.framing || "crop", burn: true, cues: (c.subtitle_cues || []).map(x => ({ ...x })) });
+}
+async function loadReels(keepEdits = true) {
+  try { REELS = await api("/api/reels"); } catch (e) { REELS = null; pubErr("rl_suggest_fail", e); }
+  if (!keepEdits) EDIT = {};
+  const list = (REELS && REELS.candidates) || [];
+  if (!list.some(c => c.id === selReel)) selReel = list[0] ? list[0].id : null;
+  if (pubTab === "reels") renderReels();
+}
+const fmtCue = (x) => fmtTime(x.start) + "–" + fmtTime(x.end);
+// Stop + detach a <video> before its element is replaced, so a stale clip never keeps
+// buffering / playing or flashes its last frame for a different candidate.
+function dropVideo(root) {
+  if (!root) return;
+  root.querySelectorAll("video").forEach(v => { try { v.pause(); v.removeAttribute("src"); v.load(); } catch {} });
+}
+function renderReels() {
+  const body = $("pub-body"); if (!body) return;
+  dropVideo(body);
+  const list = (REELS && REELS.candidates) || [];
+  let h = `<div class="phead"><button class="secondary sm" id="reels-suggest" data-act="suggest">${reelBusy === "suggest" ? spin() + " " + esc(t("rl_suggest_busy")) : esc(t("rl_suggest"))}</button></div>`;
+  if (!list.length) { body.innerHTML = h + `<div class="pempty">${esc(t("rl_none"))}</div>`; pubBtnState(); return; }
+  const manTag = (c) => `<b class="mbadge">${esc(t("rl_manual"))}</b><span class="rdel${reelBusy ? " off" : ""}" role="button" aria-label="${esc(t("rl_del_t"))}" data-act="del-reel" data-id="${esc(c.id)}" title="${esc(reelBusy ? t("rl_busy_t") : t("rl_del_t"))}">✕</span>`;
+  h += `<div class="rcands">` + list.map(c => `<button class="rcand${c.id === selReel ? " sel" : ""}${c.source === "manual" ? " manual" : ""}" data-act="pick" data-id="${esc(c.id)}">
+      <div class="rt"><span>${esc(c.title)}</span>${c.source === "manual" ? manTag(c) : `<b class="score">${esc(c.score)}</b>`}</div>
+      <div class="rm">${esc(t("rl_sec", Math.round(c.duration_sec || 0)))} · ${esc(c.start_ts || "")}–${esc(c.end_ts || "")}</div>
+      <div class="ptags" style="margin:0">${(c.vibe_tags || []).map(v => `<span class="ptag">${esc(v)}</span>`).join("")}</div>
+      <div class="rh">“${esc(c.hook || "")}”</div></button>`).join("") + "</div>";
+  const c = curCand();
+  if (c) {
+    const e = ed(c), busy = !!reelBusy;
+    h += `<div class="reditor"><div class="rview"><div class="vb" id="rv-badges"></div><div class="rvid" id="rv-wrap"></div>
+      <button class="ghost" data-act="open"><svg class="i"><use href="#i-folder"/></svg>${esc(t("open_finder"))}</button></div>
+    <div class="rctl">
+      <div><label class="f" for="hook-in">${esc(t("rl_hook"))}</label><div class="rhookrow"><input class="pin" id="hook-in" type="text" maxlength="80" value="${esc(e.banner)}" placeholder="${esc(t("rl_hook_ph"))}">
+        <div class="seg" id="bdur-seg" title="${esc(t("rl_bd_t"))}"><button type="button" data-bd="full" class="${e.bdur !== "intro" ? "on" : ""}">${esc(t("rl_bd_full"))}</button><button type="button" data-bd="intro" class="${e.bdur === "intro" ? "on" : ""}">${esc(t("rl_bd_intro"))}</button></div></div></div>
+      <div><label class="f">${esc(t("rl_framing"))}</label><div class="seg" id="frame-seg"><button type="button" data-fr="crop" class="${e.framing === "crop" ? "on" : ""}">${esc(t("rl_crop"))}</button><button type="button" data-fr="blur_fill" class="${e.framing === "blur_fill" ? "on" : ""}">${esc(t("rl_blur"))}</button></div></div>
+      <div><label class="f">${esc(t("rl_subs"))}</label><label class="rchk"><input type="checkbox" id="burn-in" ${e.burn ? "checked" : ""}>${esc(t("rl_burn"))}</label>
+        <details class="rcues" id="rcues" ${cuesOpen ? "open" : ""}><summary>${esc(t("rl_edit_cues", e.cues.length))}</summary>
+          ${e.cues.length ? `<div class="cuelist">${e.cues.map((x, i) => `<div class="cue"><time>${esc(fmtCue(x))}</time><input class="pin" type="text" data-cue="${i}" value="${esc(x.text)}"></div>`).join("")}</div>` : `<div class="hint" style="margin:8px 0">${esc(t("rl_no_cues"))}</div>`}
+          ${e.cues.length ? `<button class="ghost" data-act="save-cues">${esc(t("rl_save_cues"))}</button>` : ""}
+        </details></div>
+      <div class="ractions">
+        <button class="secondary" id="r-prev" data-act="r-prev">${reelBusy === "preview" ? spin() + " " + esc(t("rl_rendering")) : esc(t("rl_prev"))}</button>
+        <button class="primary sm" id="r-final" data-act="r-final">${reelBusy === "final" ? spin() + " " + esc(t("rl_rendering")) : esc(t("rl_final"))}</button>
+      </div>
+      ${rWarn ? `<div class="pwarn">${esc(t("rl_warn"))}${esc(rWarn)}</div>` : ""}
+      ${(c.broll_inside || []).length ? `<div class="pwarn">${esc(t("rl_broll_mid", c.broll_inside.map(s => fmtTime(s[0]) + "–" + fmtTime(s[1])).join(", ")))}</div>` : ""}
+    </div></div>`;
+
+  }
+  body.innerHTML = h;
+  if (c) mountReelPlayer(c);
+  pubBtnState();
+}
+function mountReelPlayer(c) {
+  const hasP = !!c.preview_url, hasF = !!c.final_url;
+  if (rview === "final" && !hasF) rview = "preview";
+  if (rview === "preview" && !hasP && hasF) rview = "final";
+  const url = rview === "final" ? c.final_url : c.preview_url;
+  const bust = (u) => (rStamp ? u + "&r=" + rStamp : u);
+  const badge = (v, key, on) => `<button class="pill${on ? " active" : ""}" data-act="rview" data-v="${v}" ${hasP && hasF ? "" : "disabled"} title="${esc(hasP && hasF ? "" : t("rl_no_video"))}">${esc(t(key))}</button>`;
+  $("rv-badges").innerHTML = url ? (hasP && hasF ? badge("preview", "rl_vb_prev", rview === "preview") + badge("final", "rl_vb_final", rview === "final")
+    : `<span class="pbadge ok">${esc(t(rview === "final" ? "rl_vb_final" : "rl_vb_prev"))}</span>`) : "";
+  const wrap = $("rv-wrap");
+  dropVideo(wrap);   // never leave the previous candidate's clip attached
+  if (!url) { wrap.innerHTML = `<div class="empty">${esc(t("rl_no_video"))}</div>`; return; }
+  wrap.innerHTML = `<div class="vwrap"><video class="player" playsinline preload="metadata"></video><div class="clickcap"></div></div>
+    <div class="pctl">
+      <button type="button" class="pp" data-i-title="p_play">▶</button>
+      <span class="ptime"><span class="pcur">0:00</span> / <span class="pdur">0:00</span></span>
+      <div class="pseek" data-i-title="p_seek"><i class="pfill"></i><i class="pknob"></i></div>
+      <button type="button" class="pspd">1x</button>
+      <button type="button" class="pmute" data-i-title="p_mute"><svg class="i"><use href="#i-vol"/></svg></button>
+      <input type="range" class="pvol" min="0" max="1" step="0.05" value="1">
+    </div>`;
+  const v = wrap.querySelector("video");
+  initPlayerControls(wrap, v); applyStatic();
+  v.src = bust(url); v.load();
+}
+async function suggestReels() {
+  if (reelBusy) return;
+  reelBusy = "suggest"; renderReels(); toast(t("rl_suggest_busy"), "info");
+  try {
+    REELS = await post("/api/reels/suggest"); rWarn = ""; rStamp = Date.now();
+    const list = REELS.candidates || [], fresh = list.filter(c => c.source !== "manual");
+    // keep unsaved edits of manual clips only; suggested ids (reel_01…) are new clips now
+    EDIT = Object.fromEntries(Object.entries(EDIT).filter(([id]) => list.some(c => c.id === id && c.source === "manual")));
+    selReel = (fresh[0] || list[0] || {}).id || null;
+    toast(t("rl_suggested", fresh.length), true);
+    if (REELS.stale_previews_removed) toast(t("rl_stale_rm", REELS.stale_previews_removed), "info");
+  } catch (e) { pubErr("rl_suggest_fail", e); }
+  finally { reelBusy = null; renderReels(); }
+}
+async function deleteReel(id) {
+  const c = ((REELS && REELS.candidates) || []).find(x => x.id === id);
+  if (!c) { toast(t("rl_del_fail") + id); return; }
+  if (reelBusy) { toast(t("rl_busy_t")); return; }
+  if (!confirm(t("rl_del_confirm", c.title || id))) { toast(t("rl_del_kept"), "info"); return; }
+  reelBusy = "delete"; renderReels();
+  try {
+    await api("/api/reels/" + encodeURIComponent(id), { method: "DELETE" });
+    delete EDIT[id]; if (selReel === id) selReel = null;
+    await loadReels(true);
+    toast(t("rl_deleted"), true);
+  } catch (e) { pubErr("rl_del_fail", e); }
+  finally { reelBusy = null; renderReels(); }
+}
+async function saveCues() {
+  const c = curCand(); if (!c) return;
+  const e = ed(c);
+  try {
+    const r = await post("/api/reels/cues", { candidate_id: c.id, subtitle_cues: e.cues, hook_banner: e.banner, framing: e.framing });
+    e.cues = r.subtitle_cues.map(x => ({ ...x })); toast(t("rl_saved"), true); await loadReels(true);
+  } catch (err) { pubErr("rl_save_fail", err); }
+}
+async function renderReel(quality) {
+  const c = curCand(); if (!c || reelBusy) return;
+  const e = ed(c);
+  reelBusy = quality; rWarn = ""; renderReels();
+  toast(t(quality === "final" ? "rl_start_final" : "rl_start_preview"), "info");
+  try {
+    const r = await post("/api/reels/render", { candidate_id: c.id, quality, framing: e.framing, burn_subtitles: e.burn, banner_text: e.banner, banner_duration: e.bdur === "intro" ? "intro" : "full", custom_cues: e.cues });
+    rWarn = r.warning || ""; rview = r.quality === "final" ? "final" : "preview"; rStamp = Date.now();
+    await loadReels(true);
+    toast(t(quality === "final" ? "rl_done_final" : "rl_done_preview"), true);
+  } catch (err) { pubErr("rl_fail", err); }
+  finally { reelBusy = null; renderReels(); }
+}
+
+// delegated events for both tabs
+$("pub-card").addEventListener("click", (ev) => {
+  const el = ev.target.closest("[data-act]"); if (!el || el.disabled) return;
+  const a = el.dataset.act;
+  if (a === "kit-gen") genKit();
+  else if (a === "copy-title") { const i = +el.dataset.i, x = KIT.titles[i]; selTitle = i; document.querySelectorAll(".ptitle").forEach(b => b.classList.toggle("sel", +b.dataset.i === i)); copyText(kitLang === "en" && x.en ? x.en : x.title, t("pub_copied")); }
+  else if (a === "title-lang") { kitLang = el.dataset.l; renderKit(); toast(el.dataset.l === "en" ? "EN" : "TR", "info"); }
+  else if (a === "tags-toggle") { tagsOpen = !tagsOpen; renderKit(); }
+  else if (a === "dsg-prompt") copyText(buildAiPrompt(), t("dsg_prompt_done"));
+  else if (a === "copy-desc") copyText($("kit-desc").value, t("pub_copied"));
+  else if (a === "copy-tags") copyText(KIT.tags_csv || (KIT.tags || []).join(", "), t("pub_copied"));
+  else if (a === "thumb-zoom") { $("imodal-img").src = KIT.thumbnails[+el.dataset.i].url; $("imodal").classList.add("open"); }
+  else if (a === "zoom-url") { $("imodal-img").src = el.dataset.url; $("imodal").classList.add("open"); }
+  else if (a === "thumb") { selFrame = KIT.thumbnails[+el.dataset.i].name; dsgPrefill(); renderKit(); }
+  else if (a === "dsg-fill") { dsgText = dsgSuggest()[+el.dataset.i]; const i = $("dsg-text"); if (i) i.value = dsgText; pubBtnState(); }
+  else if (a === "dsg-mode") { dsgMode = el.dataset.m; renderKit(); }
+  else if (a === "dsg-go") designThumb();
+  else if (a === "open") openOutputs();
+  else if (a === "suggest") suggestReels();
+  else if (a === "del-reel") { ev.stopPropagation(); deleteReel(el.dataset.id); }
+  else if (a === "pick") { selReel = el.dataset.id; renderReels(); }
+  else if (a === "r-prev") renderReel("preview");
+  else if (a === "r-final") renderReel("final");
+  else if (a === "save-cues") saveCues();
+  else if (a === "rview") { rview = el.dataset.v; const c = curCand(); if (c) mountReelPlayer(c); }
+});
+$("pub-card").addEventListener("click", (ev) => {
+  const bd = ev.target.closest("#bdur-seg button");
+  if (bd) {
+    const c0 = curCand(); if (!c0) return;
+    ed(c0).bdur = bd.dataset.bd;
+    document.querySelectorAll("#bdur-seg button").forEach(x => x.classList.toggle("on", x === bd));
+    toast(t(bd.dataset.bd === "intro" ? "rl_bd_intro" : "rl_bd_full"), "info"); return;
+  }
+  const b = ev.target.closest("#frame-seg button"); if (!b) return;
+  const c = curCand(); if (!c) return;
+  ed(c).framing = b.dataset.fr;
+  document.querySelectorAll("#frame-seg button").forEach(x => x.classList.toggle("on", x === b));
+});
+$("pub-card").addEventListener("input", (ev) => {
+  const el = ev.target, c = curCand();
+  if (el.id === "kit-desc") kitDesc = el.value;
+  else if (el.id === "dsg-text") { dsgText = el.value; pubBtnState(); }
+  else if (el.id === "hook-in" && c) ed(c).banner = el.value;
+  else if (el.dataset && el.dataset.cue != null && c) ed(c).cues[+el.dataset.cue].text = el.value;
+});
+$("pub-card").addEventListener("change", (ev) => {
+  const c = curCand();
+  if (ev.target.id === "burn-in" && c) ed(c).burn = ev.target.checked;
+});
+$("pub-card").addEventListener("toggle", (ev) => { if (ev.target.id === "rcues") cuesOpen = ev.target.open; }, true);
+$("imodal").addEventListener("click", () => $("imodal").classList.remove("open"));
+document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("imodal").classList.remove("open"); });
+
+// ---- language / font-size controls --------------------------------------
+function refreshLang() {
+  applyStatic();
+  renderModeOptions(); showModeDesc();
+  loadSettings(); renderKeyStatus(); renderScenes(); renderClips(); renderPills(); applyState(); updateNow(); renderPublish();
+  if (lastSt) renderStatus(lastSt); else { $("badge").textContent = t("st_idle"); $("run-label").textContent = t("gen"); renderProgress({ status: "idle" }); }
+  if (outputs.length) showVideo(); else showVideo();
+  if (T) { renderTune(); $("ttitle").textContent = `${t("t_title")} · ${T.ctx.scene_id} · ${T.ctx.role || ""}`; updateTStar(); }
+}
+document.querySelectorAll("#lang-seg button").forEach(b => b.addEventListener("click", () => {
+  LANG = b.dataset.lang; localStorage.setItem("avs.lang", LANG); refreshLang();
+}));
+document.querySelectorAll("#fs-seg button").forEach(b => b.addEventListener("click", () => {
+  FS = Number(b.dataset.fs); localStorage.setItem("avs.fs", String(FS)); applyStatic();
+}));
+
+// ---- init ---------------------------------------------------------------
+(async function init() {
+  $("folder").value = localStorage.getItem("avs.folder") || DEFAULT_FOLDER;
+  applyStatic(); $("run-label").textContent = t("gen"); $("badge").textContent = t("st_idle"); renderProgress({ status: "idle" });
+  await Promise.allSettled([loadModes(), loadSettings(), loadOutputs(), loadPlan(), loadClips(), loadKeyStatus(), loadKit(), loadReels()]);
+  renderPublish(); updateCapBtn();
+  // Attach to an already-running/finished run (e.g. after page reload).
+  try {
+    const st = await api("/api/status");
+    renderStatus(st);
+    if (st.status !== "idle") {
+      if (st.input_folder) $("folder").value = st.input_folder;
+      if (st.mode && modes.some(m => m.id === st.mode)) { $("mode").value = st.mode; showModeDesc(); }
+      openStream(0);   // log drawer stays collapsed by default
+    }
+  } catch {}
+  setInterval(pollStatus, 1000);
+})();
+</script>
+</body>
+</html>

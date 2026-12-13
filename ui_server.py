@@ -1,0 +1,1677 @@
+#!/usr/bin/env python3
+"""Local web UI backend: a thin layer over orchestrator.py, settings.json,
+modes/*.json and workspace/outputs/. Contains no pipeline logic.
+
+Run: python start.py   (or: python ui_server.py)   (http://127.0.0.1:8000)
+"""
+import asyncio
+import json
+import os
+import re
+import shutil
+import signal
+import subprocess
+import sys
+import threading
+import time
+from datetime import datetime, timezone
+from pathlib import Path
+
+import uvicorn
+from fastapi import Body, FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
+
+ROOT = Path(__file__).resolve().parent
+MODES_DIR = ROOT / "modes"
+SETTINGS_FILE = ROOT / "settings.json"
+OUTPUTS_DIR = ROOT / "workspace" / "outputs"
+WORKSPACE = ROOT / "workspace"
+MEDIA_INDEX = WORKSPACE / "media_index.json"
+KEY_SHOTS = WORKSPACE / "key_shots.json"
+EDIT_PLAN = WORKSPACE / "edit_plan.json"
+EDIT_PLAN_BAK = WORKSPACE / "edit_plan.bak.json"
+INDEX_HTML = ROOT / "ui" / "index.html"
+ENV_FILE = ROOT / ".env"
+PYTHON = Path(sys.executable)  # same interpreter that runs the UI (any OS / venv)
+IS_WIN = os.name == "nt"
+MAX_LOG_LINES = 5000
+# True while un-rendered plan edits exist; the backup then already holds the
+# plan from BEFORE the batch, so further edits must not overwrite it.
+PENDING_BATCH = False
+
+app = FastAPI(title="AI Video Studio UI")
+
+
+# --------------------------------------------------------------------------
+# Run state (single background orchestrator process)
+# --------------------------------------------------------------------------
+class RunState:
+    def __init__(self):
+        self.lock = threading.Lock()
+        self.proc = None
+        self.status = "idle"  # idle | running | done | error
+        self.mode = None
+        self.input_folder = None
+        self.started_at = None
+        self.finished_at = None
+        self.exit_code = None
+        self.lines = []  # list of strings
+        self.base = 0  # absolute index of lines[0] (after trimming)
+        self.pipeline = []  # block names of the current run, in order
+        self.stage = None  # block currently running
+        self.cancelled = False
+
+    def _percent(self):
+        """Rough progress estimate from the block the orchestrator is on."""
+        if self.status == "done":
+            return 100
+        if self.status == "idle" or self.stage is None:
+            return 0 if self.status != "running" else 3
+        if self.stage == "renderer":
+            return 85
+        if self.stage == "ai_director":
+            return 55
+        pre = [b for b in self.pipeline if b not in ("ai_director", "renderer")]
+        i = pre.index(self.stage) if self.stage in pre else 0
+        return 5 + int(30 * i / max(1, len(pre)))
+
+    def _stage_group(self):
+        if self.status == "done":
+            return "done"
+        if self.stage == "renderer":
+            return "render"
+        if self.stage == "ai_director":
+            return "director"
+        return "analysis" if self.stage else ("starting" if self.status == "running" else None)
+
+    def append(self, line):
+        with self.lock:
+            m = re.match(r"\[orchestrator\] running '([\w]+)'", line)
+            if m:
+                self.stage = m.group(1)
+            self.lines.append(line)
+            if len(self.lines) > MAX_LOG_LINES:
+                drop = len(self.lines) - MAX_LOG_LINES
+                del self.lines[:drop]
+                self.base += drop
+
+    def snapshot(self, since):
+        with self.lock:
+            start = max(since, self.base)
+            return self.base + len(self.lines), self.lines[start - self.base:], self.status
+
+    def info(self):
+        with self.lock:
+            end = time.time() if self.status == "running" else self.finished_at
+            return {
+                "status": self.status,
+                "mode": self.mode,
+                "input_folder": self.input_folder,
+                "started_at": self.started_at,
+                "finished_at": self.finished_at,
+                "elapsed": round(end - self.started_at, 1) if self.started_at and end else None,
+                "elapsed_sec": int(end - self.started_at) if self.started_at and end else None,
+                "server_time": time.time(),
+                "cancelled": self.cancelled,
+                "exit_code": self.exit_code,
+                "log_count": self.base + len(self.lines),
+                "stage": self._stage_group(),
+                "percent": self._percent(),
+                "output": _latest_output(self.mode) if self.status == "done" else None,
+            }
+
+
+RUN = RunState()
+
+
+def _latest_output(mode=None):
+    """Output of the job that just finished: a 4K final render (mode render_final) reports
+    final_4k.mp4, everything else final_draft.mp4; falls back to the other / newest mp4."""
+    try:
+        names = ("final_4k.mp4", "final_draft.mp4") if mode == "render_final" else ("final_draft.mp4", "final_4k.mp4")
+        f = next((OUTPUTS_DIR / n for n in names if (OUTPUTS_DIR / n).is_file()), None)
+        if f is None:
+            f = max(OUTPUTS_DIR.glob("*.mp4"), key=lambda p: p.stat().st_mtime)
+        st = f.stat()
+        return {"name": f.name, "size": st.st_size, "mtime": int(st.st_mtime)}
+    except (OSError, ValueError):
+        return None
+
+
+def _killpg(proc, force=False):
+    """Stop the job and its children. POSIX: signal the process group.
+    Windows: taskkill /T kills the whole tree."""
+    if IS_WIN:
+        try:
+            cmd = ["taskkill", "/T", "/PID", str(proc.pid)] + (["/F"] if force else [])
+            subprocess.run(cmd, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=10)
+        except (OSError, subprocess.SubprocessError):
+            try:
+                proc.kill() if force else proc.terminate()
+            except OSError:
+                pass
+        return
+    try:
+        os.killpg(proc.pid, signal.SIGKILL if force else signal.SIGTERM)  # proc leads its own group
+    except OSError:  # ProcessLookupError / PermissionError are subclasses
+        pass
+
+
+def _read_stdout(proc):
+    """Drain merged stdout/stderr; never decides job state."""
+    try:
+        for raw in iter(proc.stdout.readline, ""):
+            RUN.append(raw.rstrip("\n"))
+    except (ValueError, OSError):
+        pass  # pipe closed under us
+
+
+def _pump(proc):
+    """Monitor one job. State is driven by proc.wait(), NOT by pipe EOF, so a
+    grandchild (ffmpeg) holding the pipe open can't leave the job 'running'.
+    `running` is always cleared in the finally block."""
+    code = -1
+    reader = threading.Thread(target=_read_stdout, args=(proc,), daemon=True)
+    reader.start()
+    try:
+        code = proc.wait()
+        _killpg(proc)   # reap stray children that kept the pipe open
+        reader.join(timeout=2)
+        if reader.is_alive():
+            _killpg(proc, force=True)
+            try:
+                proc.stdout.close()
+            except Exception:
+                pass
+            reader.join(timeout=1)
+    except Exception as e:  # monitoring itself failed
+        RUN.append(f"[ui] monitor error: {e}")
+    finally:
+        with RUN.lock:
+            cancelled = RUN.cancelled
+            RUN.exit_code = code
+            RUN.finished_at = time.time()
+            RUN.proc = None
+            RUN.status = "idle" if cancelled else ("done" if code == 0 else "error")
+        RUN.append("[ui] cancelled by user" if cancelled else f"[ui] process finished with exit code {code}")
+
+
+# --------------------------------------------------------------------------
+# Helpers
+# --------------------------------------------------------------------------
+def read_json(path):
+    with open(path, encoding="utf-8") as f:
+        return json.load(f)
+
+
+def deep_merge(base, patch):
+    """Merge patch into base recursively; keys absent from patch are preserved."""
+    for key, value in patch.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            deep_merge(base[key], value)
+        else:
+            base[key] = value
+    return base
+
+
+def safe_output(filename):
+    """Resolve a .mp4 inside OUTPUTS_DIR or raise 404 (blocks path traversal)."""
+    if "/" in filename or "\\" in filename or not filename.lower().endswith(".mp4"):
+        raise HTTPException(404, "File not found")
+    path = (OUTPUTS_DIR / filename).resolve()
+    if path.parent != OUTPUTS_DIR.resolve() or not path.is_file():
+        raise HTTPException(404, "File not found")
+    return path
+
+
+# --------------------------------------------------------------------------
+# Routes
+# --------------------------------------------------------------------------
+@app.get("/")
+def index():
+    if not INDEX_HTML.exists():
+        raise HTTPException(404, "ui/index.html missing")
+    return FileResponse(INDEX_HTML, media_type="text/html")
+
+
+@app.get("/api/modes")
+def get_modes():
+    modes = []
+    for f in sorted(MODES_DIR.glob("*.json")):
+        try:
+            data = read_json(f)
+        except (OSError, json.JSONDecodeError):
+            continue
+        modes.append({
+            "id": data.get("id", f.stem),
+            "name": data.get("title") or data.get("name") or f.stem,
+            "description": data.get("description", ""),
+            "name_en": data.get("title_en", ""),
+            "description_en": data.get("description_en", ""),
+        })
+    return modes
+
+
+@app.get("/api/settings")
+def get_settings():
+    return read_json(SETTINGS_FILE)
+
+
+@app.post("/api/settings")
+def update_settings(patch: dict = Body(...)):
+    """Deep-merge a partial settings object; unknown keys are preserved."""
+    current = read_json(SETTINGS_FILE)
+    merged = deep_merge(current, patch)
+    tmp = SETTINGS_FILE.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(merged, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, SETTINGS_FILE)
+    return merged
+
+
+@app.post("/api/run")
+def run_pipeline(payload: dict = Body(...)):
+    mode = str(payload.get("mode", "")).strip()
+    folder = str(payload.get("input_folder", "")).strip()
+    if not mode or "/" in mode or not (MODES_DIR / f"{mode}.json").is_file():
+        raise HTTPException(400, f"Unknown mode: {mode!r}")
+    folder_path = Path(folder).expanduser()
+    if not folder or not folder_path.is_dir():
+        raise HTTPException(400, f"Input folder not found: {folder!r}")
+    if not PYTHON.exists():
+        raise HTTPException(500, f"Missing interpreter: {PYTHON}")
+
+    cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--input", str(folder_path)]
+    _start_process(cmd, mode, str(folder_path))
+    return {"started": True, **RUN.info()}
+
+
+def _spawn_kwargs():
+    if IS_WIN:
+        return {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP}
+    return {"start_new_session": True}
+
+
+def _start_process(cmd, mode, folder=None):
+    with RUN.lock:
+        if RUN.status == "running":
+            raise HTTPException(409, "A run is already in progress")
+        env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+        try:
+            proc = subprocess.Popen(
+                cmd, cwd=ROOT, env=env, text=True, bufsize=1,
+                stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                stdin=subprocess.DEVNULL, **_spawn_kwargs(),
+            )
+        except OSError as e:
+            raise HTTPException(500, f"Could not start process: {e}")
+        RUN.cancelled = False
+        RUN.proc = proc
+        RUN.status = "running"
+        RUN.mode = mode
+        RUN.input_folder = folder
+        RUN.started_at = time.time()
+        RUN.finished_at = None
+        RUN.exit_code = None
+        RUN.lines = []
+        RUN.base = 0
+        RUN.pipeline = (_read_or(MODES_DIR / f"{mode}.json", {}).get("pipeline", [])
+                        if (MODES_DIR / f"{mode}.json").is_file() else [])
+        # renderer-only jobs never print the orchestrator banner
+        RUN.stage = "renderer" if mode in ("rerender", "render_final") else None
+    RUN.append(f"[ui] $ {' '.join(cmd[1:3])} ...")
+    threading.Thread(target=_pump, args=(proc,), daemon=True).start()
+
+
+# Renderer-only stage. Settings are overridden IN MEMORY, settings.json is never touched.
+RENDER_SNIPPET = (
+    "import json,sys\n"
+    "from pathlib import Path\n"
+    "sys.path.insert(0,'.')\n"
+    "from blocks import renderer\n"
+    "ws=Path('workspace')\n"
+    "settings=json.loads(Path('settings.json').read_text())\n"
+    "if sys.argv[1]=='final':\n"
+    "    settings.setdefault('renderer',{}).update(draft_mode=False,final_resolution='2160p')\n"
+    "# any other mode ('draft'): honour settings.json renderer.draft_mode as-is (UI label mirrors it)\n"
+    "index=json.loads((ws/'media_index.json').read_text())\n"
+    "renderer.run(settings,{},Path('.'),ws,index)\n"
+    "print('[ui] render complete')\n"
+)
+
+
+def _write_json(path, data):
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _read_or(path, default):
+    try:
+        return read_json(path)
+    except (OSError, json.JSONDecodeError):
+        return default
+
+
+@app.get("/api/clips")
+def get_clips():
+    clips = _read_or(MEDIA_INDEX, {}).get("clips", {})
+    stars = _read_or(KEY_SHOTS, {}).get("key_shots", {})
+    settings = _read_or(SETTINGS_FILE, {})
+    bump_paths, bump_names, bump_stems = set(), set(), set()
+    for k in ("intro", "outro"):
+        fp = (settings.get(k) or {}).get("file_path")
+        if not fp:
+            continue
+        pp = Path(str(fp)).expanduser()
+        bump_names.add(pp.name.lower())
+        bump_stems.add(pp.stem.lower())
+        for cand in (pp, Path(__file__).resolve().parent / pp):
+            try:
+                bump_paths.add(str(cand.resolve()))
+            except OSError:
+                pass
+    out = []
+    for cid, c in clips.items():
+        if cid in ("intro", "outro") or "intro" in c.get("tags", []) or "outro" in c.get("tags", []):
+            continue
+        cp = c.get("path")
+        names = {Path(str(cid)).stem.lower()}
+        if cp:
+            cpp = Path(str(cp)).expanduser()
+            names.add(cpp.stem.lower())
+            if cpp.name.lower() in bump_names:
+                continue
+            try:
+                if str(cpp.resolve()) in bump_paths:
+                    continue
+            except OSError:
+                pass
+        if names & bump_stems:
+            continue
+        out.append({
+            "id": cid,
+            "filename": Path(c.get("path", cid)).name,
+            "duration": c.get("duration"),
+            "tags": c.get("tags", []),
+            "flags": c.get("flags", []),
+            "summary": c.get("visual_summary", ""),
+            "starred": cid in stars,
+            "placement": (stars.get(cid) or {}).get("placement", "auto"),
+        })
+    out.sort(key=lambda c: c["filename"])
+    return out
+
+
+@app.post("/api/key-shots")
+def save_key_shots(payload: dict = Body(...)):
+    """Body: {"key_shots": [{"clip_id": "...", "placement": "auto|hook|outro"}, ...]}
+    Replaces the whole starred set."""
+    known = _read_or(MEDIA_INDEX, {}).get("clips", {})
+    shots = {}
+    for item in payload.get("key_shots", []):
+        cid = str(item.get("clip_id", ""))
+        if cid not in known:
+            continue
+        pl = item.get("placement", "auto")
+        shots[cid] = {"placement": pl if pl in ("auto", "hook", "outro") else "auto"}
+    _write_json(KEY_SHOTS, {"key_shots": shots})
+    return {"saved": len(shots)}
+
+
+def _preview(clip, start, end):
+    words = [s.get("text", "") for s in clip.get("transcript_segments", [])
+             if s.get("start", 0) >= start - 0.05 and s.get("start", 0) < end]
+    text = " ".join(w.strip() for w in words).strip()
+    return text[:110] + ("…" if len(text) > 110 else "")
+
+
+COMEDY_EFFECTS = ("punch_in", "bw_dramatic", "voice_distort")
+MEME_MIN_S, MEME_MAX_S = 0.5, 10.0
+MEME_REL = "assets/memes"
+
+
+def _clean_effects(raw):
+    """Canonical, ordered subset of COMEDY_EFFECTS (accepts list / dict / str / None)."""
+    if isinstance(raw, dict):
+        raw = [k for k, v in raw.items() if v]
+    elif isinstance(raw, str):
+        raw = [raw]
+    names = {str(x).strip().lower() for x in (raw or [])}
+    return [e for e in COMEDY_EFFECTS if e in names]
+
+
+def _clean_meme(raw):
+    """Validate a `meme_after` payload -> {"file", "max_sec"} (file confined to assets/memes/)."""
+    if not isinstance(raw, dict):
+        raise HTTPException(400, "meme_after must be an object or null")
+    f = str(raw.get("file") or "").replace("\\", "/").strip()
+    parts = f.split("/")
+    if len(parts) != 3 or "/".join(parts[:2]) != MEME_REL or not parts[2] or parts[2].startswith("."):
+        raise HTTPException(400, "meme_after.file must be assets/memes/<file>")
+    _safe_media(ROOT / MEME_REL, parts[2], MEME_EXTS)  # exists + no traversal, else 404
+    try:
+        sec = float(raw.get("max_sec", 3.0))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Invalid meme max_sec")
+    return {"file": f, "max_sec": round(min(max(sec, MEME_MIN_S), MEME_MAX_S), 2)}
+
+
+@app.get("/api/edit-plan")
+def get_edit_plan():
+    if not EDIT_PLAN.is_file():
+        return {"chapters": [], "can_undo": EDIT_PLAN_BAK.is_file()}
+    plan = read_json(EDIT_PLAN)
+    clips = _read_or(MEDIA_INDEX, {}).get("clips", {})
+    chapters = []
+    t_total = 0.0
+    for ch in plan.get("chapters", []):
+        scenes = []
+        ch_t = 0.0
+        ch_global_start = t_total
+        for sc in ch.get("scenes", []):
+            role = sc.get("role", "b_roll")
+            dur = max(0.0, float(sc.get("end", 0)) - float(sc.get("start", 0)))
+            scenes.append({
+                "timeline_start": round(t_total, 3),
+                "timeline_end": round(t_total + dur, 3),
+                "chapter_start": round(ch_t, 3),
+                "chapter_end": round(ch_t + dur, 3),
+                "chapter_id": ch.get("chapter_id"),
+                "scene_id": sc.get("scene_id"),
+                "clip_id": sc.get("clip_id"),
+                "role": role,
+                "type": {"a_roll": "A-Roll", "b_roll": "B-Roll"}.get(role, role.capitalize()),
+                "duration": round(sc.get("end", 0) - sc.get("start", 0), 1),
+                "tags": sc.get("tags", [])[:4],
+                "preview": _preview(clips.get(sc.get("clip_id"), {}), sc.get("start", 0), sc.get("end", 0))
+                           if role == "a_roll" else "",
+                "muted": bool(sc.get("mute_original_audio")),
+                "clip_start": sc.get("start", 0),
+                "clip_end": sc.get("end", 0),
+                "effects": _clean_effects(sc.get("effects")),
+                "meme_after": sc.get("meme_after") if isinstance(sc.get("meme_after"), dict) else None,
+            })
+            t_total += dur
+            ch_t += dur
+        chapters.append({"chapter_id": ch.get("chapter_id"), "title": ch.get("title", ""), "scenes": scenes,
+                         "timeline_start": round(ch_global_start, 3), "timeline_end": round(t_total, 3)})
+    return {"chapters": chapters, "total_duration": round(t_total, 3), "can_undo": EDIT_PLAN_BAK.is_file()}
+
+
+def _locate_scene(plan, ci, si):
+    try:
+        return plan["chapters"][ci]["scenes"][si]
+    except (IndexError, KeyError, TypeError):
+        raise HTTPException(404, "Scene not found (plan changed? refresh the page)")
+
+
+@app.get("/api/scene-context/{chapter_idx}/{scene_idx}")
+def scene_context(chapter_idx: int, scene_idx: int, window: float = 18.0):
+    if chapter_idx < 0 or scene_idx < 0 or not EDIT_PLAN.is_file():
+        raise HTTPException(404, "Scene not found")
+    plan = read_json(EDIT_PLAN)
+    sc = _locate_scene(plan, chapter_idx, scene_idx)
+    clips = _read_or(MEDIA_INDEX, {}).get("clips", {})
+    clip = clips.get(sc.get("clip_id"))
+    if not clip:
+        raise HTTPException(400, "Bu sahnenin ham klibi media_index içinde yok (intro/outro?)")
+    window = 15.0
+    start, end = float(sc.get("start", 0)), float(sc.get("end", 0))
+    dur = clip.get("duration")
+    win_start = max(0.0, start - window)
+    win_end = min(float(dur), end + window) if dur else end + window
+    segs = clip.get("transcript_segments", [])
+
+    # ranges of the same raw clip already used by OTHER scenes
+    used = []
+    for ci, ch in enumerate(plan.get("chapters", [])):
+        for si, o in enumerate(ch.get("scenes", [])):
+            if (ci, si) == (chapter_idx, scene_idx) or o.get("clip_id") != sc.get("clip_id"):
+                continue
+            us, ue = float(o.get("start", 0)), float(o.get("end", 0))
+            if ue > us:
+                used.append((us, ue))
+
+    def used_ratio(x):
+        s0, e0 = float(x.get("start", 0)), float(x.get("end", 0))
+        if e0 < s0:
+            s0, e0 = e0, s0
+        d = max(e0 - s0, 0.05)
+        ov = max((max(0.0, min(e0, ue) - max(s0, us)) for us, ue in used), default=0.0)
+        return ov / d
+
+    def seg(x):
+        return {"start": x.get("start", 0), "end": x.get("end", 0), "text": (x.get("text") or "").strip()}
+
+    before = [seg(x) for x in segs
+              if x.get("end", 0) > win_start and x.get("start", 0) < start and used_ratio(x) <= 0.4]
+    after = [seg(x) for x in segs
+             if x.get("start", 0) < win_end and x.get("end", 0) > end and used_ratio(x) <= 0.4]
+    prev_used_end = max((ue for us, ue in used if ue <= start + 0.05), default=None)
+    next_used_start = min((us for us, ue in used if us >= end - 0.05), default=None)
+    overlays = []
+    for i, o in enumerate(sc.get("overlays", []) or []):
+        overlays.append({**o, "index": i})
+    return {
+        "scene_id": sc.get("scene_id"), "clip_id": sc.get("clip_id"), "role": sc.get("role"),
+        "clip_start": start, "clip_end": end, "clip_duration": dur,
+        "win_start": win_start, "win_end": win_end,
+        "prev_used_end": prev_used_end, "next_used_start": next_used_start, "used_ranges": used,
+        "before_segments": before, "after_segments": after, "overlays": overlays,
+        "effects": _clean_effects(sc.get("effects")),
+        "meme_after": sc.get("meme_after") if isinstance(sc.get("meme_after"), dict) else None,
+    }
+
+
+def _fit_overlays(overlays, length):
+    """Keep overlays (scene-relative offsets) that fit inside [0, length]; trim the tail."""
+    out = []
+    for o in overlays:
+        off = max(0.0, float(o.get("offset_sec", 0)))
+        dur = min(float(o.get("duration", 0)), length - off)
+        if dur >= 0.5:
+            out.append({**o, "offset_sec": round(off, 3), "duration": round(dur, 3)})
+    return out
+
+
+PREVIEW_FX_DIR = WORKSPACE / "tmp_fx_preview"
+
+
+@app.post("/api/scene-effect-preview")
+def scene_effect_preview(payload: dict = Body(...)):
+    """Body: {clip_id, at_sec, effect?: "voice_distort", duration?: 3}. Renders a short audio-only
+    snippet from the 360p proxy with the effect filter into a temp file; returns {url}."""
+    effect = payload.get("effect", "voice_distort")
+    if effect != "voice_distort":
+        raise HTTPException(400, "Only voice_distort has an audio preview")
+    try:
+        at = max(0.0, float(payload.get("at_sec", 0)))
+        dur = min(max(float(payload.get("duration", 3)), 0.5), 5.0)
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Invalid at_sec / duration")
+    src = _resolve_clip_file(str(payload.get("clip_id", "")))
+    ff = shutil.which("ffmpeg")
+    if not ff:
+        raise HTTPException(500, "ffmpeg not found")
+    from blocks.renderer import VOICE_DISTORT
+    PREVIEW_FX_DIR.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    for old in PREVIEW_FX_DIR.glob("fx_*.m4a"):  # keep the temp dir tiny
+        try:
+            if now - old.stat().st_mtime > 600:
+                old.unlink()
+        except OSError:
+            pass
+    name = f"fx_{int(now * 1000)}.m4a"
+    out = PREVIEW_FX_DIR / name
+    cmd = [ff, "-y", "-v", "error", "-ss", f"{at:.3f}", "-t", f"{dur:.2f}", "-i", str(src),
+           "-vn", "-af", VOICE_DISTORT, "-c:a", "aac", "-b:a", "128k", str(out)]
+    try:
+        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+    except subprocess.TimeoutExpired:
+        raise HTTPException(504, "Preview timed out")
+    if r.returncode != 0 or not out.is_file() or out.stat().st_size < 200:
+        raise HTTPException(500, "Preview failed: " + (r.stderr or "no audio in clip")[-200:])
+    return {"url": f"/api/scene-effect-preview/{name}", "duration": dur}
+
+
+@app.get("/api/scene-effect-preview/{name}")
+def scene_effect_preview_file(name: str):
+    if not re.fullmatch(r"fx_\d+\.m4a", name) or not (PREVIEW_FX_DIR / name).is_file():
+        raise HTTPException(404, "Preview not found")
+    return FileResponse(PREVIEW_FX_DIR / name, media_type="audio/mp4", headers={"Cache-Control": "no-store"})
+
+
+@app.post("/api/scene-edit")
+def scene_edit(payload: dict = Body(...)):
+    """Body: {chapter_idx, scene_idx, scene_id?, clip_start?, clip_end?,
+    cut_range?: [a, b] (absolute raw-clip seconds), overlays?: [...],
+    render_now?: bool (default false)}.
+    Backs up the plan (once per pending batch) and writes it. Only starts the
+    fast renderer when render_now is true; otherwise returns the updated plan."""
+    global PENDING_BATCH
+    render_now = bool(payload.get("render_now", False))
+    if render_now and not PYTHON.exists():
+        raise HTTPException(500, f"Missing interpreter: {PYTHON}")
+    if RUN.info()["status"] == "running":
+        raise HTTPException(409, "A run is already in progress")
+    if not EDIT_PLAN.is_file():
+        raise HTTPException(400, "No edit plan yet")
+    try:
+        ci, si = int(payload["chapter_idx"]), int(payload["scene_idx"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "chapter_idx / scene_idx required")
+    plan = read_json(EDIT_PLAN)
+    sc = _locate_scene(plan, ci, si)
+    if payload.get("scene_id") and payload["scene_id"] != sc.get("scene_id"):
+        raise HTTPException(409, "Plan değişmiş - sayfayı yenile")
+    clip = _read_or(MEDIA_INDEX, {}).get("clips", {}).get(sc.get("clip_id"))
+    if not clip or not clip.get("duration"):
+        raise HTTPException(400, "Bu sahne düzenlenemez (ham klip bulunamadı)")
+    dur = float(clip["duration"])
+    old_start, old_end = float(sc["start"]), float(sc["end"])
+
+    try:
+        start = float(payload.get("clip_start", old_start))
+        end = float(payload.get("clip_end", old_end))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "Invalid clip_start / clip_end")
+    start = min(max(start, 0.0), dur)
+    end = min(max(end, 0.0), dur)
+    if end - start < 0.5:
+        raise HTTPException(400, "Sahne en az 0.5s olmalı")
+
+    if isinstance(payload.get("overlays"), list):
+        overlays = [dict(o) for o in payload["overlays"] if isinstance(o, dict)]
+        for o in overlays:
+            o.pop("index", None)
+    else:
+        overlays = [dict(o) for o in sc.get("overlays", []) or []]
+    # Offsets are relative to scene start: moving the start shifts them.
+    shift = old_start - start
+    overlays = [{**o, "offset_sec": float(o.get("offset_sec", 0)) + shift} for o in overlays]
+    overlays = _fit_overlays(overlays, end - start)
+
+    cut = payload.get("cut_range")
+    scenes_out = []
+    base = {k: v for k, v in sc.items() if k not in ("overlays",)}
+    cut_a = cut_b = None
+    if cut:
+        try:
+            cut_a, cut_b = sorted(float(x) for x in cut)
+        except (TypeError, ValueError):
+            raise HTTPException(400, "Invalid cut_range")
+        cut_a, cut_b = max(cut_a, start), min(cut_b, end)
+        if cut_b - cut_a < 0.1:
+            cut_a = cut_b = None
+
+    if cut_a is None:
+        scenes_out.append({**base, "start": round(start, 3), "end": round(end, 3),
+                           **({"overlays": overlays} if overlays else {})})
+    else:
+        ca, cb = cut_a - start, cut_b - start  # scene-relative
+        left_len, right_len = ca, end - cut_b
+        left_ov, right_ov = [], []
+        for o in overlays:
+            o_a, o_b = o["offset_sec"], o["offset_sec"] + o["duration"]
+            if o_b <= ca:
+                left_ov.append(o)
+            elif o_a >= cb:
+                right_ov.append({**o, "offset_sec": round(o_a - cb, 3)})
+            else:  # straddles the cut: keep whichever side still has >=0.5s
+                if ca - o_a >= 0.5:
+                    left_ov.append({**o, "duration": round(ca - o_a, 3)})
+                elif o_b - cb >= 0.5:
+                    right_ov.append({**o, "offset_sec": 0.0, "duration": round(o_b - cb, 3),
+                                     "clip_start": round(float(o.get("clip_start", 0)) + (cb - o_a), 3)})
+        if left_len >= 0.3:
+            scenes_out.append({**base, "start": round(start, 3), "end": round(cut_a, 3),
+                               **({"overlays": left_ov} if left_ov else {})})
+        if right_len >= 0.3:
+            b2 = {**base, "start": round(cut_b, 3), "end": round(end, 3),
+                  **({"overlays": right_ov} if right_ov else {})}
+            if scenes_out:
+                taken = {s.get("scene_id") for c in plan["chapters"] for s in c["scenes"]}
+                sid, n = f"{sc.get('scene_id')}b", 2
+                while sid in taken:
+                    n += 1
+                    sid = f"{sc.get('scene_id')}b{n}"
+                b2["scene_id"] = sid
+            scenes_out.append(b2)
+        if not scenes_out:
+            raise HTTPException(400, "Kesim tüm sahneyi siliyor - bunun yerine sahneyi çıkar")
+
+    if "effects" in payload:
+        fx = _clean_effects(payload["effects"])
+        for o in scenes_out:
+            o.pop("effects", None)
+            if fx:
+                o["effects"] = fx
+    if "meme_after" in payload:
+        meme = None if payload["meme_after"] in (None, False) else _clean_meme(payload["meme_after"])
+        for o in scenes_out:
+            o.pop("meme_after", None)
+        if meme:
+            scenes_out[-1]["meme_after"] = meme
+    for o in scenes_out[:-1]:  # a cut splits the scene: the cutaway plays after the LAST piece only
+        o.pop("meme_after", None)
+
+    plan["chapters"][ci]["scenes"][si:si + 1] = scenes_out
+    if not (PENDING_BATCH and EDIT_PLAN_BAK.is_file()):
+        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
+    _write_json(EDIT_PLAN, plan)
+    if render_now:
+        PENDING_BATCH = False
+        _start_process([str(PYTHON), "-u", "-c", RENDER_SNIPPET, "draft"], "rerender")
+        return {"started": True, "scenes": len(scenes_out), "can_undo": True, **RUN.info()}
+    PENDING_BATCH = True
+    return {"started": False, "saved": True, "scenes": len(scenes_out), **get_edit_plan()}
+
+
+
+@app.post("/api/scene-split")
+def scene_split(payload: dict = Body(...)):
+    """Body: {chapter_idx, scene_idx, scene_id?, split_sec} (split_sec = absolute raw-clip seconds).
+    Non-destructive: [start, end] -> [start, split] + [split, end], >= 0.5s each side.
+    Overlays are re-based onto the half they play in, meme_after stays on the second half only.
+    Backs up the plan for Undo; never renders."""
+    _check_idle_and_plan()
+    try:
+        ci, si = int(payload["chapter_idx"]), int(payload["scene_idx"])
+        split = float(payload["split_sec"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "chapter_idx / scene_idx / split_sec required")
+    if split != split or split in (float("inf"), float("-inf")):
+        raise HTTPException(400, "Invalid split_sec")
+    plan = read_json(EDIT_PLAN)
+    sc = _locate_scene(plan, ci, si)
+    if payload.get("scene_id") and payload["scene_id"] != sc.get("scene_id"):
+        raise HTTPException(409, "Plan değişmiş - sayfayı yenile")
+    if _is_locked(sc):
+        raise HTTPException(400, LOCKED_MSG)
+    start, end = float(sc.get("start", 0)), float(sc.get("end", 0))
+    if split < start + 0.5 or split > end - 0.5:
+        raise HTTPException(400, f"split_sec must be within [{start + 0.5:.2f}, {end - 0.5:.2f}] (>=0.5s each side)")
+    rel = split - start
+    base = {k: v for k, v in sc.items() if k not in ("overlays", "meme_after")}
+    left_ov, right_ov = [], []
+    for o in sc.get("overlays", []) or []:
+        o_a = max(0.0, float(o.get("offset_sec", 0)))
+        o_b = o_a + float(o.get("duration", 0))
+        if o_b <= rel:
+            left_ov.append(dict(o))
+        elif o_a >= rel:
+            right_ov.append({**o, "offset_sec": round(o_a - rel, 3)})
+        elif rel - o_a >= o_b - rel:   # straddles the split: keep the longer part on its side
+            left_ov.append({**o, "offset_sec": round(o_a, 3), "duration": round(rel - o_a, 3)})
+        else:
+            right_ov.append({**o, "offset_sec": 0.0, "duration": round(o_b - rel, 3),
+                             "clip_start": round(float(o.get("clip_start", 0)) + (rel - o_a), 3)})
+    left_ov, right_ov = _fit_overlays(left_ov, rel), _fit_overlays(right_ov, end - split)
+    taken = {s.get("scene_id") for c in plan["chapters"] for s in c["scenes"]}
+    sid, n = f"{sc.get('scene_id')}b", 2
+    while sid in taken:
+        sid = f"{sc.get('scene_id')}b{n}"
+        n += 1
+    first = {**base, "start": round(start, 3), "end": round(split, 3), **({"overlays": left_ov} if left_ov else {})}
+    second = {**base, "scene_id": sid, "start": round(split, 3), "end": round(end, 3),
+              **({"overlays": right_ov} if right_ov else {})}
+    if isinstance(sc.get("meme_after"), dict):
+        second["meme_after"] = sc["meme_after"]
+    plan["chapters"][ci]["scenes"][si:si + 1] = [first, second]
+    _commit_plan_edit(plan)
+    return {"started": False, "saved": True, "scenes": 2, **get_edit_plan()}
+
+
+def _move_dir(payload):
+    d = str(payload.get("direction", "")).lower()
+    if d not in ("before", "after"):
+        raise HTTPException(400, "direction must be 'before' or 'after'")
+    return -1 if d == "before" else 1
+
+
+FIXED_ROLES = ("intro", "outro")
+LOCKED_MSG = "Intro/Outro taşınamaz / Intro/outro scenes cannot be moved"
+
+
+def _is_locked(sc):
+    return sc.get("role") in FIXED_ROLES
+
+
+def _commit_plan_edit(plan):
+    """Write the plan, backing up the pre-batch plan only once per pending batch."""
+    global PENDING_BATCH
+    if not (PENDING_BATCH and EDIT_PLAN_BAK.is_file()):
+        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
+    _write_json(EDIT_PLAN, plan)
+    PENDING_BATCH = True
+
+
+def _check_idle_and_plan():
+    if RUN.info()["status"] == "running":
+        raise HTTPException(409, "A run is already in progress")
+    if not EDIT_PLAN.is_file():
+        raise HTTPException(400, "No edit plan yet")
+
+
+@app.post("/api/scene-move")
+def scene_move(payload: dict = Body(...)):
+    """Body: {chapter_idx, scene_idx, scene_id?, direction: "before"|"after"}.
+    Moves the scene ONE slot earlier/later. At a chapter edge it crosses into the
+    neighbouring chapter (end of previous / start of next). Intro/outro scenes are
+    fixed and nothing can be moved across them. Saved to the plan only."""
+    _check_idle_and_plan()
+    step = _move_dir(payload)
+    try:
+        ci, si = int(payload["chapter_idx"]), int(payload["scene_idx"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "chapter_idx / scene_idx required")
+    plan = read_json(EDIT_PLAN)
+    sc = _locate_scene(plan, ci, si)
+    if payload.get("scene_id") and payload["scene_id"] != sc.get("scene_id"):
+        raise HTTPException(409, "Plan changed - refresh the page")
+    if _is_locked(sc):
+        raise HTTPException(400, LOCKED_MSG)
+    chapters = plan["chapters"]
+    scenes = chapters[ci]["scenes"]
+    sj = si + step
+    if 0 <= sj < len(scenes):  # same chapter: plain swap
+        if _is_locked(scenes[sj]):
+            raise HTTPException(400, LOCKED_MSG)
+        scenes[si], scenes[sj] = scenes[sj], scenes[si]
+        new_ci, new_si = ci, sj
+    else:  # cross a chapter boundary
+        cj = ci + step
+        if cj < 0 or cj >= len(chapters):
+            raise HTTPException(400, "Bu ilk/son sahne, daha öteye taşınamaz / Scene is already at the very start/end of the video")
+        if len(scenes) <= 1:
+            raise HTTPException(400, "Bölümdeki tek sahne taşınamaz / Cannot move the only scene of a chapter")
+        target = chapters[cj]["scenes"]
+        edge = target[-1] if step < 0 else (target[0] if target else None)
+        if edge is not None and _is_locked(edge):
+            raise HTTPException(400, LOCKED_MSG)
+        scenes.pop(si)
+        new_si = len(target) if step < 0 else 0
+        target.insert(new_si, sc)
+        new_ci = cj
+    _commit_plan_edit(plan)
+    return {"saved": True, "moved_to": new_si, "moved_chapter_idx": new_ci,
+            "scene_id": sc.get("scene_id"),
+            "direction": "before" if step < 0 else "after", **get_edit_plan()}
+
+
+@app.post("/api/scene-reorder")
+def scene_reorder(payload: dict = Body(...)):
+    """Body: {from_chapter, from_scene, to_chapter, to_scene, from_scene_id?}.
+    Indices are positions in edit_plan.json. The scene ends up at index `to_scene`
+    of chapter `to_chapter` (to_scene may equal the chapter length to append in a
+    different chapter). Intro/outro can neither be moved nor be displaced."""
+    _check_idle_and_plan()
+    try:
+        fc, fs = int(payload["from_chapter"]), int(payload["from_scene"])
+        tc, ts = int(payload["to_chapter"]), int(payload["to_scene"])
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(400, "from_chapter / from_scene / to_chapter / to_scene required")
+    plan = read_json(EDIT_PLAN)
+    sc = _locate_scene(plan, fc, fs)
+    if payload.get("from_scene_id") and payload["from_scene_id"] != sc.get("scene_id"):
+        raise HTTPException(409, "Plan changed - refresh the page")
+    if _is_locked(sc):
+        raise HTTPException(400, LOCKED_MSG)
+    chapters = plan["chapters"]
+    if tc < 0 or tc >= len(chapters):
+        raise HTTPException(404, "Target chapter not found (plan changed? refresh the page)")
+    src, dst = chapters[fc]["scenes"], chapters[tc]["scenes"]
+    same = fc == tc
+    if ts < 0 or ts > len(dst) - (1 if same else 0):
+        raise HTTPException(400, "Invalid target position")
+    if same and ts == fs:
+        return {"saved": True, "unchanged": True, "moved_to": fs, "moved_chapter_idx": tc, **get_edit_plan()}
+    if not same and len(src) <= 1:
+        raise HTTPException(400, "Bölümdeki tek sahne taşınamaz / Cannot move the only scene of a chapter")
+    # the slot we land on (before removal) and the scene it displaces must not be locked
+    if same:
+        lo, hi = (ts, fs - 1) if ts < fs else (fs + 1, ts)   # scenes that shift by one
+        if any(_is_locked(x) for x in dst[lo:hi + 1]):
+            raise HTTPException(400, LOCKED_MSG)
+    else:
+        if ts < len(dst) and _is_locked(dst[ts]):
+            raise HTTPException(400, LOCKED_MSG)
+        if ts == len(dst) and dst and _is_locked(dst[-1]):
+            raise HTTPException(400, LOCKED_MSG)
+    src.pop(fs)
+    dst.insert(ts, sc)
+    _commit_plan_edit(plan)
+    return {"saved": True, "moved_to": ts, "moved_chapter_idx": tc, "scene_id": sc.get("scene_id"), **get_edit_plan()}
+
+
+def _mask_key(key):
+    if not key:
+        return ""
+    return (key[:4] + "…" + key[-4:]) if len(key) > 12 else "••••••••"
+
+
+# provider -> env var name (music block reads JAMENDO_CLIENT_ID when music_source is api/hybrid)
+KEY_VARS = {"gemini": "GEMINI_API_KEY", "music": "JAMENDO_CLIENT_ID"}
+
+
+def _read_env_key(var="GEMINI_API_KEY"):
+    try:
+        for line in ENV_FILE.read_text(encoding="utf-8").splitlines():
+            m = re.match(r"\s*(?:export\s+)?" + re.escape(var) + r"\s*=\s*(.*)$", line)
+            if m:
+                return m.group(1).strip().strip("'\"")
+    except OSError:
+        pass
+    return ""
+
+
+def _key_info(var):
+    key = _read_env_key(var) or os.environ.get(var, "")
+    return {"set": bool(key), "masked": _mask_key(key), "var": var}
+
+
+@app.get("/api/api-key-status")
+def api_key_status():
+    g = _key_info(KEY_VARS["gemini"])
+    return {**g, "music": _key_info(KEY_VARS["music"])}
+
+
+@app.post("/api/save-api-key")
+def save_api_key(payload: dict = Body(...)):
+    """Body: {"key": "...", "provider": "gemini"|"music" (default gemini)}.
+    Writes/updates the matching variable in .env (other lines preserved, file
+    chmod 600) and in this process's environment. The secret is never echoed."""
+    provider = str(payload.get("provider", "gemini")).lower()
+    var = KEY_VARS.get(provider)
+    if not var:
+        raise HTTPException(400, f"Unknown key provider: {provider!r}")
+    key = str(payload.get("key", "")).strip().strip("'\"")
+    min_len = 20 if provider == "gemini" else 6
+    if not key or re.search(r"\s", key) or len(key) < min_len or len(key) > 256:
+        raise HTTPException(400, "Invalid API key format")
+    lines = []
+    try:
+        lines = ENV_FILE.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        pass
+    out, done = [], False
+    for line in lines:
+        if re.match(r"\s*(?:export\s+)?" + re.escape(var) + r"\s*=", line):
+            if not done:
+                out.append(f"{var}={key}")
+                done = True
+        else:
+            out.append(line)
+    if not done:
+        out.append(f"{var}={key}")
+    tmp = ENV_FILE.with_name(".env.tmp")
+    fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as f:
+        f.write("\n".join(out) + "\n")
+    os.chmod(tmp, 0o600)
+    os.replace(tmp, ENV_FILE)
+    os.environ[var] = key
+    return {"set": True, "masked": _mask_key(key), "var": var}
+
+
+@app.get("/api/can-undo")
+def can_undo():
+    return {"can_undo": EDIT_PLAN_BAK.is_file()}
+
+
+@app.post("/api/undo-plan")
+def undo_plan():
+    """Restore edit_plan.bak.json -> edit_plan.json and run the fast renderer."""
+    if not EDIT_PLAN_BAK.is_file():
+        raise HTTPException(400, "No backup plan to restore")
+    if not PYTHON.exists():
+        raise HTTPException(500, f"Missing interpreter: {PYTHON}")
+    if RUN.info()["status"] == "running":
+        raise HTTPException(409, "A run is already in progress")
+    global PENDING_BATCH
+    PENDING_BATCH = False
+    os.replace(EDIT_PLAN_BAK, EDIT_PLAN)
+    _start_process([str(PYTHON), "-u", "-c", RENDER_SNIPPET, "draft"], "rerender")
+    return {"started": True, "can_undo": False, **RUN.info()}
+
+
+@app.post("/api/rerender")
+def rerender(payload: dict = Body(...)):
+    """Body: {"excluded": [scene_id, ...], "final": bool}. Runs ONLY the renderer stage."""
+    global PENDING_BATCH
+    final = bool(payload.get("final"))
+    excluded = {str(x) for x in payload.get("excluded", [])}
+    if not PYTHON.exists():
+        raise HTTPException(500, f"Missing interpreter: {PYTHON}")
+    if not EDIT_PLAN.is_file() or not MEDIA_INDEX.is_file():
+        raise HTTPException(400, "No edit plan yet - generate a draft first")
+    if RUN.info()["status"] == "running":
+        raise HTTPException(409, "A run is already in progress")
+    if excluded:
+        try:
+            plan = read_json(EDIT_PLAN)
+        except (OSError, json.JSONDecodeError) as e:
+            raise HTTPException(500, f"edit_plan.json okunamadı: {e}")
+        known = {s.get("scene_id") for ch in plan.get("chapters", []) for s in ch.get("scenes", [])}
+        missing = excluded - {str(k) for k in known}
+        if missing == excluded:
+            raise HTTPException(400, "Seçilen sahneler planda bulunamadı (plan değişmiş olabilir) - sayfayı yenile")
+        chapters = []
+        for ch in plan.get("chapters", []):
+            ch["scenes"] = [s for s in ch.get("scenes", []) if str(s.get("scene_id")) not in excluded]
+            if ch["scenes"]:
+                chapters.append(ch)
+        if not chapters:
+            raise HTTPException(400, "Cannot remove every scene")
+        plan["chapters"] = chapters
+        if not (PENDING_BATCH and EDIT_PLAN_BAK.is_file()):
+            shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
+        _write_json(EDIT_PLAN, plan)
+    PENDING_BATCH = False
+    cmd = [str(PYTHON), "-u", "-c", RENDER_SNIPPET, "final" if final else "draft"]
+    _start_process(cmd, "render_final" if final else "rerender")
+    return {"started": True, "final": final, **RUN.info()}
+
+
+@app.post("/api/cancel")
+def cancel_run():
+    """Terminate the running job's whole process group (SIGTERM, then SIGKILL)."""
+    with RUN.lock:
+        proc = RUN.proc
+        if RUN.status != "running" or proc is None:
+            raise HTTPException(409, "No job is running")
+        RUN.cancelled = True
+    _killpg(proc)
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        _killpg(proc, force=True)
+    for _ in range(40):  # let the monitor thread finalize state
+        if RUN.info()["status"] != "running":
+            break
+        time.sleep(0.05)
+    return {"cancelled": True, **RUN.info()}
+
+
+@app.get("/api/status")
+def get_status():
+    return RUN.info()
+
+
+@app.get("/api/logs")
+async def stream_logs(request: Request, since: int = 0):
+    """Server-Sent Events: one `data:` message per log line, with heartbeats."""
+    async def gen():
+        cursor = since
+        idle = 0
+        while True:
+            if await request.is_disconnected():
+                return
+            cursor, new, status = RUN.snapshot(cursor)
+            for line in new:
+                yield f"data: {json.dumps(line, ensure_ascii=False)}\n\n"
+            if new:
+                idle = 0
+            else:
+                idle += 1
+                if idle % 20 == 0:  # ~every 10s keep connection alive
+                    yield ": heartbeat\n\n"
+            await asyncio.sleep(0.5)
+
+    return StreamingResponse(
+        gen(), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"},
+    )
+
+
+@app.get("/api/outputs")
+def list_outputs():
+    if not OUTPUTS_DIR.is_dir():
+        return []
+    items = []
+    for f in OUTPUTS_DIR.glob("*.mp4"):
+        st = f.stat()
+        items.append({"name": f.name, "size": st.st_size, "modified": st.st_mtime, "mtime": int(st.st_mtime)})
+    items.sort(key=lambda i: i["modified"], reverse=True)
+    return items
+
+
+def _ranged_response(path, request, media_type="video/mp4"):
+    """Serve a file honoring HTTP Range (206 Partial Content)."""
+    size = path.stat().st_size
+    headers = {"Accept-Ranges": "bytes", "Cache-Control": "no-cache"}
+    range_header = request.headers.get("range")
+
+    if not range_header:
+        headers["Content-Length"] = str(size)
+        return StreamingResponse(_iter_file(path, 0, size - 1), media_type=media_type, headers=headers)
+
+    try:
+        unit, _, spec = range_header.partition("=")
+        if unit.strip().lower() != "bytes" or "," in spec:
+            raise ValueError
+        start_s, _, end_s = spec.strip().partition("-")
+        if start_s == "":  # suffix range: last N bytes
+            length = int(end_s)
+            start, end = max(size - length, 0), size - 1
+        else:
+            start = int(start_s)
+            end = int(end_s) if end_s else size - 1
+        end = min(end, size - 1)
+        if start > end or start >= size:
+            raise ValueError
+    except ValueError:
+        return JSONResponse(
+            {"detail": "Range not satisfiable"}, status_code=416,
+            headers={"Content-Range": f"bytes */{size}"},
+        )
+
+    headers["Content-Range"] = f"bytes {start}-{end}/{size}"
+    headers["Content-Length"] = str(end - start + 1)
+    return StreamingResponse(
+        _iter_file(path, start, end), status_code=206, media_type=media_type, headers=headers,
+    )
+
+
+@app.get("/api/video/{filename}")
+def stream_video(filename: str, request: Request):
+    return _ranged_response(safe_output(filename), request)
+
+
+def _resolve_clip_file(clip_id):
+    """clip_id -> playable file: proxy, else original; intro/outro from settings."""
+    candidates = []
+    if clip_id in ("intro", "outro"):
+        candidates.append((_read_or(SETTINGS_FILE, {}).get(clip_id) or {}).get("file_path"))
+    else:
+        c = _read_or(MEDIA_INDEX, {}).get("clips", {}).get(clip_id)
+        if c:
+            candidates += [c.get("proxy_path"), c.get("path")]
+    for cand in candidates:
+        if cand:
+            p = Path(cand).expanduser()
+            if not p.is_absolute():
+                p = ROOT / p
+            if p.is_file():
+                return p
+    raise HTTPException(404, "Clip file not found")
+
+
+@app.get("/api/proxy/{clip_id}")
+def stream_proxy(clip_id: str, request: Request):
+    return _ranged_response(_resolve_clip_file(clip_id), request)
+
+
+def _iter_file(path, start, end, chunk=1024 * 512):
+    remaining = end - start + 1
+    with open(path, "rb") as f:
+        f.seek(start)
+        while remaining > 0:
+            data = f.read(min(chunk, remaining))
+            if not data:
+                break
+            remaining -= len(data)
+            yield data
+
+
+
+# --------------------------------------------------------------------------
+# Phase 4B: Publish Kit & Reels (thin wrappers over blocks/publish_kit + reels_maker)
+# --------------------------------------------------------------------------
+THUMBS_DIR = OUTPUTS_DIR / "thumbnails"
+REELS_DIR = OUTPUTS_DIR / "reels"
+KIT_FILE = OUTPUTS_DIR / "publish_kit.json"
+REELS_FILE = OUTPUTS_DIR / "reels_candidates.json"
+KIT_LOCK = threading.Lock()     # one kit generation at a time
+REELS_LOCK = threading.Lock()   # one reel suggest/render at a time
+REELS_FILE_LOCK = threading.Lock()  # guards read-modify-write of reels_candidates.json
+MEDIA_TYPES = {".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".png": "image/png", ".mp4": "video/mp4"}
+
+
+def _safe_media(folder, filename, exts):
+    """Resolve a bare filename inside `folder` (no separators / traversal) or 404."""
+    if (not filename or filename != Path(filename).name or "\\" in filename or filename.startswith(".")
+            or Path(filename).suffix.lower() not in exts):
+        raise HTTPException(404, "File not found")
+    base = folder.resolve()
+    path = (folder / filename).resolve()
+    if path.parent != base or not path.is_file():
+        raise HTTPException(404, "File not found")
+    return path
+
+
+@app.get("/api/outputs/thumbnails/{filename}")
+def get_thumbnail(filename: str):
+    path = _safe_media(THUMBS_DIR, filename, (".jpg", ".jpeg", ".png"))
+    return FileResponse(path, media_type=MEDIA_TYPES[path.suffix.lower()], headers={"Cache-Control": "no-cache"})
+
+
+@app.get("/api/outputs/reels/{filename}")
+def get_reel_file(filename: str, request: Request):
+    path = _safe_media(REELS_DIR, filename, (".mp4",))
+    return _ranged_response(path, request)  # honors HTTP Range -> seekable <video>
+
+
+def _need_idle():
+    if RUN.info()["status"] == "running":
+        raise HTTPException(409, "Bir taslak/render işi çalışıyor, bitmesini bekle / A pipeline job is running, wait for it")
+
+
+def _enrich_kit(kit):
+    thumbs = []
+    for th in kit.get("thumbnails") or []:
+        name = Path(str(th.get("path", ""))).name
+        f = THUMBS_DIR / name
+        if name and f.is_file():
+            thumbs.append({**th, "name": name, "url": f"/api/outputs/thumbnails/{name}?t={int(f.stat().st_mtime)}"})
+    kit["thumbnails"] = thumbs
+    designed = []
+    for d in kit.get("designed_thumbnails") or []:
+        name = Path(str(d.get("path") or d.get("name") or "")).name
+        f = THUMBS_DIR / name
+        if name and f.is_file():
+            designed.append({**d, "name": name, "url": f"/api/outputs/thumbnails/{name}?t={int(f.stat().st_mtime)}"})
+    kit["designed_thumbnails"] = designed
+    return kit
+
+
+@app.get("/api/publish-kit")
+def get_publish_kit():
+    if not KIT_FILE.is_file():
+        return {"exists": False}
+    try:
+        kit = read_json(KIT_FILE)
+    except (OSError, json.JSONDecodeError) as e:
+        raise HTTPException(500, f"publish_kit.json okunamadı: {e}")
+    return {"exists": True, **_enrich_kit(kit)}
+
+
+@app.post("/api/publish-kit/generate")
+def generate_publish_kit_route():
+    """Runs blocks.publish_kit in the worker threadpool (event loop stays free)."""
+    _need_idle()
+    if not KIT_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Yayın paketi zaten oluşturuluyor / Publish kit is already being generated")
+    try:
+        from blocks import publish_kit
+        publish_kit.generate_publish_kit(WORKSPACE, _read_or(SETTINGS_FILE, {}))
+    except FileNotFoundError as e:
+        raise HTTPException(400, f"Önce bir taslak oluştur / Generate a draft first: {e}")
+    except Exception as e:
+        raise HTTPException(500, f"Yayın paketi oluşturulamadı: {e}")
+    finally:
+        KIT_LOCK.release()
+    return get_publish_kit()
+
+
+def _file_info(f):
+    st = f.stat()
+    return {"url": f"/api/outputs/reels/{f.name}?t={int(st.st_mtime)}", "mtime": int(st.st_mtime), "size": st.st_size}
+
+
+def _reel_stem(cid):
+    return re.sub(r"[^\w.-]+", "_", str(cid)).strip("._") or "reel"  # same rule as render_reel
+
+
+def _epoch(iso):
+    try:
+        return datetime.fromisoformat(str(iso)).timestamp()
+    except (TypeError, ValueError):
+        return None
+
+
+def _enrich_reels(data):
+    generated = _epoch(data.get("generated_at"))
+    for c in data.get("candidates", []):
+        stem = _reel_stem(c.get("id"))
+        pv, fn = REELS_DIR / f"{stem}_preview.mp4", REELS_DIR / f"{stem}.mp4"
+        # a render older than its candidate belongs to a previous suggestion with the same id
+        born = _epoch(c.get("created_at")) or generated
+        for key, f in (("preview", pv), ("final", fn)):
+            fresh = f.is_file() and (born is None or f.stat().st_mtime >= born - 1)
+            info = _file_info(f) if fresh else None
+            c[f"{key}_url"] = info["url"] if info else None
+            c[f"{key}_mtime"] = info["mtime"] if info else None
+            c[f"{key}_size"] = info["size"] if info else None
+        if c.get("subtitle_cues") is None:
+            c["subtitle_cues"] = []
+        c["hook_banner"] = c.get("hook_banner") or ""
+        c["framing"] = c.get("framing") or "crop"
+    return data
+
+
+@app.get("/api/reels")
+def get_reels():
+    if not REELS_FILE.is_file():
+        return {"exists": False, "candidates": []}
+    try:
+        data = read_json(REELS_FILE)
+    except (OSError, json.JSONDecodeError) as e:
+        raise HTTPException(500, f"reels_candidates.json okunamadı: {e}")
+    return {"exists": True, **_enrich_reels(data)}
+
+
+@app.post("/api/reels/suggest")
+def suggest_reels_route():
+    _need_idle()
+    if not REELS_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Başka bir reels işi çalışıyor / Another reels job is running")
+    try:
+        from blocks import reels_maker
+        with REELS_FILE_LOCK:
+            reels_maker.suggest_reels(WORKSPACE, _read_or(SETTINGS_FILE, {}))
+        removed = _clear_stale_previews()
+    except FileNotFoundError as e:
+        raise HTTPException(400, f"Önce bir taslak oluştur / Generate a draft first: {e}")
+    except Exception as e:
+        raise HTTPException(500, f"Reels önerilemedi: {e}")
+    finally:
+        REELS_LOCK.release()
+    return {**get_reels(), "stale_previews_removed": removed}
+
+
+STALE_PREVIEW_RE = re.compile(r"^reel_\d+_preview\.(mp4|ass|srt)$")  # never reel_custom_*
+
+
+def _clear_stale_previews():
+    """Fresh suggestions reuse reel_01, reel_02, ... ids: delete their old preview renders
+    (+ .ass/.srt sidecars) so no candidate shows a video of a different clip. Manual
+    reel_custom_* files and final renders are left alone."""
+    removed = 0
+    if REELS_DIR.is_dir():
+        for f in REELS_DIR.iterdir():
+            if f.is_file() and STALE_PREVIEW_RE.match(f.name):
+                try:
+                    f.unlink()
+                    removed += f.suffix == ".mp4"
+                except OSError:
+                    pass
+    return removed
+
+
+MANUAL_MIN_SEC, MANUAL_SOFT_MAX_SEC = 3.0, 60.0
+
+
+def _is_manual(c):
+    return c.get("source") == "manual" or str(c.get("id", "")).startswith("reel_custom_")
+
+
+@app.post("/api/reels/custom")
+def add_custom_reel(payload: dict = Body(...)):
+    """Body: {start_sec, end_sec, title?}. Adds a manual reel candidate (In/Out marker on the
+    main preview player) with auto-extracted editable subtitle cues."""
+    _need_idle()
+    try:
+        a, b = float(payload.get("start_sec")), float(payload.get("end_sec"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "start_sec / end_sec gerekli / required (seconds)")
+    if not (a == a and b == b) or a < 0:  # NaN / negative
+        raise HTTPException(400, "Geçersiz zaman / Invalid time")
+    if b <= a:
+        raise HTTPException(400, "Bitiş başlangıçtan sonra olmalı / end_sec must be after start_sec")
+    if b - a < MANUAL_MIN_SEC:
+        raise HTTPException(400, f"Kesit en az {MANUAL_MIN_SEC:.0f} sn olmalı / Clip must be at least "
+                                 f"{MANUAL_MIN_SEC:.0f}s (got {b - a:.1f}s)")
+    if not EDIT_PLAN.is_file():
+        raise HTTPException(400, "Önce bir taslak oluştur / Generate a draft first")
+    from blocks import reels_maker
+    from blocks.publish_kit import ffprobe_duration, fmt_ts
+    settings = _read_or(SETTINGS_FILE, {})
+    src, _ = reels_maker.reel_source(WORKSPACE, "preview")
+    total = ffprobe_duration(src) if src.is_file() else None
+    if total and a >= total - MANUAL_MIN_SEC:
+        raise HTTPException(400, f"Başlangıç videonun sonunda / Start is past the end of the video ({total:.1f}s)")
+    if total and b > total:
+        b = total  # marked on the last frame: clamp
+    warnings = []
+    try:
+        win = reels_maker.clean_reel_window(WORKSPACE, a, b, settings, min_sec=MANUAL_MIN_SEC)
+        a, b = win["start_sec"], win["end_sec"]
+        cues = reels_maker.extract_reel_cues(WORKSPACE, a, b, settings)
+    except FileNotFoundError as e:
+        raise HTTPException(400, f"Önce bir taslak oluştur / Generate a draft first: {e}")
+    except Exception as e:
+        raise HTTPException(500, f"Reels kesiti oluşturulamadı / Could not create reel: {e}")
+    if win["trimmed_lead"] or win["trimmed_tail"]:
+        warnings.append({"code": "broll_trimmed", "lead": win["trimmed_lead"], "tail": win["trimmed_tail"]})
+    if win["broll_inside"]:
+        warnings.append({"code": "broll_inside", "spans": win["broll_inside"]})
+    dur = b - a
+    if b - a < MANUAL_MIN_SEC:  # clamped to the video end
+        raise HTTPException(400, f"Kesit en az {MANUAL_MIN_SEC:.0f} sn olmalı / Clip must be at least {MANUAL_MIN_SEC:.0f}s")
+    if dur > MANUAL_SOFT_MAX_SEC:
+        warnings.append({"code": "long", "sec": round(dur, 1)})
+    text = " ".join(c["text"] for c in cues).strip()
+    title = " ".join(str(payload.get("title") or "").split())[:80]
+    first = re.split(r"(?<=[.!?…])\s+", text)[0] if text else ""
+    with REELS_FILE_LOCK:
+        data = _read_or(REELS_FILE, None) if REELS_FILE.is_file() else None
+        if not isinstance(data, dict) or not isinstance(data.get("candidates"), list):
+            data = {"status": "manual", "model": None, "candidates": [], "notes": []}
+        nums = [int(m.group(1)) for c in data["candidates"]
+                if (m := re.match(r"^reel_custom_(\d+)$", str(c.get("id", ""))))]
+        cid = f"reel_custom_{max(nums, default=0) + 1:02d}"
+        cand = {
+            "id": cid, "title": title or " ".join(first.split()[:8]).rstrip(",;:") or f"{fmt_ts(a)}–{fmt_ts(b)}",
+            "hook": first, "reason": "", "score": None, "vibe_tags": ["#manuel"],
+            "start_sec": round(a, 2), "end_sec": round(b, 2), "duration_sec": round(dur, 2),
+            "start_ts": fmt_ts(a), "end_ts": fmt_ts(b),
+            "recommended_framing": "crop", "framing": "crop",
+            "transcript_excerpt": text[:320], "source": "manual",
+            "subtitle_cues": cues, "cues_edited": False,
+            "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        }
+        cand["hook_banner"] = reels_maker.fallback_hook_banner(
+            {**cand, "title": title or first, "vibe_tags": []})
+        if win["broll_inside"]:
+            cand["broll_inside"] = win["broll_inside"]
+        data["candidates"].append(cand)
+        _write_json(REELS_FILE, data)
+    out = next(c for c in _enrich_reels({"candidates": [dict(cand)]})["candidates"])
+    return {"ok": True, "candidate": out, "warnings": warnings}
+
+
+@app.delete("/api/reels/{candidate_id}")
+def delete_reel(candidate_id: str):
+    """Delete a MANUAL candidate and its preview/final renders (+ .ass/.srt sidecars)."""
+    if not re.fullmatch(r"[\w.-]+", candidate_id):
+        raise HTTPException(400, "Geçersiz aday / Invalid candidate id")
+    if not REELS_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Başka bir reels işi çalışıyor / Another reels job is running")
+    try:
+        with REELS_FILE_LOCK:
+            if not REELS_FILE.is_file():
+                raise HTTPException(404, f"Aday bulunamadı / Candidate not found: {candidate_id}")
+            data = read_json(REELS_FILE)
+            c = next((x for x in data.get("candidates", []) if x.get("id") == candidate_id), None)
+            if c is None:
+                raise HTTPException(404, f"Aday bulunamadı / Candidate not found: {candidate_id}")
+            if not _is_manual(c):
+                raise HTTPException(400, "Sadece manuel kesitler silinebilir / Only manual clips can be deleted")
+            data["candidates"] = [x for x in data["candidates"] if x is not c]
+            _write_json(REELS_FILE, data)
+        stem, removed = _reel_stem(candidate_id), 0
+        for name in (f"{stem}{sfx}{ext}" for sfx in ("", "_preview") for ext in (".mp4", ".ass", ".srt")):
+            f = REELS_DIR / name
+            if f.is_file():
+                try:
+                    f.unlink()
+                    removed += 1
+                except OSError:
+                    pass
+    finally:
+        REELS_LOCK.release()
+    return {"ok": True, "deleted": candidate_id, "files_removed": removed}
+
+
+def _save_reel_edits(cid, cues=None, hook_banner=None, framing=None):
+    """Persist user edits into the candidate entry of reels_candidates.json."""
+    from blocks import reels_maker
+    with REELS_FILE_LOCK:
+        if not REELS_FILE.is_file():
+            raise HTTPException(404, "Henüz reels adayı yok / No reel candidates yet")
+        try:
+            if isinstance(cues, list):
+                reels_maker.save_reel_cues(WORKSPACE, cid, [
+                    {"start": float(c["start"]), "end": float(c["end"]), "text": str(c.get("text", ""))}
+                    for c in cues if isinstance(c, dict)])
+        except StopIteration:
+            raise HTTPException(404, f"Aday bulunamadı / Candidate not found: {cid}")
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(400, "Geçersiz altyazı satırı / Invalid subtitle cue")
+        data = read_json(REELS_FILE)
+        c = next((x for x in data.get("candidates", []) if x.get("id") == cid), None)
+        if c is None:
+            raise HTTPException(404, f"Aday bulunamadı / Candidate not found: {cid}")
+        if hook_banner is not None:
+            c["hook_banner"] = str(hook_banner).strip()
+        if framing in ("crop", "blur_fill"):
+            c["framing"] = framing
+        _write_json(REELS_FILE, data)
+        return c
+
+
+@app.post("/api/reels/cues")
+def save_reel_cues_route(payload: dict = Body(...)):
+    """Body: {candidate_id, subtitle_cues?, hook_banner?, framing?}."""
+    cid = str(payload.get("candidate_id", ""))
+    if not cid:
+        raise HTTPException(400, "candidate_id required")
+    c = _save_reel_edits(cid, payload.get("subtitle_cues"), payload.get("hook_banner"), payload.get("framing"))
+    return {"ok": True, "candidate_id": cid, "subtitle_cues": c.get("subtitle_cues") or [],
+            "hook_banner": c.get("hook_banner", ""), "framing": c.get("framing", "crop")}
+
+
+@app.post("/api/reels/render")
+def render_reel_route(payload: dict = Body(...)):
+    """Body: {candidate_id, quality, framing, burn_subtitles, banner_text, custom_cues?}."""
+    _need_idle()
+    cid = str(payload.get("candidate_id", ""))
+    quality = payload.get("quality", "final")
+    framing = payload.get("framing", "crop")
+    if quality not in ("preview", "final"):
+        raise HTTPException(400, "quality must be 'preview' or 'final'")
+    if framing not in ("crop", "blur_fill"):
+        raise HTTPException(400, "framing must be 'crop' or 'blur_fill'")
+    banner = str(payload.get("banner_text") or "").strip()
+    banner_duration = payload.get("banner_duration", "full")
+    if banner_duration not in ("full", "intro"):
+        raise HTTPException(400, "banner_duration must be 'full' or 'intro'")
+    cues = payload.get("custom_cues")
+    cand = _save_reel_edits(cid, cues if isinstance(cues, list) else None, banner, framing)
+    if not REELS_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Başka bir reels işi çalışıyor / Another reels job is running")
+    try:
+        from blocks import reels_maker
+        res = reels_maker.render_reel(
+            WORKSPACE, cand["start_sec"], cand["end_sec"], cid, framing=framing,
+            burn_subtitles=bool(payload.get("burn_subtitles", True)), settings=_read_or(SETTINGS_FILE, {}),
+            quality=quality, custom_cues=cand.get("subtitle_cues") or None, banner_text=banner,
+            banner_duration=banner_duration)
+    except Exception as e:
+        raise HTTPException(500, f"Reel render hatası: {e}")
+    finally:
+        REELS_LOCK.release()
+    if not res.get("ok"):
+        raise HTTPException(500, res.get("error") or "Reel render failed")
+    f = Path(res["path"])
+    return {"ok": True, "video_url": f"/api/outputs/reels/{f.name}?t={int(f.stat().st_mtime)}",
+            "quality": res.get("quality", quality), "duration_sec": res.get("duration_sec"),
+            "warning": " · ".join(res.get("warnings") or []) or None}
+
+
+@app.post("/api/publish-kit/capture-frame")
+def capture_frame_route(payload: dict = Body(...)):
+    """Body: {timestamp_sec}. Grabs the exact paused frame into the Publish Kit thumbnails."""
+    try:
+        ts = float(payload.get("timestamp_sec"))
+    except (TypeError, ValueError):
+        raise HTTPException(400, "timestamp_sec required / geçersiz zaman")
+    try:
+        from blocks import publish_kit
+        res = publish_kit.capture_thumbnail_frame(WORKSPACE, ts)
+    except Exception as e:
+        raise HTTPException(500, f"Kare yakalanamadı / Capture failed: {e}")
+    if not res.get("ok"):
+        raise HTTPException(400, res.get("error") or "Capture failed")
+    return {"ok": True, "name": res.get("name"), "timestamp": res.get("timestamp"),
+            "url": f"/api/outputs/thumbnails/{res.get('name')}?t={int(time.time())}"}
+
+
+@app.post("/api/publish-kit/design-thumbnail")
+def design_thumbnail_route(payload: dict = Body(...)):
+    """Body: {frame_filename, overlay_text, mode?}. May take a while with AI mode (threadpool)."""
+    frame = str(payload.get("frame_filename") or "")
+    mode = payload.get("mode") or None
+    if mode not in (None, "ai_design", "local_styled", "raw"):
+        raise HTTPException(400, "mode must be ai_design, local_styled or raw")
+    if not frame:
+        raise HTTPException(400, "frame_filename required")
+    try:
+        from blocks import publish_kit
+        res = publish_kit.design_thumbnail(WORKSPACE, frame, payload.get("overlay_text") or "", mode,
+                                           settings=_read_or(SETTINGS_FILE, {}))
+    except Exception as e:
+        raise HTTPException(500, f"Kapak tasarlanamadı / Design failed: {e}")
+    if not res.get("ok"):
+        raise HTTPException(400, res.get("error") or "Design failed")
+    name = Path(str(res.get("path", ""))).name
+    return {"ok": True, "name": name, "url": f"/api/outputs/thumbnails/{name}?t={int(time.time())}",
+            "mode_used": res.get("mode_used"), "mode_requested": res.get("mode_requested"),
+            "fallback_note": res.get("fallback_note"), "overlay_text": res.get("overlay_text")}
+
+
+MEME_EXTS = (".mp4", ".mov", ".webm", ".gif")
+MEME_MEDIA = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".gif": "image/gif"}
+MEMES_LOCK = threading.Lock()
+
+
+def _memes_payload(items):
+    from urllib.parse import quote
+    return {"memes": [{**m, "url": "/api/memes/file/" + quote(m["name"])} for m in items],
+            "folder": MEME_REL}
+
+
+@app.get("/api/memes")
+def get_memes():
+    from blocks import meme_library
+    try:
+        return _memes_payload(meme_library.list_memes(ROOT, WORKSPACE))
+    except Exception as e:
+        raise HTTPException(500, f"Could not list memes: {e}")
+
+
+@app.get("/api/memes/file/{filename}")
+def get_meme_file(filename: str, request: Request):
+    path = _safe_media(ROOT / MEME_REL, filename, MEME_EXTS)
+    return _ranged_response(path, request, MEME_MEDIA.get(path.suffix.lower(), "application/octet-stream"))
+
+
+@app.post("/api/memes/index")
+def index_memes_route():
+    from blocks import meme_library
+    if not MEMES_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Meme indexing already in progress")
+    try:
+        items = meme_library.index_memes(ROOT, WORKSPACE, _read_or(SETTINGS_FILE, {}))
+        return _memes_payload(items)
+    except Exception as e:
+        raise HTTPException(500, f"Meme indexing failed: {e}")
+    finally:
+        MEMES_LOCK.release()
+
+
+@app.post("/api/memes/open-folder")
+def open_memes_folder():
+    from blocks import meme_library
+    folder = meme_library.ensure_meme_folder(ROOT)
+    try:
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(folder)])
+        elif IS_WIN:
+            os.startfile(str(folder))  # noqa: S606 (Windows only)
+        else:
+            subprocess.Popen(["xdg-open", str(folder)])
+    except (OSError, AttributeError) as e:
+        raise HTTPException(500, f"Could not open folder: {e}")
+    return {"opened": str(folder)}
+
+
+@app.post("/api/open-outputs")
+def open_outputs():
+    OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+    try:
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", str(OUTPUTS_DIR)])
+        elif IS_WIN:
+            os.startfile(str(OUTPUTS_DIR))  # noqa: S606 (Windows only)
+        else:
+            subprocess.Popen(["xdg-open", str(OUTPUTS_DIR)])
+    except (OSError, AttributeError) as e:
+        raise HTTPException(500, f"Could not open folder: {e}")
+    return {"opened": str(OUTPUTS_DIR)}
+
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info")

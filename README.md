@@ -1,0 +1,196 @@
+# CatCut — Local AI Video Studio
+
+**Drop a folder of clips, pick a mode, click Go — get a complete first draft.**
+
+CatCut is a local-first AI video editor for vloggers and travel creators. It turns a folder of
+raw footage into a finished draft with a cold open, clean dialogue, B-roll cut to the beat,
+music and loudness-matched audio. You then polish it with simple scene cards instead of a
+complicated multi-track timeline.
+
+- **Zero blank page:** the first draft is built for you: intro, story, B-roll, music, outro.
+- **Lazy revisions:** remove or reorder scene cards, swap a shot by tag, or type a short request.
+- **Local-first:** your footage never leaves your machine. Only small text summaries (and
+  low-res previews for tagging) go to the AI. Raw files are read in place and never copied.
+- **Token-cheap:** each clip is tagged by AI once and cached. Cutting, beat sync, audio mixing,
+  exposure matching and rendering are plain local code (FFmpeg, Whisper, librosa).
+- **Modular:** every step is a small "Lego block" in `blocks/`, and every mode is a JSON file in
+  `modes/`.
+
+---
+
+## Requirements
+
+| What | Notes |
+|---|---|
+| **Python 3.10+** | [python.org/downloads](https://www.python.org/downloads/) |
+| **FFmpeg** (with `ffprobe`) | macOS: `brew install ffmpeg` · Windows: `winget install Gyan.FFmpeg` · Linux: `sudo apt install ffmpeg` |
+| **Free Gemini API key** | Get one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
+
+macOS on Apple Silicon gets hardware-accelerated encoding (VideoToolbox) and fast local
+transcription (`mlx-whisper`). On Windows and Linux, CatCut automatically falls back to the
+standard `libx264` encoder.
+
+---
+
+## Quickstart (macOS, Windows, Linux)
+
+**1. Get the code and install the dependencies**
+
+```bash
+git clone <your-fork-url> catcut
+cd catcut
+python -m venv .venv
+# macOS / Linux:
+source .venv/bin/activate
+# Windows (PowerShell):
+.venv\Scripts\Activate.ps1
+
+python -m pip install -r requirements.txt
+```
+
+**2. Start CatCut**
+
+```bash
+python start.py
+```
+
+Your browser opens the studio at `http://127.0.0.1:8000`. If port 8000 is already in use, CatCut
+picks the next free port (8001–8010) and tells you which one. Options:
+`python start.py --port 9000` or `python start.py --no-browser`.
+
+**3. Make your first draft**
+
+Paste your Gemini key in **⚙️ Settings** (see below), choose your footage folder, pick a mode
+(for example *Cinematic Vlog*) and click **Generate Draft**. The result is saved to
+`workspace/outputs/final_draft.mp4`.
+
+---
+
+## Adding your API keys safely
+
+1. Open **⚙️ Settings** in the top bar.
+2. Paste your key into **Gemini API Key** and click **Save Key**.
+3. Optional: paste a **Jamendo Client ID** to enable royalty-free music from the Jamendo API.
+
+The keys are written to a local `.env` file in the project folder (file permissions are set to
+owner-only). The UI only ever shows a masked version (`AIza…x9Qk`). `.env` is listed in
+`.gitignore`, so it is never committed. **Never paste API keys into `settings.json`, issues or
+screenshots.**
+
+If you prefer, create `.env` by hand:
+
+```
+GEMINI_API_KEY=your-key-here
+JAMENDO_CLIENT_ID=optional-client-id
+```
+
+---
+
+## Make it yours: `channel_dna.md`
+
+`channel_dna.md` tells the AI director who you are as a creator: your tone, what to always keep
+(reactions, honest opinions) and what to always cut (for example, "like and subscribe" requests).
+It is sent with every draft request, so drafts get cut in your voice.
+
+- A fresh clone uses **`channel_dna.example.md`**, which has neutral defaults and comments
+  explaining each section.
+- Your personal **`channel_dna.md`** is git-ignored. Create it like this:
+
+```bash
+cp channel_dna.example.md channel_dna.md      # Windows: copy channel_dna.example.md channel_dna.md
+```
+
+…then edit it, or let an AI write it for you. Paste the prompt below into Gemini, ChatGPT or
+Claude, answer the questions, and save the result as `channel_dna.md`:
+
+<details>
+<summary><b>Ready-to-use prompt: generate my channel_dna.md</b></summary>
+
+```text
+You are helping me write a "Channel DNA" file for my AI video editor. The editor's AI reads it
+before cutting each draft of my videos, so it must be short, concrete and written as editing
+rules (not marketing copy).
+
+First, ask me these questions one at a time and wait for each answer:
+1. What is your channel about, and who is your audience?
+2. How should a viewer feel while watching? (e.g. like hanging out with a friend, learning from
+   an expert, relaxing)
+3. Which moments must ALWAYS stay in? (e.g. laughs, banter, honest opinions, prices/tips)
+4. What must ALWAYS be cut or avoided? (e.g. spoken "like & subscribe", long pauses, clickbait)
+5. Pacing and music: fast and punchy, or slow and cinematic? Music under speech or only on B-roll?
+6. How do you like to open and close a video?
+7. Which language(s) do you speak in your videos, and any filler words or phrases to watch for?
+8. 1-3 creators or videos whose editing you love, and what exactly you like about them.
+
+Then write the file in Markdown with exactly these sections:
+# <Channel name> — Channel DNA (Voice, Style & Identity)
+## 1. Core Vibe & Viewer Relationship
+## 2. Hard "Never Do" Rules (Anti-Style)
+## 3. Narrative Rules (Story Flow)
+## 4. Pacing & Visual Style
+## 5. Audience & Language
+## 6. Reference Videos & Inspiration
+
+Rules: 15-30 bullets in total, each starting with a short **bold label**, one or two sentences
+each, specific enough that a video editor could follow them. No intro or outro text, just the
+file content.
+```
+
+</details>
+
+To use a different file, set `ai_director.channel_dna_path` in `settings.json`.
+
+---
+
+## Optional: intro & outro bumpers
+
+CatCut can open every draft with your channel intro and close it with your outro. Both are
+**optional**. If they are turned off or the files don't exist, drafts render normally without
+errors.
+
+In `settings.json`:
+
+```json
+"intro": { "enabled": true,  "file_path": "intro.mp4" },
+"outro": { "enabled": false, "file_path": "" }
+```
+
+- Relative paths are resolved from the project folder; absolute paths work too.
+- Bumpers keep their own audio, are never cut, and are automatically left out of the B-roll pool.
+- Video files are git-ignored by default, so your branded intro/outro stay private.
+
+---
+
+## How it works
+
+```
+your folder ──► proxy_maker ─► transcriber ─► media_tagger ─► beat_detector ─► ai_director ─► renderer
+                (360p proxies)  (Whisper)     (Gemini, once)   (music + beats)   (edit plan)    (FFmpeg)
+```
+
+- `orchestrator.py` runs the blocks listed in `modes/<mode>.json`, in order (0 LLM tokens).
+- All blocks share two JSON files in `workspace/`: `media_index.json` (per-clip metadata,
+  transcripts, tags, quality flags) and `edit_plan.json` (the scene cards).
+- Every block exposes a `SETTINGS_SCHEMA`, so the Settings drawer builds itself.
+- Proxies live in `workspace/proxies/` and can be removed with one click. Your 4K originals are
+  never copied.
+
+New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a button in the UI.
+
+---
+
+## Troubleshooting
+
+- **"FFmpeg/ffprobe not found"**: install FFmpeg (see Requirements) and make sure `ffmpeg -version`
+  works in a new terminal.
+- **"missing dependencies"**: activate the virtual environment and run
+  `python -m pip install -r requirements.txt`. If a `.venv` exists, `start.py` uses it
+  automatically.
+- **Port already in use**: `start.py` moves to the next free port by itself. Use `--port` to
+  choose a different range.
+
+## Privacy checklist before you push
+
+`git status --ignored` should list `.env`, `channel_dna.md`, `HANDOFF.md`, `workspace/`,
+`music/` and your video files as **ignored**. Also review `settings.json`: it may contain local
+folder paths from your machine.

@@ -1,0 +1,113 @@
+#!/usr/bin/env python3
+"""CatCut launcher (macOS / Windows / Linux).
+
+    python start.py              # http://127.0.0.1:8000 (or the next free port up to 8010)
+    python start.py --port 8080  # preferred port (still falls back to the next free one)
+    python start.py --no-browser # don't open the browser
+
+Finds a free port, starts ui_server.py with Uvicorn and opens the browser once the server
+answers. If the dependencies are missing from the current interpreter but the project's
+.venv has them, it re-launches itself with the .venv Python.
+"""
+import argparse
+import os
+import shutil
+import socket
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent
+HOST = "127.0.0.1"
+DEFAULT_PORT, PORT_SPAN = 8000, 10  # tries 8000..8010
+
+
+def port_free(port, host=HOST):
+    """True if nothing listens on host:port (bind test, no SO_REUSEADDR so it is honest on
+    Windows too)."""
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        try:
+            s.bind((host, port))
+            return True
+        except OSError:
+            return False
+
+
+def pick_port(start):
+    for port in range(start, start + PORT_SPAN + 1):
+        if port_free(port):
+            return port
+    return None
+
+
+def venv_python():
+    for rel in (("Scripts", "python.exe"), ("bin", "python")):  # Windows, then macOS/Linux
+        p = ROOT / ".venv" / Path(*rel)
+        if p.is_file():
+            return p
+    return None
+
+
+def open_when_ready(url, port, timeout=30.0):
+    """Open the browser as soon as the server accepts connections."""
+    deadline = time.time() + timeout
+    while time.time() < deadline:
+        try:
+            with socket.create_connection((HOST, port), timeout=0.5):
+                break
+        except OSError:
+            time.sleep(0.25)
+    try:
+        webbrowser.open(url)
+    except Exception:  # headless machine: the URL is printed anyway
+        pass
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Start the CatCut UI")
+    ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="preferred port (default 8000)")
+    ap.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
+    args = ap.parse_args()
+
+    if sys.version_info < (3, 10):
+        sys.exit(f"CatCut needs Python 3.10+, this is {sys.version.split()[0]}.")
+
+    try:
+        import fastapi  # noqa: F401
+        import uvicorn
+    except ImportError:
+        venv = venv_python()
+        if venv and Path(sys.executable).resolve() != venv.resolve():
+            print(f"[start] dependencies not found here, re-launching with {venv}", flush=True)
+            cmd = [str(venv), str(ROOT / "start.py"), *sys.argv[1:]]
+            if os.name == "posix":  # replace this process: Ctrl+C / kill reach the server
+                os.execv(cmd[0], cmd)
+            sys.exit(subprocess.call(cmd))  # Windows: Ctrl+C reaches the whole console
+        sys.exit("[start] missing dependencies. Install them with:\n"
+                 "    python -m pip install -r requirements.txt")
+
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        print("[start] WARNING: FFmpeg was not found on PATH - the UI will start, but "
+              "proxies and renders need FFmpeg (see README.md).")
+
+    port = pick_port(args.port)
+    if port is None:
+        sys.exit(f"[start] ports {args.port}-{args.port + PORT_SPAN} are all busy. "
+                 f"Close another app or run: python start.py --port 9000")
+    if port != args.port:
+        print(f"[start] port {args.port} is busy, using {port} instead")
+
+    os.chdir(ROOT)  # ui_server and the blocks use project-relative paths
+    sys.path.insert(0, str(ROOT))
+    url = f"http://{HOST}:{port}"
+    print(f"[start] CatCut is starting at {url}  (Ctrl+C to stop)")
+    if not args.no_browser:
+        threading.Thread(target=open_when_ready, args=(url, port), daemon=True).start()
+    uvicorn.run("ui_server:app", host=HOST, port=port, log_level="info")
+
+
+if __name__ == "__main__":
+    main()

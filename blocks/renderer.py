@@ -1,0 +1,931 @@
+"""renderer: renders edit_plan.json chapters with FFmpeg + VideoToolbox (Apple Silicon).
+
+A/V sync: every scene is rendered frame-exact at a strict constant frame rate (timestamps reset,
+audio resampled from pts 0, padded/trimmed to exactly frames/fps seconds) into an intermediate
+.mov with H.264 + uncompressed PCM audio (32-bit float: headroom, no clipping before
+loudnorm). PCM has no encoder priming/padding, so dozens of
+`concat -c copy` cuts add up to exactly the video length. AAC is encoded ONCE per output
+(chapter_XX.mp4 and final_draft.mp4), never per scene, so nothing accumulates across cuts.
+
+Draft mode reads the 360p proxies and writes outputs/final_draft.mp4; final mode reads the raw
+files (read-only, never copied) and writes outputs/final_4k.mp4, so a final render never
+overwrites the light draft used for UI preview and reel prototyping.
+Original audio is kept on every scene not marked mute_original_audio (a_roll and the settings
+intro/outro bumpers). a_roll `overlays` (B-roll cutaways) are composited over the speaker while
+the speech audio continues untouched.
+Music (one track per chapter, rotating through the audio_plan.json playlist) is decoded once
+and looped to cover the whole chapter. It plays under musical B-roll blocks: back-to-back
+muted B-roll scenes form one continuous span, isolated spans shorter than MUSIC_MIN_S stay
+dry, and each span gets a J-cut fade-in (starting MUSIC_LEAD_S before the block) and an
+L-cut fade-out across the cut back to speech; fades shrink with short spans. Under speech the
+music is off (audio.music_during_speech = "off") or ducked ("duck").
+a_roll gets a speech cleanup (highpass + gentle compressor) and every chapter is loudness-
+normalized (two-pass loudnorm to audio.target_lufs). The final story scene fades out unless an
+outro bumper closes the video.
+
+Music balance: each chapter's music bed is loudness-matched to that chapter's own dialogue
+(integrated LUFS of its a_roll audio, measured locally) before mixing, then played at
+audio.broll_music_volume on musical B-roll (1.0 = as loud as the dialogue), so a hot mastered
+track can never blast over the speech around it.
+Auto-exposure (video.auto_exposure): each clip's average luminance (signalstats YAVG on key
+frames, cached per clip in media_index.json) is compared with the time-weighted median of the
+normal-light clips in the plan; clips off by more than a dead band get a gentle, clamped
+eq gamma/brightness correction. Night/party/animated clips (tags) or low-light footage
+(baseline YAVG < NIGHT_Y) are never corrected, so they keep their mood.
+
+Music silence trim: each track's leading/trailing silence is detected once (FFmpeg silencedetect,
+cached per file in workspace/outputs/.music_silence.json) and cut from the decoded bed, so a
+short B-roll span never opens on a silent intro and the loop seam has no dead air. With beat
+sync on, the lead trim is rounded up to a whole number of beats so cuts stay on the beat.
+
+Cross-platform: the H.264 encoder is probed once per run - h264_videotoolbox (macOS hardware)
+when it actually works, otherwise libx264 (Windows/Linux). Optional settings intro/outro
+bumpers that are disabled or whose file is missing are quietly left out of the render.
+
+Chapter render cache (fast re-renders): every chapter gets a deterministic hash of exactly what
+it renders from - its scene jobs (clip, in/out, role, mute, fade, overlays, exposure filter),
+source file signatures (path, size, mtime), its music track, the render geometry and every
+audio/video setting (draft_mode, broll_music_volume, auto_exposure, mastering, target LUFS...).
+Hashes live in workspace/outputs/.chapter_cache.json and each chapter's mastered PCM audio in
+workspace/outputs/.chapter_cache/. An unchanged chapter whose chapter_XX.mp4 + cached audio still
+exist is skipped ("[renderer] chapter X cached (unchanged)"); the output is re-assembled
+(video stream-copied from the chapter files + the cached PCM audio, ONE AAC encode, so no
+generation loss) only when a chapter changed. Switching draft_mode <-> final (4K) clears the
+whole cache, so draft and final outputs never mix.
+
+Comedy effects (optional, per scene): `"effects": ["punch_in", "bw_dramatic", "voice_distort"]`
+(or a dict {name: true}), freely combinable. punch_in = 1.2x centre zoom cropped back to the
+output size; bw_dramatic = high-contrast black & white; voice_distort = pitch-down + light
+vibrato/bass on the original audio, tempo restored and sample-trimmed so A/V sync is exact.
+Meme cutaways (optional, per scene): `"meme_after": {"file": "assets/memes/x.mp4",
+"max_sec": 3.0}` (alias `meme_insert`, or a bare path) plays the clip right after the scene,
+normalized like every scene (resolution, fps, 48 kHz PCM, loudness matched to target_lufs) and
+trimmed to max_sec; a missing file is warned about and skipped. Both are part of the chapter
+cache hash only when set, so existing plans keep their cache and toggling an effect / meme
+re-renders only that chapter. Meme files are managed by blocks/meme_library.py.
+"""
+import hashlib
+import math
+import json
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+# Auto-rendered by the UI settings drawer. Read from settings["renderer"].
+SETTINGS_SCHEMA = {
+    "draft_mode": {"type": "bool", "default": True,
+                   "label": "Draft mode (fast 360p preview from proxies)"},
+    "final_resolution": {"type": "choice", "options": ["720p", "1080p", "2160p"],
+                         "default": "1080p", "label": "Final render resolution"},
+    "fps": {"type": "choice", "options": [24, 25, 30, 60], "default": 30, "label": "Frame rate"},
+    "music_during_speech": {"type": "choice", "options": ["off", "duck"], "default": "off",
+                            "section": "audio",
+                            "label": "Music under speech (off = only on B-roll, duck = lowered)"},
+    "mastering_enabled": {"type": "bool", "default": True, "section": "audio",
+                          "label": "Speech cleanup + loudness normalization"},
+    "target_lufs": {"type": "number", "default": -14, "section": "audio",
+                    "label": "Target loudness (LUFS)"},
+    "broll_music_volume": {"type": "number", "default": 0.42, "section": "audio",
+                           "label": "Music level on B-roll (1.0 = as loud as the dialogue)"},
+    "auto_exposure": {"type": "bool", "default": True, "section": "video",
+                      "label": "Even out brightness across clips (night/party clips protected)"},
+}
+ROOT = Path(__file__).resolve().parent.parent
+SR = 48000
+BUMPERS = ("intro", "outro")
+MUSIC_MIN_S = 3.0       # isolated musical B-roll shorter than this gets no music
+MUSIC_LEAD_S = 0.5      # J-cut: music starts this long before the B-roll block
+MUSIC_FADE_IN_S = 0.6
+MUSIC_FADE_OUT_S = 0.9  # L-cut: fade centred on the cut back to speech
+MIN_RAMP_S = 0.25
+TRUE_PEAK_DB, LRA = -1.5, 11
+SPEECH_CLEAN = ("highpass=f=80,acompressor=threshold=-20dB:ratio=2.5:attack=15:release=250:"
+                "makeup=2")
+FADE_IN_S, FADE_OUT_S = 2.0, 3.0  # music bed fade at chapter start/end
+OUTRO_FADE_S = 0.8    # video + original-audio fade at the very end of the draft
+BITRATE = {360: "1500k", 720: "6M", 1080: "12M", 2160: "40M"}
+MUSIC_GAIN_DB = (-30.0, 12.0)  # clamp of the bed -> dialogue loudness match
+# Auto-exposure (8-bit YAVG, 0-255).
+NIGHT_TAGS = {"night", "party", "concert", "club", "nightlife", "evening", "dark", "moonlight",
+              "sunset", "fireworks", "neon", "candle", "campfire", "animated", "animation",
+              "cartoon"}
+NIGHT_Y = 70.0                # baseline below this = low-light footage, never corrected
+EXPO_REF = (100.0, 135.0)     # clamp of the reference (median normal-light) luminance
+EXPO_DEADBAND = 6.0           # differences smaller than this are left alone
+EXPO_GAMMA = (0.85, 1.20)     # eq gamma clamp (>1 brightens)
+EXPO_BRIGHT = 0.03            # eq brightness clamp (+-, of full scale)
+PCM = ["-c:a", "pcm_f32le", "-ar", str(SR), "-ac", "2"]
+AAC = ["-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-ac", "2"]
+# Chapter render cache (bump CACHE_VERSION whenever the render pipeline changes its output).
+CACHE_VERSION = 1
+CACHE_MANIFEST = ".chapter_cache.json"
+CACHE_DIR = ".chapter_cache"
+DRAFT_OUTPUT = "final_draft.mp4"   # draft_mode=True  (360p from proxies)
+FINAL_OUTPUT = "final_4k.mp4"      # draft_mode=False (final_resolution from the raw files)
+# Music silence trim (dead air at the start/end of a track).
+SILENCE_DB = -50.0          # quieter than this (dBFS) counts as silence
+SILENCE_MIN_S = 0.05        # shortest silence silencedetect reports
+SILENCE_EDGE_S = 0.05       # a silence this close to the file start/end touches the edge
+SILENCE_MAX_TRIM_S = 15.0   # never trim more than this from either end
+SILENCE_CACHE = ".music_silence.json"
+_ENCODER = None             # probed once per process: "h264_videotoolbox" or "libx264"
+# Comedy effects (per scene, edit_plan.json `effects`). Pure FFmpeg, applied at the output
+# resolution, so 360p drafts and 4K finals look the same. Canonical order = filter order.
+PUNCH_IN_ZOOM = 1.2
+BW_DRAMATIC = "hue=s=0,eq=contrast=1.18:brightness=-0.04"
+VOICE_PITCH = 0.86          # pitch-down factor (asetrate), tempo restored with atempo
+VOICE_DISTORT = (f"asetrate={round(SR * VOICE_PITCH)},aresample={SR},atempo={1 / VOICE_PITCH:.6f},"
+                 "vibrato=f=6:d=0.12,bass=g=5:f=110,highpass=f=70,lowpass=f=6500")
+EFFECTS = ("punch_in", "bw_dramatic", "voice_distort")
+# Meme cutaways (edit_plan.json `meme_after` / `meme_insert`) played right after a scene.
+MEME_MAX_S = 3.0            # default cap of a meme cutaway
+MEME_GAIN_DB = (-20.0, 12.0)  # clamp of the meme -> target loudness match
+
+
+def _cfg(settings):
+    return {k: settings.get(v.get("section", "renderer"), {}).get(k, v["default"])
+            for k, v in SETTINGS_SCHEMA.items()}
+
+
+def _run(cmd):
+    return subprocess.run(["ffmpeg", "-y", "-v", "error", *map(str, cmd)]).returncode == 0
+
+
+def _h264_encoder():
+    """Hardware H.264 (VideoToolbox) on macOS when a real test encode succeeds, else libx264.
+    Probed once per process, so Windows/Linux (or a Mac FFmpeg without VideoToolbox) render
+    out of the box."""
+    global _ENCODER
+    if _ENCODER is None:
+        _ENCODER = "libx264"
+        if sys.platform == "darwin":
+            test = subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-f", "lavfi", "-i",
+                                   "color=c=black:s=256x144:r=30:d=0.2", "-frames:v", "3",
+                                   "-c:v", "h264_videotoolbox", "-b:v", "500k", "-f", "null", "-"],
+                                  capture_output=True)
+            if test.returncode == 0:
+                _ENCODER = "h264_videotoolbox"
+    return _ENCODER
+
+
+def _vcodec(bitrate, draft):
+    """Video encoder args (same for every scene of a run, so `concat -c copy` stays valid)."""
+    if _h264_encoder() == "h264_videotoolbox":
+        return ["-c:v", "h264_videotoolbox", "-b:v", bitrate, "-profile:v", "high", "-bf", 0]
+    return ["-c:v", "libx264", "-preset", "veryfast" if draft else "medium", "-b:v", bitrate,
+            "-profile:v", "high", "-bf", 0]
+
+
+def _concat_list(paths):
+    """FFmpeg concat-demuxer file list (forward slashes work on every OS, incl. Windows)."""
+    return "".join("file '{}'\n".format(Path(p).resolve().as_posix().replace("'", r"'\''"))
+                   for p in paths)
+
+
+def _has_audio(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a",
+                          "-show_entries", "stream=index", "-of", "csv=p=0", str(path)],
+                         capture_output=True, text=True).stdout
+    return bool(out.strip())
+
+
+def _duration(path):
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                          "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout
+    try:
+        return float(out.strip())
+    except ValueError:
+        return 0.0
+
+
+def _source(clip_id, index, settings, draft):
+    if clip_id in BUMPERS:  # relative bumper paths are relative to the project folder
+        p = str(settings.get(clip_id, {}).get("file_path") or "").strip()
+        p = p and str(ROOT / Path(p).expanduser())  # (absolute paths are kept as-is)
+    else:
+        clip = index["clips"].get(clip_id, {})
+        proxy = clip.get("proxy_path")
+        p = proxy if draft and proxy and Path(proxy).exists() else clip.get("path")
+    return Path(p).expanduser() if p and Path(p).expanduser().is_file() else None
+
+
+# ---------------------------------------------------------------- auto-exposure ------------
+def _measure_luma(path):
+    """Average luminance (signalstats YAVG, 0-255) over the clip's key frames, or None."""
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-skip_frame", "nokey",
+                          "-i", str(path), "-an", "-sn", "-dn", "-vf",
+                          "signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
+                          "-f", "null", "-"], capture_output=True, text=True).stdout
+    vals = []
+    for line in out.splitlines():
+        if "YAVG=" in line:
+            try:
+                vals.append(float(line.split("=", 1)[1]))
+            except ValueError:
+                pass
+    return sum(vals) / len(vals) if vals else None
+
+
+def _clip_luma(cid, index):
+    """Cached YAVG of a clip (measured on its proxy when available: fast, same exposure).
+    The cache lives in media_index.json and is invalidated when the measured file changes."""
+    clip = index["clips"].get(cid, {})
+    proxy = clip.get("proxy_path")
+    src = Path(proxy if proxy and Path(proxy).is_file() else clip.get("path") or "")
+    if not src.is_file():
+        return None
+    st = src.stat()
+    key = {"src": str(src), "size": st.st_size, "mtime": round(st.st_mtime, 3)}
+    cached = clip.get("luma") or {}
+    if all(cached.get(k) == v for k, v in key.items()) and cached.get("yavg") is not None:
+        return cached["yavg"]
+    yavg = _measure_luma(src)
+    if yavg is not None:
+        clip["luma"] = {**key, "yavg": round(yavg, 1)}
+    return yavg
+
+
+def _exposure_plan(chapters, index):
+    """{clip_id: eq filter} evening out normal-light clips around the time-weighted median
+    luminance of the plan. Night/party/animated (tags) or low-light clips are protected."""
+    screen = {}  # on-screen seconds per clip
+    for ch in chapters:
+        for s in ch["scenes"]:
+            if s["clip_id"] in BUMPERS:
+                continue
+            ovl = s.get("overlays", []) if s.get("role") == "a_roll" else []
+            covered = sum(o["duration"] for o in ovl)
+            screen[s["clip_id"]] = screen.get(s["clip_id"], 0) + s["end"] - s["start"] - covered
+            for o in ovl:
+                screen[o["clip_id"]] = screen.get(o["clip_id"], 0) + o["duration"]
+    luma, protected = {}, set()
+    for cid in screen:
+        y = _clip_luma(cid, index)
+        if y is None:
+            continue
+        luma[cid] = y
+        tags = {str(t).lower() for t in index["clips"].get(cid, {}).get("tags", [])}
+        if NIGHT_TAGS & tags or y < NIGHT_Y:
+            protected.add(cid)
+    normal = sorted((luma[c], max(screen[c], 0.0)) for c in luma if c not in protected)
+    if not normal:
+        return {}, None, protected
+    half, acc, ref = sum(w for _, w in normal) / 2, 0.0, normal[-1][0]
+    for y, wgt in normal:  # time-weighted median
+        acc += wgt
+        if acc >= half:
+            ref = y
+            break
+    ref = min(max(ref, EXPO_REF[0]), EXPO_REF[1])
+    eqs = {}
+    for cid, y in luma.items():
+        if cid in protected or abs(ref - y) < EXPO_DEADBAND:
+            continue
+        x, t = min(max(y, 1.0), 254.0) / 255, ref / 255
+        gamma = min(max(math.log(x) / math.log(t), EXPO_GAMMA[0]), EXPO_GAMMA[1])
+        after = 255 * x ** (1 / gamma)
+        bright = min(max((ref - after) / 255, -EXPO_BRIGHT), EXPO_BRIGHT)
+        eqs[cid] = f"eq=gamma={gamma:.3f}:brightness={bright:.3f}"
+    return eqs, ref, protected
+
+
+# ---------------------------------------------------------------- scenes -------------------
+def _scene_effects(scene):
+    """Canonical effect list of a scene: `effects` may be a list of names or a dict
+    {name: truthy}. Unknown names are warned about and ignored; [] when absent."""
+    raw = scene.get("effects") or []
+    names = [k for k, v in raw.items() if v] if isinstance(raw, dict) else \
+        [raw] if isinstance(raw, str) else list(raw)
+    names = {str(n).strip().lower() for n in names}
+    for bad in sorted(names - set(EFFECTS)):
+        print(f"[renderer] WARNING: unknown effect '{bad}' on {scene.get('scene_id')}, ignored")
+    return [e for e in EFFECTS if e in names]
+
+
+def _effect_filters(effects, w, h):
+    """(video filter chain, audio filter chain) for the scene's effects ("" = none)."""
+    v = []
+    if "punch_in" in effects:  # centre zoom, cropped back to exactly w x h
+        zw = round(w * PUNCH_IN_ZOOM / 2) * 2
+        zh = round(h * PUNCH_IN_ZOOM / 2) * 2
+        v.append(f"scale={zw}:{zh}:flags=bicubic,crop={w}:{h}:(iw-{w})/2:(ih-{h})/2,setsar=1")
+    if "bw_dramatic" in effects:
+        v.append(BW_DRAMATIC)
+    return ",".join(v), (VOICE_DISTORT if "voice_distort" in effects else "")
+
+
+def _scene_meme(scene):
+    """(path, max_sec) of a scene's meme cutaway, or None. Accepts `meme_after` or
+    `meme_insert` as {"file": ..., "max_sec": ...} or a bare path string. Relative paths are
+    relative to the project folder. A missing file is warned about and skipped."""
+    m = scene.get("meme_after") or scene.get("meme_insert")
+    if not m:
+        return None
+    m = {"file": m} if isinstance(m, str) else m if isinstance(m, dict) else {}
+    f = str(m.get("file") or "").strip()
+    try:
+        cap = float(m.get("max_sec") or MEME_MAX_S)
+    except (TypeError, ValueError):
+        cap = MEME_MAX_S
+    p = Path(f).expanduser() if f else None
+    p = p if p is None or p.is_absolute() else ROOT / p
+    if not p or not p.is_file():
+        print(f"[renderer] WARNING: meme '{f or '?'}' after {scene.get('scene_id')} not found, "
+              f"skipped")
+        return None
+    return p, max(0.1, cap)
+
+
+def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_out=0.0,
+                  clean_speech=False, overlays=(), eq="", draft=True, effects=(), gain_db=0.0):
+    """Cut + normalize one scene into H.264 + PCM .mov, exactly round(length*fps) frames long
+    with the same duration of audio. mute=True replaces the original audio with silence;
+    fade_out>0 fades video and audio at the end; overlays = [(src, clip_start, offset, dur,
+    eq)] are composited over the picture; eq = exposure filter of the main clip ("" = none);
+    effects = comedy effects (EFFECTS) on the composited picture / original audio; gain_db =
+    static gain on the original audio (meme loudness match).
+    Returns the exact duration, or None on failure."""
+    frames = max(1, round(length * fps))
+    exact = frames / fps
+    samples = round(exact * SR)
+    fit = lambda e: (f"scale={w}:{h}:force_original_aspect_ratio=decrease,{e + ',' if e else ''}"
+                     f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}")
+    inputs = ["-ss", f"{start:.3f}", "-t", f"{exact + 1:.3f}", "-i", src]
+    fc, last = [f"[0:v]setpts=PTS-STARTPTS,{fit(eq)}[base]"], "base"
+    for k, (osrc, ostart, off, dur, oeq) in enumerate(overlays, 1):
+        inputs += ["-ss", f"{ostart:.3f}", "-t", f"{dur + 0.5:.3f}", "-i", osrc]
+        fc += [f"[{k}:v]setpts=PTS-STARTPTS,{fit(oeq)},trim=duration={dur:.3f},"
+               f"setpts=PTS-STARTPTS+{off:.3f}/TB[o{k}]",
+               f"[{last}][o{k}]overlay=eof_action=pass:"
+               f"enable='between(t,{off:.3f},{off + dur:.3f})'[v{k}]"]
+        last = f"v{k}"
+    vfx, afx = _effect_filters(effects, w, h)
+    if vfx:  # after the overlays: the whole composited frame gets the look / zoom
+        fc.append(f"[{last}]{vfx}[fx]")
+        last = "fx"
+    vfade = afade = ""
+    if fade_out > 0:
+        st = max(0.0, exact - fade_out)
+        vfade = f",fade=t=out:st={st:.3f}:d={fade_out:.3f}"
+        afade = f",afade=t=out:st={st:.3f}:d={fade_out:.3f}"
+    # tpad + trim: exact frame count even if the source ends a little early
+    fc.append(f"[{last}]tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},"
+              f"setpts=PTS-STARTPTS{vfade},format=yuv420p[v]")
+    if not mute and _has_audio(src):
+        a_in, clean = "0:a:0", (f",{SPEECH_CLEAN}" if clean_speech else "")
+        # pitch/tempo effects run BEFORE apad+atrim, so the sample count stays exact
+        clean += (f",volume={gain_db:.2f}dB" if gain_db else "") + (f",{afx}" if afx else "")
+    else:  # silent track so every segment has identical streams
+        inputs += ["-f", "lavfi", "-i", f"anullsrc=r={SR}:cl=stereo"]
+        a_in, clean = f"{len(overlays) + 1}:a", ""
+    fc.append(f"[{a_in}]asetpts=PTS-STARTPTS,aresample={SR}:async=1:first_pts=0{clean},"
+              f"apad,atrim=end_sample={samples}{afade},"
+              f"aformat=sample_fmts=flt:channel_layouts=stereo[a]")
+    ok = _run([*inputs, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]",
+               "-fps_mode", "cfr", "-r", fps, "-t", f"{exact:.6f}",
+               *_vcodec(bitrate, draft), *PCM, "-map_metadata", -1, "-dn", dst])  # drop DJI timecode/data tracks
+    return exact if ok else None
+
+
+def _render_meme(job, seg_dir, w, h, fps, bitrate, draft, target_lufs):
+    """Render a scene's meme cutaway (job["meme"] = (path, max_sec)) as its own normalized
+    segment: same geometry / fps / codec / PCM rate as every scene, trimmed to max_sec, its
+    loudness matched to target_lufs (the chapter is mastered afterwards anyway). Takes the
+    scene's final fade when it closes the video. Returns (part, exact duration) or
+    (None, None)."""
+    path, cap = job["meme"]
+    full = _duration(path)
+    length = min(full, cap) if full > 0 else cap
+    lufs = _loudness(["-t", f"{length:.3f}", "-i", path]) if _has_audio(path) else None
+    gain = 0.0 if lufs is None else min(max(target_lufs - lufs, MEME_GAIN_DB[0]),
+                                        MEME_GAIN_DB[1])
+    fade = min(job["fade"], length / 2) if job["fade"] else 0.0
+    part = seg_dir / f"{job['scene_id']}_meme.mov"
+    dur = _render_scene(path, 0.0, length, part, w, h, fps, bitrate, False, fade, False, (), "",
+                        draft, (), gain)
+    if dur is None:
+        print(f"[renderer] WARNING: meme {path.name} after {job['scene_id']} failed to render, "
+              f"skipped")
+        return None, None
+    print(f"[renderer] meme cutaway after {job['scene_id']}: {path.name} ({dur:.2f}s"
+          + (f", {gain:+.1f} dB" if lufs is not None else ", silent") + ")")
+    return part, dur
+
+
+def _concat(parts, dst):
+    """Lossless concat of identically encoded files."""
+    lst = dst.with_suffix(".txt")
+    lst.write_text(_concat_list(parts), encoding="utf-8")
+    ok = _run(["-f", "concat", "-safe", 0, "-i", lst, "-map", "0:v:0", "-map", "0:a:0",
+               "-c", "copy", dst])
+    lst.unlink(missing_ok=True)
+    return ok
+
+
+# ---------------------------------------------------------------- music --------------------
+def _load_tracks(workspace):
+    """Playlist from audio_plan.json (falls back to the single legacy "track")."""
+    try:
+        plan = json.loads((Path(workspace) / "audio_plan.json").read_text())
+    except (OSError, ValueError):
+        return []
+    names = [t.get("track") for t in plan.get("tracks", [])] or [plan.get("track")]
+    paths = [Path(n).expanduser() for n in names if n]
+    return [p for p in paths if p.is_file()]
+
+
+def _load_beat_grids(settings, workspace):
+    """{resolved track path: sorted beat times} from audio_plan.json (only with beat sync on:
+    the director snapped B-roll cuts to these, so a silence trim must keep their phase)."""
+    if not settings.get("audio", {}).get("beat_sync_enabled"):
+        return {}
+    try:
+        plan = json.loads((Path(workspace) / "audio_plan.json").read_text())
+        grids = {}
+        for t in plan.get("tracks") or [plan]:
+            if t.get("track") and t.get("beats"):
+                grids[str(Path(t["track"]).expanduser().resolve())] = sorted(
+                    float(b) for b in t["beats"])
+        return grids
+    except (OSError, ValueError, AttributeError, TypeError):
+        return {}
+
+
+def _detect_silence(track):
+    """(lead, tail): seconds of silence at the very start / end of an audio file."""
+    dur = _duration(track)
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(track), "-vn", "-af",
+                          f"silencedetect=noise={SILENCE_DB:g}dB:d={SILENCE_MIN_S:g}",
+                          "-f", "null", "-"], capture_output=True, text=True).stderr
+    runs, start = [], None
+    for kind, val in re.findall(r"silence_(start|end): (-?[\d.]+)", err):
+        if kind == "start":
+            start = float(val)
+        elif start is not None:
+            runs.append((start, float(val)))
+            start = None
+    if start is not None:  # silence running into the end of the file
+        runs.append((start, dur))
+    if not dur:
+        return 0.0, 0.0
+    lead = next((e for s, e in runs if s <= SILENCE_EDGE_S), 0.0)
+    tail = next((dur - s for s, e in reversed(runs) if e >= dur - SILENCE_EDGE_S), 0.0)
+    lead, tail = min(max(lead, 0.0), SILENCE_MAX_TRIM_S), min(max(tail, 0.0), SILENCE_MAX_TRIM_S)
+    if dur - lead - tail < 2.0:  # (nearly) silent file: leave it alone
+        return 0.0, 0.0
+    return round(lead, 3), round(tail, 3)
+
+
+def _track_silence(track, out_dir):
+    """Cached _detect_silence per audio file (invalidated when the file changes)."""
+    path, key, sig = out_dir / SILENCE_CACHE, str(Path(track).resolve()), _file_sig(track)
+    try:
+        cache = json.loads(path.read_text())
+    except (OSError, ValueError):
+        cache = {}
+    hit = cache.get(key) or {}
+    params = [SILENCE_DB, SILENCE_MIN_S, SILENCE_EDGE_S, SILENCE_MAX_TRIM_S]
+    if hit.get("sig") == sig and hit.get("params") == params:
+        return hit["lead"], hit["tail"]
+    lead, tail = _detect_silence(track)
+    cache[key] = {"sig": sig, "params": params, "lead": lead, "tail": tail}
+    try:
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(cache, indent=2))
+        tmp.replace(path)
+    except OSError:
+        pass
+    return lead, tail
+
+
+def _music_trim(track, out_dir, grids):
+    """(start, end) of the playable part of a track: leading/trailing silence removed. With a
+    beat grid the lead cut is a whole number of beats (>= the silence), so beat-snapped cuts
+    still land on the beat. end None = to the end of the file."""
+    lead, tail = _track_silence(track, out_dir)
+    beats = grids.get(str(Path(track).resolve()), [])
+    if lead > 0 and len(beats) > 1:
+        lead = next((b - beats[0] for b in beats if b - beats[0] >= lead - 1e-3), lead)
+    end = None
+    if tail > 0:
+        dur = _duration(track)
+        end = round(dur - tail, 3) if dur - tail - lead >= 2.0 else None
+    return round(lead, 3), end
+
+
+def _music_bed(track, cache_dir, trim=(0.0, None)):
+    """Decode a track once to 48 kHz stereo PCM WAV (loops gaplessly and reliably, unlike
+    compressed formats with priming/VBR seek issues), cut to `trim` = (start, end) so silent
+    intros/tails never reach a B-roll span or the loop seam. Returns the WAV path or None."""
+    start, end = trim
+    dst = cache_dir / f"bed_{_digest([str(track), start, end])}.wav"
+    cut = []
+    if start > 0 or end:
+        cut = ["-af", f"atrim=start={start:.3f}" + (f":end={end:.3f}" if end else "")
+               + ",asetpts=PTS-STARTPTS"]
+    if dst.is_file() or _run(["-i", track, "-vn", "-map", "0:a:0", *cut, *PCM, dst]):
+        return dst if _duration(dst) > 1.0 else None
+    return None
+
+
+def _music_spans(timeline):
+    """timeline = [(t0, t1, musical)]. Back-to-back musical scenes merge into one continuous
+    span; spans shorter than MUSIC_MIN_S are skipped. Returns (spans, skipped_count)."""
+    spans = []
+    for a, b, musical in timeline:
+        if not musical:
+            continue
+        if spans and a - spans[-1][1] <= 1e-3:
+            spans[-1][1] = b
+        else:
+            spans.append([a, b])
+    keep = [(a, b) for a, b in spans if b - a >= MUSIC_MIN_S]
+    return keep, len(spans) - len(keep)
+
+
+def _music_gain(spans, total, floor, level=1.0):
+    """Music volume over time: `floor` under speech (0 = off, else ducked level), `level` over
+    each span. J-cut: fade-in starts MUSIC_LEAD_S before the span; L-cut: fade-out centred on
+    the span end. Ramps scale down for short spans and are clamped to [0, total]."""
+    envs = []
+    for a, b in spans:
+        length = b - a
+        x0 = max(0.0, a - MUSIC_LEAD_S)
+        x1 = max(x0 + MIN_RAMP_S, min(x0 + MUSIC_FADE_IN_S, a + 0.25 * length))
+        fo = max(MIN_RAMP_S, min(MUSIC_FADE_OUT_S, 0.3 * length))
+        y1 = min(total, b + fo / 2)
+        y0 = max(x1, y1 - fo)
+        y1 = max(y1, y0 + MIN_RAMP_S)
+        envs.append(f"clip(min((t-{x0:.3f})/{x1 - x0:.3f},({y1:.3f}-t)/{y1 - y0:.3f}),0,1)")
+    floor = min(floor, level)
+    if not envs:
+        return f"{floor:.3f}"
+    env = envs[0]
+    for e in envs[1:]:
+        env = f"max({env},{e})"
+    return f"{floor:.3f}+{level - floor:.3f}*{env}"
+
+
+def _loudness(inputs):
+    """Integrated loudness (LUFS) of ffmpeg `inputs`' audio, or None if silent / failed."""
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *map(str, inputs), "-vn", "-af",
+                          "loudnorm=print_format=json", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    try:
+        val = float(json.loads(err[err.rindex("{"):err.rindex("}") + 1])["input_i"])
+    except (ValueError, KeyError):
+        return None
+    return val if math.isfinite(val) and val > -70 else None
+
+
+def _dialogue_lufs(parts, seg_dir, stem):
+    """Loudness of a chapter's spoken (a_roll) audio: the reference the music is matched to."""
+    if not parts:
+        return None
+    lst = seg_dir / f"{stem}_dialogue.txt"
+    lst.write_text(_concat_list(parts), encoding="utf-8")
+    val = _loudness(["-f", "concat", "-safe", 0, "-i", lst])
+    lst.unlink(missing_ok=True)
+    return val
+
+
+def _mix_music(video, bed, spans, total, floor, dst, level=1.0, gain_db=0.0):
+    """Mix the looped music bed under the chapter (PCM out, video copied). The bed is looped
+    indefinitely and trimmed to the exact chapter length, so it never runs out. gain_db
+    loudness-matches the bed to the dialogue; `level` is the music volume on B-roll spans."""
+    n = round(total * SR)
+    fi, fo = min(FADE_IN_S, total / 4), min(FADE_OUT_S, total / 4)
+    fc = (f"[1:a]asetpts=PTS-STARTPTS,apad,atrim=end_sample={n},volume={gain_db:.2f}dB,"
+          f"volume='{_music_gain(spans, total, floor, level)}':eval=frame,"
+          f"afade=t=in:d={fi:.2f},afade=t=out:st={total - fo:.3f}:d={fo:.2f}[m];"
+          f"[0:a][m]amix=inputs=2:duration=first:normalize=0,"
+          f"aformat=sample_fmts=flt:channel_layouts=stereo[a]")
+    return _run(["-i", video, "-stream_loop", -1, "-i", bed, "-filter_complex", fc,
+                 "-map", "0:v:0", "-map", "[a]", "-c:v", "copy", *PCM, dst])
+
+
+# ---------------------------------------------------------------- mastering / encode -------
+def _master(video, lufs, dst):
+    """Two-pass loudnorm (measure, then linear gain) so every chapter hits the same loudness
+    regardless of speech/music balance. Falls back to single-pass if measuring fails. PCM out."""
+    target = f"I={lufs:g}:TP={TRUE_PEAK_DB}:LRA={LRA}"
+    probe = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-vn", "-af",
+                            f"loudnorm={target}:print_format=json", "-f", "null", "-"],
+                           capture_output=True, text=True).stderr
+    flt = f"loudnorm={target}"
+    try:
+        m = json.loads(probe[probe.rindex("{"):probe.rindex("}") + 1])
+        if float(m["input_i"]) > -70:  # not silence
+            flt += (f":measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
+                    f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:"
+                    f"offset={m['target_offset']}:linear=true")
+    except (ValueError, KeyError):
+        pass
+    return _run(["-i", video, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
+                 "-af", f"{flt},aresample={SR}", *PCM, dst])
+
+
+def _encode(src, dst):
+    """The single AAC encode of an output file (video stream copied)."""
+    return _run(["-i", src, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy", *AAC,
+                 "-movflags", "+faststart", dst])
+
+
+def _stage(cur, nxt, step, label):
+    """Run one PCM processing step; keep the previous file if it fails."""
+    if step(nxt):
+        return nxt
+    nxt.unlink(missing_ok=True)
+    print(f"[renderer] {label} failed, continuing without it")
+    return cur
+
+
+# ---------------------------------------------------------------- chapter cache ------------
+def _file_sig(path):
+    """(path, size, mtime) of a source file: any re-export/re-proxy invalidates the chapter."""
+    if not path:
+        return None
+    try:
+        st = Path(path).stat()
+    except OSError:
+        return [str(path), None, None]
+    return [str(path), st.st_size, round(st.st_mtime, 3)]
+
+
+def _digest(obj):
+    return hashlib.sha256(json.dumps(obj, sort_keys=True, default=str).encode()).hexdigest()[:20]
+
+
+def _chapter_hash(jobs, track, render_key):
+    """Deterministic hash of everything a chapter's output depends on. Optional job keys
+    (`effects`, `meme`) only exist when set, so plans without them keep their old hashes."""
+    return _digest({
+        "render": render_key,
+        "track": _file_sig(track),
+        "scenes": [{**{k: v for k, v in j.items() if k not in ("src", "overlays", "part", "meme")},
+                    "src": _file_sig(j["src"]),
+                    "overlays": [[_file_sig(o[0]), *o[1:]] for o in j["overlays"]],
+                    **({"fx": [PUNCH_IN_ZOOM, BW_DRAMATIC, VOICE_DISTORT]} if j.get("effects")
+                       else {}),
+                    **({"meme": [_file_sig(j["meme"][0]), j["meme"][1], MEME_GAIN_DB]}
+                       if j.get("meme") else {})}
+                   for j in jobs],
+    })
+
+
+def _load_manifest(out_dir, draft):
+    """Cache manifest; cleared (with the cached audio + chapter files) when the render mode
+    flips between draft and final, or the cache format changed."""
+    path, cache = out_dir / CACHE_MANIFEST, out_dir / CACHE_DIR
+    try:
+        man = json.loads(path.read_text())
+    except (OSError, ValueError):
+        man = None
+    if man and man.get("version") == CACHE_VERSION and man.get("draft_mode") == draft:
+        return man
+    if man:
+        was = "draft" if man.get("draft_mode") else "final"
+        print(f"[renderer] render mode changed ({was} -> {'draft' if draft else 'final'}) "
+              f"or cache outdated: chapter cache cleared, full re-render")
+        for old in out_dir.glob("chapter_*.mp4"):
+            old.unlink(missing_ok=True)
+    shutil.rmtree(cache, ignore_errors=True)
+    return {"version": CACHE_VERSION, "draft_mode": draft, "chapters": {}, "final": None}
+
+
+def _save_manifest(out_dir, man):
+    path = out_dir / CACHE_MANIFEST
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(man, indent=2))
+    tmp.replace(path)
+
+
+def _assemble(chapters, dst, seg_dir):
+    """final_draft.mp4 from [(chapter mp4, cached PCM audio)]: video stream-copied from the
+    chapter files, the lossless PCM masters concatenated, ONE AAC encode."""
+    lists = []
+    for k, files in enumerate(zip(*chapters)):
+        lst = seg_dir / f"final_{k}.txt"
+        lst.write_text(_concat_list(files), encoding="utf-8")
+        lists.append(lst)
+    ok = _run(["-f", "concat", "-safe", 0, "-i", lists[0], "-f", "concat", "-safe", 0,
+               "-i", lists[1], "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", *AAC,
+               "-movflags", "+faststart", dst])
+    for lst in lists:
+        lst.unlink(missing_ok=True)
+    return ok
+
+
+# ---------------------------------------------------------------- run ----------------------
+def run(settings, mode, input_dir, workspace, index):
+    cfg = _cfg(settings)
+    plan_path = Path(workspace) / "edit_plan.json"
+    if not plan_path.exists():
+        print("[renderer] no edit_plan.json, skipping")
+        return index
+    plan = json.loads(plan_path.read_text())
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        print("[renderer] ERROR: FFmpeg/ffprobe not found on PATH. Install FFmpeg "
+              "(see README.md) and run again.")
+        return index
+
+    draft = bool(cfg["draft_mode"])
+    fps = int(cfg["fps"])
+    h = 360 if draft else int(str(cfg["final_resolution"]).rstrip("p"))
+    w = (h * 16 // 9 + 1) // 2 * 2
+    bitrate = BITRATE.get(h, "12M")
+    out_dir = Path(workspace) / "outputs"
+    seg_dir = out_dir / ".segments"
+    cache_dir = out_dir / CACHE_DIR
+    shutil.rmtree(seg_dir, ignore_errors=True)
+    seg_dir.mkdir(parents=True, exist_ok=True)
+    man = _load_manifest(out_dir, draft)
+    cache_dir.mkdir(parents=True, exist_ok=True)
+    print(f"[renderer] {'draft' if draft else 'final'} render at {w}x{h}@{fps}fps CFR, "
+          f"{_h264_encoder()} (PCM intermediates, single AAC encode per output)")
+
+    tracks = _load_tracks(workspace)
+    grids = _load_beat_grids(settings, workspace)
+    level = min(max(float(cfg["broll_music_volume"]), 0.0), 1.0)
+    duck_level = settings.get("audio", {}).get("ducking_level_percent", 20) / 100
+    music_mode = cfg["music_during_speech"] if cfg["music_during_speech"] in ("off", "duck") \
+        else "off"
+    floor = 0.0 if music_mode == "off" else duck_level
+    if tracks:
+        print(f"[renderer] music playlist ({len(tracks)}): {', '.join(t.name for t in tracks)} "
+              f"| under speech: {music_mode}")
+    if cfg["mastering_enabled"]:
+        print(f"[renderer] mastering on: speech cleanup + {cfg['target_lufs']:g} LUFS per chapter")
+    chapters = plan.get("chapters", [])
+    # optional settings intro/outro: disabled or no file -> quietly left out of the render
+    off = {b for b in BUMPERS if not settings.get(b, {}).get("enabled")
+           or _source(b, index, settings, draft) is None}
+    if any(s["clip_id"] in off for ch in chapters for s in ch.get("scenes", [])):
+        print(f"[renderer] {' & '.join(sorted(off))} disabled or no file set: "
+              f"rendering without it (optional)")
+    chapters = [{**ch, "scenes": [s for s in ch.get("scenes", []) if s["clip_id"] not in off]}
+                for ch in chapters]
+    chapters = [ch for ch in chapters if ch["scenes"]]
+    eqs = {}
+    if cfg["auto_exposure"]:
+        eqs, ref, protected = _exposure_plan(chapters, index)
+        print(f"[renderer] auto-exposure: reference YAVG "
+              f"{'-' if ref is None else f'{ref:.0f}'} | {len(eqs)} clip(s) corrected"
+              + (f" ({', '.join(f'{c} {e[3:]}' for c, e in eqs.items())})" if eqs else "")
+              + f" | {len(protected)} night/low-light clip(s) protected")
+    # everything besides the scenes that shapes a chapter's pixels/samples
+    render_key = {"v": CACHE_VERSION, "draft_mode": draft, "w": w, "h": h, "fps": fps,
+                  "bitrate": bitrate, "encoder": _h264_encoder(), "broll_music_volume": level, "music_floor": floor,
+                  "music_during_speech": music_mode, "auto_exposure": bool(cfg["auto_exposure"]),
+                  "mastering_enabled": bool(cfg["mastering_enabled"]),
+                  "target_lufs": float(cfg["target_lufs"]),
+                  "consts": [SR, MUSIC_MIN_S, MUSIC_LEAD_S, MUSIC_FADE_IN_S, MUSIC_FADE_OUT_S,
+                             MIN_RAMP_S, TRUE_PEAK_DB, LRA, SPEECH_CLEAN, FADE_IN_S, FADE_OUT_S,
+                             OUTRO_FADE_S, MUSIC_GAIN_DB]}
+    final_scene = chapters[-1]["scenes"][-1] if chapters and chapters[-1]["scenes"] else None
+    stems = {f"chapter_{ch['chapter_id']:02d}" for ch in chapters}
+    for old in out_dir.glob("chapter_*.mp4"):  # chapters no longer in the plan
+        if old.stem not in stems:
+            old.unlink(missing_ok=True)
+    for stem in [k for k in man["chapters"] if k not in stems]:
+        man["chapters"].pop(stem)
+        (cache_dir / f"{stem}.wav").unlink(missing_ok=True)
+    rendered, cached = [], 0  # [(chapter mp4, cached PCM audio, chapter hash)]
+    for n, ch in enumerate(chapters):
+        track = tracks[n % len(tracks)] if tracks else None  # rotate: no immediate repeats
+        stem = f"chapter_{ch['chapter_id']:02d}"
+        dst, audio = out_dir / f"{stem}.mp4", cache_dir / f"{stem}.wav"
+        jobs = []  # one render job per scene: the single source of truth for render + hash
+        for s in ch["scenes"]:
+            length = s["end"] - s["start"]
+            overlays = []
+            for o in s.get("overlays", []) if s.get("role") == "a_roll" else []:
+                osrc = _source(o["clip_id"], index, settings, draft)
+                if osrc:
+                    overlays.append((osrc, o["clip_start"], o["offset_sec"], o["duration"],
+                                     eqs.get(o["clip_id"], "")))
+            job = {
+                "scene_id": s["scene_id"], "clip_id": s["clip_id"], "role": s.get("role"),
+                "src": _source(s["clip_id"], index, settings, draft),
+                "start": s["start"], "length": length,
+                "mute": bool(s.get("mute_original_audio")) and s.get("role") == "b_roll",
+                "fade": (min(OUTRO_FADE_S, length / 2)
+                         if s is final_scene and s.get("role") != "outro" else 0.0),
+                "clean": bool(cfg["mastering_enabled"] and s.get("role") == "a_roll"),
+                "eq": eqs.get(s["clip_id"], ""), "overlays": overlays}
+            fx, meme = _scene_effects(s), _scene_meme(s)
+            if fx:    # optional keys only when set: old plans keep their cache hashes
+                job["effects"] = fx
+            if meme:
+                job["meme"] = meme
+            jobs.append(job)
+        trim = _music_trim(track, out_dir, grids) if track else (0.0, None)
+        key = _chapter_hash([{k: v for k, v in j.items() if k != "scene_id"} for j in jobs],
+                            track, {**render_key, "music_trim": trim})
+        entry = man["chapters"].get(stem) or {}
+        if entry.get("hash") == key and dst.is_file() and audio.is_file():
+            print(f"[renderer] chapter {ch['chapter_id']} cached (unchanged)")
+            rendered.append((dst, audio, key))
+            cached += 1
+            continue
+        man["chapters"].pop(stem, None)  # changed: invalidate before touching the files
+        _save_manifest(out_dir, man)
+        dst.unlink(missing_ok=True)
+        audio.unlink(missing_ok=True)
+
+        parts, timeline, t, spoken = [], [], 0.0, []
+        for j in jobs:
+            src, part = j["src"], seg_dir / f"{j['scene_id']}.mov"
+            meme_part, meme_dur = (_render_meme(j, seg_dir, w, h, fps, bitrate, draft,
+                                                float(cfg["target_lufs"]))
+                                   if src and j.get("meme") else (None, None))
+            fade = 0.0 if meme_dur else j["fade"]  # a closing meme carries the final fade
+            args = (w, h, fps, bitrate, j["mute"], fade, j["clean"])
+            fx = j.get("effects", ())
+            dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
+                                j["eq"], draft, fx) if src else None
+            if dur is None and src and j["overlays"]:
+                print(f"[renderer] overlays failed on {j['scene_id']}, rendering without them")
+                dur = _render_scene(src, j["start"], j["length"], part, *args, (), j["eq"],
+                                    draft, fx)
+            if dur is None and src and fx:
+                print(f"[renderer] effects failed on {j['scene_id']}, rendering without them")
+                dur = _render_scene(src, j["start"], j["length"], part, *args, (), j["eq"],
+                                    draft)
+            if dur is None:
+                print(f"[renderer] FAILED scene {j['scene_id']} ({j['clip_id']}), skipping")
+                continue
+            parts.append(part)
+            if j["role"] == "a_roll":
+                spoken.append(part)
+            timeline.append((t, t + dur, j["mute"]))  # muted B-roll = musical B-roll
+            t += dur
+            if meme_dur:  # cutaway right after the scene: its own audio, no music under it
+                parts.append(meme_part)
+                timeline.append((t, t + meme_dur, False))
+                t += meme_dur
+        cur = seg_dir / f"{stem}.mov"
+        if not parts or not _concat(parts, cur):
+            print(f"[renderer] chapter {ch['chapter_id']} failed")
+            continue
+        bed = _music_bed(track, seg_dir, trim) if track else None
+        if bed:
+            spans, skipped = _music_spans(timeline)
+            # loudness-match the bed to this chapter's dialogue before mixing
+            bed_i = _loudness(["-i", bed])
+            ref_i = _dialogue_lufs(spoken, seg_dir, stem) or float(cfg["target_lufs"])
+            gain = 0.0 if bed_i is None else min(max(ref_i - bed_i, MUSIC_GAIN_DB[0]),
+                                                 MUSIC_GAIN_DB[1])
+            print(f"[renderer] chapter {ch['chapter_id']} music: {track.name} | "
+                  f"{len(spans)} musical span(s), {sum(b - a for a, b in spans):.0f}s"
+                  + (f", {skipped} short B-roll snippet(s) < {MUSIC_MIN_S:g}s left dry"
+                     if skipped else "")
+                  + (f" | bed {bed_i:.1f} LUFS -> dialogue {ref_i:.1f} LUFS ({gain:+.1f} dB)"
+                     if bed_i is not None else " | bed loudness unknown")
+                  + f", b-roll level {level:g}"
+                  + (f" | silence trimmed: {trim[0]:.2f}s intro" if trim[0] else "")
+                  + (f"{',' if trim[0] else ' | silence trimmed:'} tail after {trim[1]:.1f}s"
+                     if trim[1] else ""))
+            cur = _stage(cur, seg_dir / f"{stem}_mix.mov",
+                         lambda d: _mix_music(cur, bed, spans, t, floor, d, level, gain),
+                         "music mix")
+        if cfg["mastering_enabled"]:
+            cur = _stage(cur, seg_dir / f"{stem}_master.mov",
+                         lambda d: _master(cur, float(cfg["target_lufs"]), d),
+                         "loudness normalization")
+        # keep the lossless master audio for later re-assembly, then the single AAC encode
+        if _run(["-i", cur, "-map", "0:a:0", *PCM, audio]) and _encode(cur, dst):
+            rendered.append((dst, audio, key))
+            man["chapters"][stem] = {"hash": key, "seconds": round(t, 3)}
+            _save_manifest(out_dir, man)
+            print(f"[renderer] wrote {dst.relative_to(Path(workspace).parent)}")
+        else:
+            dst.unlink(missing_ok=True)
+            audio.unlink(missing_ok=True)
+            print(f"[renderer] chapter {ch['chapter_id']} encode failed")
+
+    # draft and final outputs live side by side: a 4K/final render never overwrites the light
+    # final_draft.mp4 the UI previews and reels_maker prototypes from
+    final = out_dir / (DRAFT_OUTPUT if draft else FINAL_OUTPUT)
+    final_key = _digest([k for _, _, k in rendered])
+    if cached:
+        print(f"[renderer] chapter cache: {cached}/{len(chapters)} chapter(s) reused, "
+              f"{len(rendered) - cached} re-rendered")
+    if len(rendered) > 1 and final.is_file() and man.get("final") == final_key:
+        print(f"[renderer] {final.name} cached (unchanged)")
+    elif len(rendered) > 1:
+        man["final"] = None
+        _save_manifest(out_dir, man)
+        final.unlink(missing_ok=True)
+        if _assemble([(v, a) for v, a, _ in rendered], final, seg_dir):
+            man["final"] = final_key
+            _save_manifest(out_dir, man)
+            print(f"[renderer] wrote {final.relative_to(Path(workspace).parent)}")
+    else:
+        final.unlink(missing_ok=True)  # don't leave a stale multi-chapter draft behind
+        man["final"] = None
+        _save_manifest(out_dir, man)
+    shutil.rmtree(seg_dir, ignore_errors=True)
+    return index
