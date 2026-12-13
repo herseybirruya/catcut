@@ -11,3 +11,5 @@ librosa>=0.10
 mlx-whisper>=0.4; sys_platform == "darwin" and platform_machine == "arm64"
 # Thumbnail designer (local styling, frame I/O)
 Pillow>=10.1
+
+faster-whisper>=1.0; sys_platform != "darwin" or platform_machine != "arm64"

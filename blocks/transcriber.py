@@ -1,4 +1,5 @@
-"""transcriber: mlx-whisper (Apple Silicon) speech-to-text, cached in media_index.json.
+"""transcriber: mlx-whisper (Apple Silicon) speech-to-text with a faster-whisper
+fallback (Windows/Linux/Intel Mac), cached in media_index.json.
 
 Reads the light proxy's audio track, so the raw 4K file on the SSD is never touched.
 """
@@ -27,24 +28,62 @@ def _repo(size):
             else f"mlx-community/whisper-{size}-mlx")
 
 
-def run(settings, mode, input_dir, workspace, index):
-    import mlx_whisper  # imported lazily so the UI can load the schema without it
+def _engine(cfg):
+    """Return (label, transcribe(src) -> {"segments": [{start, end, text, no_speech_prob}]}).
 
+    Primary: mlx-whisper on Apple Silicon macOS. Fallback (other OS, Intel Mac, or mlx
+    missing): faster-whisper, float16 on CUDA, int8 on CPU. Both yield the same dict shape.
+    Libraries are imported lazily so the UI can load the schema without them.
+    """
+    import platform
+    if platform.system() == "Darwin" and platform.machine() == "arm64":
+        try:
+            import mlx_whisper
+            repo = _repo(cfg["whisper_model"])
+            return f"mlx-whisper:{repo}", lambda src: mlx_whisper.transcribe(
+                src, path_or_hf_repo=repo, language=cfg["language"],
+                word_timestamps=False, verbose=None,
+                # avoid repetitive hallucination loops on music/noise
+                condition_on_previous_text=False)
+        except ImportError:
+            print("[transcriber] mlx-whisper not installed, falling back to faster-whisper")
+    try:
+        from faster_whisper import WhisperModel
+    except ImportError:
+        raise RuntimeError("[transcriber] No speech-to-text engine found. "
+                           "Install the fallback with: pip install faster-whisper") from None
+    try:
+        import ctranslate2  # bundled with faster-whisper
+        cuda = ctranslate2.get_cuda_device_count() > 0
+    except Exception:
+        cuda = False
+    device, compute = ("cuda", "float16") if cuda else ("cpu", "int8")
+    model = WhisperModel(cfg["whisper_model"], device=device, compute_type=compute)
+
+    def transcribe(src):
+        segs, _info = model.transcribe(src, language=cfg["language"], word_timestamps=False,
+                                       condition_on_previous_text=False)
+        return {"segments": [{"start": s.start, "end": s.end, "text": s.text,
+                              "no_speech_prob": s.no_speech_prob} for s in segs]}
+    return f"faster-whisper:{cfg['whisper_model']} ({device}/{compute})", transcribe
+
+
+def run(settings, mode, input_dir, workspace, index):
     cfg = _cfg(settings)
-    repo = _repo(cfg["whisper_model"])
     todo = [(cid, c) for cid, c in index["clips"].items()
             if "has_speech" not in c and "too_short" not in c.get("flags", [])]
+    if not todo:
+        print(f"[transcriber] 0 clip(s) to transcribe ({len(index['clips'])} cached/skipped)")
+        return index
+    label, transcribe = _engine(cfg)
     print(f"[transcriber] {len(todo)} clip(s) to transcribe "
-          f"({len(index['clips']) - len(todo)} cached/skipped), model={repo}")
+          f"({len(index['clips']) - len(todo)} cached/skipped), model={label}")
 
     for cid, clip in todo:
         src = clip.get("proxy_path") or clip["path"]
         print(f"[transcriber] {cid} {src}")
         try:
-            res = mlx_whisper.transcribe(src, path_or_hf_repo=repo, language=cfg["language"],
-                                         word_timestamps=False, verbose=None,
-                                         # avoid repetitive hallucination loops on music/noise
-                                         condition_on_previous_text=False)
+            res = transcribe(src)
         except Exception as e:
             print(f"[transcriber] FAILED {cid}: {e}")
             continue
