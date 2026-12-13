@@ -3,18 +3,18 @@
     "language": "tr",
     "default_ai_provider": "gemini",
     "revision_ai_provider": "claude",
-    "external_assets_folder": "/Volumes/SSD/VideoAssets"
+    "external_assets_folder": ""
   },
   "intro": {
     "enabled": true,
-    "file_path": "/Users/herseybirruya/Desktop/ai-video-studio/intro_final.mp4"
+    "file_path": "intro.mp4"
   },
   "outro": {
     "enabled": true,
-    "file_path": "/Users/herseybirruya/Desktop/ai-video-studio/outro.mp4"
+    "file_path": "outro.mp4"
   },
   "audio": {
-    "music_folder": "/Users/herseybirruya/Desktop/ai-video-studio/music",
+    "music_folder": "music",
     "ducking_level_percent": 20,
     "beat_sync_enabled": true,
     "mute_broll_audio": true,
@@ -122,7 +122,7 @@
   },
   "renderer": {
     "draft_mode": true,
-    "final_resolution": "1080p",
+    "final_resolution": "2160p",
     "fps": 30
   },
   "publish_kit": {
@@ -132,6 +132,5 @@
   },
   "reels_maker": {
     "banner_duration": "full"
-  },
-  "final_resolution": "2160p"
+  }
 }

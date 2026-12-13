@@ -1,5 +1,7 @@
 # Publishing Playbook (Titles, Descriptions, Thumbnails & Reels)
 
+> For [Your Channel Name]: channel-specific voice and details live in `channel_dna.md` (see `channel_dna.example.md`).
+
 <!--
   Generic, user-editable rules sent to the AI by blocks/publish_kit.py and blocks/reels_maker.py.
   Keep it short and concrete: every line is part of the prompt. Text inside these comment
@@ -34,7 +36,7 @@
 - Never put the full video title on the thumbnail.
 - Use the video's language with correct special characters (İ, ı, ş, ğ, ç, ö, ü).
 
-## 6. Reels / Shorts Retention (3-Channel Hook)
+## 6. Reels / Shorts Retention (3-Part Hook)
 - **Visual:** the first frame already shows the action or the face reacting, no slow establishing shot.
 - **Top context banner:** 3-6 words naming the topic, visible for the whole reel so late scrollers still get it.
 - **Spoken opener:** the very first word grabs (a shock, a number, a bold opinion, a question). Zero filler openers ("Evet", "Yani", "Aynen", "So", "Yeah").

@@ -28,7 +28,10 @@ complicated multi-track timeline.
 
 macOS on Apple Silicon gets hardware-accelerated encoding (VideoToolbox) and fast local
 transcription (`mlx-whisper`). On Windows and Linux, CatCut automatically falls back to the
-standard `libx264` encoder.
+standard `libx264` encoder, and transcription falls back to `faster-whisper`.
+
+`start.py` also runs a pre-flight check for FFmpeg/`ffprobe` and `libass` (needed for burned-in
+subtitles) and tells you how to fix anything missing before the server starts.
 
 ---
 
@@ -174,6 +177,11 @@ your folder ──► proxy_maker ─► transcriber ─► media_tagger ─► 
 - Every block exposes a `SETTINGS_SCHEMA`, so the Settings drawer builds itself.
 - Proxies live in `workspace/proxies/` and can be removed with one click. Your 4K originals are
   never copied.
+
+**🧹 New Project:** the button in the UI clears cached proxies, index and plan so you can start
+a different folder from a clean state.
+
+**Privacy Radar:** the `#child_visible` / `#plate_visible` tags are an AI-assisted helper warning, not a guarantee, so always review your footage before publishing.
 
 New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a button in the UI.
 

@@ -1,4 +1,6 @@
-# Spirit of the Roads — Editing Playbook (Pacing & Storytelling Rules)
+# [Your Channel Name] — Editing Playbook (Pacing & Storytelling Rules)
+
+> Channel-specific voice, tone and "never do" rules live in `channel_dna.md` (see `channel_dna.example.md`).
 
 These concrete editing rules guide `ai_director.py` (narrative & cut decisions) and `renderer.py` (audio/visual transitions). Keep edits tight, rhythmic, and story-first.
 
