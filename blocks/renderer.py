@@ -38,8 +38,13 @@ cached per file in workspace/outputs/.music_silence.json) and cut from the decod
 short B-roll span never opens on a silent intro and the loop seam has no dead air. With beat
 sync on, the lead trim is rounded up to a whole number of beats so cuts stay on the beat.
 
+Mixed phone + camera folders: every scene/overlay/meme is first resampled to the constant
+target fps (renderer.fps, default 30; VFR phone clips included), converted to square pixels at
+its display aspect and fitted with scale + pad, so a 9:16 phone clip in the 16:9 project is
+pillarboxed, never stretched.
 Cross-platform: the H.264 encoder is probed once per run - h264_videotoolbox (macOS hardware)
-when it actually works, otherwise libx264 (Windows/Linux). Optional settings intro/outro
+when it actually works, otherwise libx264 (Windows/Linux); the CFR flag is -fps_mode cfr, or
+-vsync cfr on FFmpeg builds older than 5.1. Optional settings intro/outro
 bumpers that are disabled or whose file is missing are quietly left out of the render.
 
 Chapter render cache (fast re-renders): every chapter gets a deterministic hash of exactly what
@@ -119,7 +124,7 @@ EXPO_BRIGHT = 0.03            # eq brightness clamp (+-, of full scale)
 PCM = ["-c:a", "pcm_f32le", "-ar", str(SR), "-ac", "2"]
 AAC = ["-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-ac", "2"]
 # Chapter render cache (bump CACHE_VERSION whenever the render pipeline changes its output).
-CACHE_VERSION = 1
+CACHE_VERSION = 2  # 2: fps-first CFR + SAR-safe (no-stretch) framing
 CACHE_MANIFEST = ".chapter_cache.json"
 CACHE_DIR = ".chapter_cache"
 DRAFT_OUTPUT = "final_draft.mp4"   # draft_mode=True  (360p from proxies)
@@ -131,6 +136,7 @@ SILENCE_EDGE_S = 0.05       # a silence this close to the file start/end touches
 SILENCE_MAX_TRIM_S = 15.0   # never trim more than this from either end
 SILENCE_CACHE = ".music_silence.json"
 _ENCODER = None             # probed once per process: "h264_videotoolbox" or "libx264"
+_CFR = None                 # probed once per process: -fps_mode cfr, or -vsync cfr (old FFmpeg)
 # Comedy effects (per scene, edit_plan.json `effects`). Pure FFmpeg, applied at the output
 # resolution, so 360p drafts and 4K finals look the same. Canonical order = filter order.
 PUNCH_IN_ZOOM = 1.2
@@ -168,6 +174,18 @@ def _h264_encoder():
             if test.returncode == 0:
                 _ENCODER = "h264_videotoolbox"
     return _ENCODER
+
+
+def _cfr_args():
+    """Constant-frame-rate output flag: -fps_mode on modern FFmpeg (>= 5.1), the legacy -vsync
+    on older Windows/Linux builds. Probed once per process."""
+    global _CFR
+    if _CFR is None:
+        ok = subprocess.run(["ffmpeg", "-hide_banner", "-v", "error", "-f", "lavfi", "-i",
+                             "color=c=black:s=64x64:r=30:d=0.1", "-fps_mode", "cfr",
+                             "-f", "null", "-"], capture_output=True).returncode == 0
+        _CFR = ["-fps_mode", "cfr"] if ok else ["-vsync", "cfr"]
+    return _CFR
 
 
 def _vcodec(bitrate, draft):
@@ -350,8 +368,12 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
     frames = max(1, round(length * fps))
     exact = frames / fps
     samples = round(exact * SR)
-    fit = lambda e: (f"scale={w}:{h}:force_original_aspect_ratio=decrease,{e + ',' if e else ''}"
-                     f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,fps={fps}")
+    # fps first: VFR phone / 25-60 fps camera clips -> constant target fps before anything else.
+    # Square pixels at the display aspect (rotation already applied by FFmpeg), then fit inside
+    # w x h and pad: a 9:16 clip in a 16:9 project is pillarboxed, never stretched.
+    fit = lambda e: (f"fps={fps},scale=trunc(ih*dar/2)*2:ih,setsar=1,"
+                     f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+                     f"{e + ',' if e else ''}pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
     inputs = ["-ss", f"{start:.3f}", "-t", f"{exact + 1:.3f}", "-i", src]
     fc, last = [f"[0:v]setpts=PTS-STARTPTS,{fit(eq)}[base]"], "base"
     for k, (osrc, ostart, off, dur, oeq) in enumerate(overlays, 1):
@@ -384,7 +406,7 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
               f"apad,atrim=end_sample={samples}{afade},"
               f"aformat=sample_fmts=flt:channel_layouts=stereo[a]")
     ok = _run([*inputs, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]",
-               "-fps_mode", "cfr", "-r", fps, "-t", f"{exact:.6f}",
+               *_cfr_args(), "-r", fps, "-t", f"{exact:.6f}",
                *_vcodec(bitrate, draft), *PCM, "-map_metadata", -1, "-dn", dst])  # drop DJI timecode/data tracks
     return exact if ok else None
 

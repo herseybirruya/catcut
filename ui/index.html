@@ -64,6 +64,11 @@
   .secondary:hover:not(:disabled) { background: rgba(232, 93, 74, .12); }
   .ghost { background: transparent; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); font-size: 0.8125rem; }
   .ghost:hover { color: var(--ink); border-color: var(--muted); }
+  .frow { display: flex; gap: 8px; align-items: stretch; }
+  .frow input { flex: 1; min-width: 0; }
+  #new-proj-btn { flex: none; white-space: nowrap; border-radius: 10px; padding: 0 14px; font-weight: 600; }
+  #new-proj-btn:hover:not(:disabled) { color: var(--coral); border-color: var(--coral); background: rgba(232, 93, 74, .08); }
+  #new-proj-btn:disabled { opacity: .4; cursor: not-allowed; }
 
   #smodal { position: fixed; inset: 0; background: rgba(8,5,11,.82); display: none; align-items: center; justify-content: center; z-index: 55; padding: 24px; }
   #smodal.open { display: flex; }
@@ -494,7 +499,10 @@
     <h2 data-i="run_h"></h2>
     <div class="field">
       <label class="f" for="folder" data-i="folder_lbl"></label>
-      <input type="text" id="folder" spellcheck="false" placeholder="~/Desktop/test_videolar">
+      <div class="frow">
+        <input type="text" id="folder" spellcheck="false" placeholder="~/Desktop/test_videolar">
+        <button type="button" class="ghost" id="new-proj-btn"><span data-i="np_btn"></span></button>
+      </div>
     </div>
     <div class="field">
       <label class="f" for="mode" data-i="mode_lbl"></label>
@@ -715,6 +723,14 @@ const L = {
   lang_title: ["Dil", "Language"], fs_title: ["Yazı boyutu", "Text size"],
   subtitle: ["Yerel AI Video Stüdyosu", "Local AI Video Studio"],
   run_h: ["Çalıştır", "Run"], folder_lbl: ["Girdi klasörü", "Input folder"], mode_lbl: ["Mod", "Mode"],
+  np_btn: ["🧹 Yeni Proje", "🧹 New Project"],
+  np_t: ["Önceki projenin taslak, kapak, transkript, Reels ve proxy dosyalarını temizle", "Clear the previous project's drafts, thumbnails, transcripts, Reels and proxies"],
+  np_busy_t: ["Bir iş çalışıyor — bitmesini bekle veya iptal et", "A job is running — wait for it or cancel it"],
+  np_confirm: ["Yeni projeye geçilsin mi?\n\nSilinecek: proxy'ler, taslak/final videolar, kapaklar, Reels, transkript ve plan dosyaları (workspace/).\nDokunulmayacak: ham videoların, settings.json, assets/memes/ ve playbook dosyaları.\n\nBu işlem geri alınamaz.",
+    "Start a new project?\n\nWill delete: proxies, draft/final videos, thumbnails, Reels, transcript and plan files (workspace/).\nUntouched: your raw videos, settings.json, assets/memes/ and playbook files.\n\nThis cannot be undone."],
+  np_working: ["Temizleniyor…", "Cleaning…"], np_cancel: ["Yeni proje iptal edildi — hiçbir şey silinmedi", "New project cancelled — nothing was deleted"],
+  np_done: ["🧹 Temizlendi: {0} dosya, {1} boşaldı. Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Cleared {0} files, freed {1}. Pick the new folder and hit Generate Draft."],
+  np_fail: ["Yeni proje başlatılamadı: ", "Could not start a new project: "],
   gen: ["Taslak Oluştur", "Generate Draft"], running: ["Çalışıyor…", "Running…"],
   settings_btn: ["⚙️ Ayarlar", "⚙️ Settings"], settings_t: ["Hızlı ayarlar ve API anahtarları", "Quick settings and API keys"],
   key_dot_t: ["Gemini API anahtarı henüz yok — buraya yapıştır", "No Gemini API key yet — paste it here"],
@@ -1224,6 +1240,7 @@ function renderStatus(st) {
   $("elapsed").textContent = lastElapsed != null ? fmtTime(lastElapsed) : "";
   for (const id of ["cancel-job", "nb-cancel-job"]) $(id).classList.toggle("on", running);
   $("run-btn").disabled = running; $("final-btn").disabled = running; applyState();
+  npBtnState();
   $("run-label").textContent = running ? t("running") : t("gen");
   if (lastStatus === "running" && !running) {
     if (st.status === "done") onJobDone(st.mode); else toast(t("job_err"), false, { ms: 9000, action: () => { setLog(true); $("progress-card").scrollIntoView({ behavior: "smooth" }); }, label: t("open_log") });
@@ -1248,6 +1265,41 @@ $("run-btn").addEventListener("click", async () => {
   const folder = $("folder").value.trim() || DEFAULT_FOLDER;
   localStorage.setItem("avs.folder", folder);
   try { await startJob("/api/run", { mode: $("mode").value, input_folder: folder }); } catch (e) { errToast(e); }
+});
+
+// ---- New Project: wipe workspace artifacts + every piece of per-project UI state ----
+let npBusy = false;
+function npBtnState() {
+  const running = !!(lastSt && lastSt.status === "running");
+  const b = $("new-proj-btn");
+  b.disabled = npBusy || running;
+  b.title = running ? t("np_busy_t") : t("np_t");
+  b.firstElementChild.textContent = npBusy ? t("np_working") : t("np_btn");
+}
+async function resetUiState() {
+  if (T) closeTune();
+  if (es) { es.close(); es = null; }
+  $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
+  lastStatus = "idle"; lastMode = null; lastElapsed = null; jobStart = null;
+  current = null; outputs = []; markIn = null; nowId = null;
+  KIT = null; kitDesc = ""; REELS = null; selReel = null; EDIT = {}; rWarn = ""; cuesOpen = false;
+  selTitle = 0; tagsOpen = false; selFrame = null; dsgText = null; dsgMode = null; dsgResults = {};
+  clearTimeout($("fresh").t); $("fresh").classList.remove("on");
+  await Promise.allSettled([loadOutputs(), loadPlan(), loadClips(), loadKit(), loadReels(false)]);
+  renderPublish(); updateCapBtn();
+  await pollStatus();
+}
+$("new-proj-btn").addEventListener("click", async () => {
+  if (npBusy) return;
+  if (!confirm(t("np_confirm"))) { toast(t("np_cancel"), "info"); return; }
+  npBusy = true; npBtnState();
+  try {
+    const r = await post("/api/project/reset", { input_folder: $("folder").value.trim() });
+    await resetUiState();
+    toast(t("np_done", r.removed_files, fmtSize(r.freed_bytes || 0)), true, { ms: 8000 });
+    const f = $("folder"); f.focus(); f.select();
+  } catch (e) { toast(t("np_fail") + ((e && e.message) || e), false, { ms: 10000 }); }
+  finally { npBusy = false; npBtnState(); }
 });
 
 async function onJobDone(mode) {
@@ -2563,6 +2615,7 @@ function refreshLang() {
   loadSettings(); renderKeyStatus(); renderScenes(); renderClips(); renderPills(); applyState(); updateNow(); renderPublish();
   if (lastSt) renderStatus(lastSt); else { $("badge").textContent = t("st_idle"); $("run-label").textContent = t("gen"); renderProgress({ status: "idle" }); }
   if (outputs.length) showVideo(); else showVideo();
+  npBtnState();
   if (T) { renderTune(); $("ttitle").textContent = `${t("t_title")} · ${T.ctx.scene_id} · ${T.ctx.role || ""}`; updateTStar(); }
 }
 document.querySelectorAll("#lang-seg button").forEach(b => b.addEventListener("click", () => {
@@ -2577,7 +2630,7 @@ document.querySelectorAll("#fs-seg button").forEach(b => b.addEventListener("cli
   $("folder").value = localStorage.getItem("avs.folder") || DEFAULT_FOLDER;
   applyStatic(); $("run-label").textContent = t("gen"); $("badge").textContent = t("st_idle"); renderProgress({ status: "idle" });
   await Promise.allSettled([loadModes(), loadSettings(), loadOutputs(), loadPlan(), loadClips(), loadKeyStatus(), loadKit(), loadReels()]);
-  renderPublish(); updateCapBtn();
+  renderPublish(); updateCapBtn(); npBtnState();
   // Attach to an already-running/finished run (e.g. after page reload).
   try {
     const st = await api("/api/status");

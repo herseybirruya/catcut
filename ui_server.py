@@ -1673,5 +1673,82 @@ def open_outputs():
     return {"opened": str(OUTPUTS_DIR)}
 
 
+# --------------------------------------------------------------------------
+# New Project: wipe per-project working files so nothing leaks into the next folder
+# --------------------------------------------------------------------------
+# Explicit allowlist, all inside workspace/. Library-level caches that are NOT tied to one
+# project are kept on purpose: memes_index.json (assets/memes labels) and music_analysis.json
+# (BPM cache of the music folder). Raw footage, settings.json, assets/, playbooks are never touched.
+RESET_FILES = ("media_index.json", "edit_plan.json", "edit_plan.bak.json", "key_shots.json",
+               "audio_plan.json", "last_run.log")
+RESET_DIRS = ("proxies", "outputs", "transcripts", "tmp_fx_preview")
+
+
+def _tree_size(p):
+    try:
+        if p.is_symlink() or p.is_file():
+            return 1, p.lstat().st_size
+        n = b = 0
+        for f in p.rglob("*"):
+            if f.is_file() and not f.is_symlink():
+                n, b = n + 1, b + f.stat().st_size
+        return n, b
+    except OSError:
+        return 0, 0
+
+
+@app.post("/api/project/reset")
+def reset_project(payload: dict = Body(default={})):
+    """Delete temporary project artifacts (proxies, draft/final renders, thumbnails, reels,
+    transcripts, plan/index JSONs). Body (optional): {"input_folder": str} - extra guard so the
+    user's raw folder is never inside anything we delete."""
+    global PENDING_BATCH
+    _need_idle()
+    locks = [lk for lk in (KIT_LOCK, REELS_LOCK, MEMES_LOCK) if lk.acquire(blocking=False)]
+    try:
+        if len(locks) != 3:
+            raise HTTPException(409, "Başka bir iş çalışıyor, bitmesini bekle / Another job is running, wait for it")
+        ws = WORKSPACE.resolve()
+        protected = [SETTINGS_FILE, ROOT / "assets", ROOT / "music", ROOT / "modes", ROOT / "blocks",
+                     ROOT / "providers", ROOT / "ui", ENV_FILE, *ROOT.glob("*.md"), *ROOT.glob("*.mp4")]
+        for raw in (payload.get("input_folder"), RUN.info().get("input_folder")):
+            if raw:
+                protected.append(Path(str(raw)).expanduser())
+        protected = [p.resolve() for p in protected]
+
+        removed, freed, skipped = 0, 0, []
+        for name in (*RESET_FILES, *RESET_DIRS):
+            target = WORKSPACE / name
+            if not (target.exists() or target.is_symlink()):
+                continue
+            real = target.resolve()
+            # never follow a symlink out of workspace/, never delete anything holding a protected path
+            inside = target.is_symlink() or real == ws or ws in real.parents
+            if not inside or real == ws or any(p == real or real in p.parents for p in protected):
+                skipped.append(name)
+                continue
+            n, b = _tree_size(target)
+            try:
+                if target.is_dir() and not target.is_symlink():
+                    shutil.rmtree(target)
+                else:
+                    target.unlink()
+            except OSError as e:
+                raise HTTPException(500, f"Silinemedi / Could not delete {name}: {e}")
+            removed, freed = removed + n, freed + b
+        OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+        PENDING_BATCH = False
+        with RUN.lock:  # forget the previous run so the UI does not re-show its output/log
+            RUN.status, RUN.mode, RUN.input_folder = "idle", None, None
+            RUN.started_at = RUN.finished_at = RUN.exit_code = RUN.stage = None
+            RUN.pipeline, RUN.cancelled = [], False
+            RUN.base += len(RUN.lines)
+            RUN.lines = []
+    finally:
+        for lk in locks:
+            lk.release()
+    return {"ok": True, "removed_files": removed, "freed_bytes": freed, "skipped": skipped}
+
+
 if __name__ == "__main__":
     uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info")

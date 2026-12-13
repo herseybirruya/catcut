@@ -1,13 +1,23 @@
 """proxy_maker: scan input folder, build 360p proxies, record metadata in media_index.json.
 
 Raw files are only read, never copied. Proxies go to workspace/proxies/.
+
+Mixed phone + camera folders: every proxy is normalized to a constant frame rate (the render
+fps, settings["renderer"]["fps"], default 30) so variable-frame-rate phone clips stay in A/V
+sync, and to square pixels at the clip's display aspect (rotation applied, never stretched).
+Encoder: h264_videotoolbox when a real test encode works (macOS), else libx264 (Windows/Linux);
+a file that fails on VideoToolbox is retried once with libx264.
 """
 import hashlib
 import json
 import subprocess
+import sys
 from pathlib import Path
 
 VIDEO_EXTS = {".mp4", ".mov"}  # matched case-insensitively
+DEFAULT_FPS = 30
+_ENCODER = None    # probed once per process: "h264_videotoolbox" or "libx264"
+_CFR = None        # ["-fps_mode", "cfr"] (FFmpeg >= 5.1) or the legacy ["-vsync", "cfr"]
 
 # Auto-rendered by the UI settings drawer. "key" is read from settings["storage"].
 SETTINGS_SCHEMA = {
@@ -44,40 +54,90 @@ def _probe(path):
         return None
 
 
-def _make_proxy(src, dst, height):
-    """Hardware-accelerated (VideoToolbox) low-res proxy. Returns True on success."""
-    tmp = dst.with_suffix(".part.mp4")  # avoid leaving a corrupt proxy that looks cached
-    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(src),
-           "-vf", f"scale=-2:{height}", "-c:v", "h264_videotoolbox", "-b:v", "800k",
-           "-c:a", "aac", "-b:a", "64k", "-movflags", "+faststart", str(tmp)]
-    if subprocess.run(cmd).returncode != 0:
-        tmp.unlink(missing_ok=True)
+def _ffmpeg_ok(args):
+    """True if a tiny lavfi test encode with `args` succeeds (feature/encoder probe)."""
+    cmd = ["ffmpeg", "-hide_banner", "-v", "error", "-f", "lavfi", "-i",
+           "color=c=black:s=256x144:r=30:d=0.2", "-frames:v", "3", *args, "-f", "null", "-"]
+    try:
+        return subprocess.run(cmd, capture_output=True).returncode == 0
+    except OSError:
         return False
-    tmp.rename(dst)
-    return True
+
+
+def _h264_encoder():
+    """h264_videotoolbox on macOS when a real test encode succeeds, else libx264."""
+    global _ENCODER
+    if _ENCODER is None:
+        _ENCODER = "libx264"
+        if sys.platform == "darwin" and _ffmpeg_ok(["-c:v", "h264_videotoolbox", "-b:v", "500k"]):
+            _ENCODER = "h264_videotoolbox"
+    return _ENCODER
+
+
+def _cfr_args():
+    """Constant-frame-rate output flag: -fps_mode on modern FFmpeg, -vsync on older builds."""
+    global _CFR
+    if _CFR is None:
+        _CFR = ["-fps_mode", "cfr"] if _ffmpeg_ok(["-fps_mode", "cfr"]) else ["-vsync", "cfr"]
+    return _CFR
+
+
+def _vcodec(encoder):
+    if encoder == "h264_videotoolbox":
+        return ["-c:v", "h264_videotoolbox", "-b:v", "800k"]
+    return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26"]
+
+
+def _make_proxy(src, dst, height, fps=DEFAULT_FPS):
+    """Low-res constant-frame-rate proxy (VideoToolbox, libx264 fallback). Returns True on
+    success."""
+    tmp = dst.with_suffix(".part.mp4")  # avoid leaving a corrupt proxy that looks cached
+    # fps first (fewer frames to scale); width from the display aspect ratio (dar includes SAR
+    # and the auto-applied rotation), square pixels out -> portrait/anamorphic never stretch
+    vf = (f"fps={fps},scale=trunc({height}*dar/2)*2:{height},setsar=1,format=yuv420p")
+    encoders = [_h264_encoder()] + (["libx264"] if _h264_encoder() != "libx264" else [])
+    for enc in encoders:
+        cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(src), "-map", "0:v:0", "-map", "0:a:0?",
+               "-vf", vf, *_cfr_args(), "-r", str(fps), *_vcodec(enc),
+               "-c:a", "aac", "-b:a", "64k", "-af", "aresample=async=1",
+               "-map_metadata", "-1", "-movflags", "+faststart", str(tmp)]
+        if subprocess.run(cmd).returncode == 0:
+            tmp.replace(dst)
+            return True
+        tmp.unlink(missing_ok=True)
+        if enc != encoders[-1]:
+            print(f"[proxy_maker] {enc} failed on {Path(src).name}, retrying with libx264")
+    return False
 
 
 def run(settings, mode, input_dir, workspace, index):
     """Block entry point. Mutates and returns `index` (the media_index dict)."""
     cfg = _cfg(settings)
     height = int(str(cfg["proxy_resolution"]).rstrip("p"))
+    try:  # proxies share the render frame rate, so drafts never re-time a clip
+        fps = int(settings.get("renderer", {}).get("fps") or DEFAULT_FPS)
+    except (TypeError, ValueError):
+        fps = DEFAULT_FPS
     proxy_dir = Path(workspace) / "proxies"
     proxy_dir.mkdir(parents=True, exist_ok=True)
 
     files = sorted(p for p in Path(input_dir).expanduser().rglob("*")
                    if p.suffix.lower() in VIDEO_EXTS and not p.name.startswith("."))
-    print(f"[proxy_maker] {len(files)} video file(s) found")
+    print(f"[proxy_maker] {len(files)} video file(s) found | {height}p @ {fps}fps CFR, "
+          f"{_h264_encoder()}")
 
     for src in files:
         src = src.resolve()
         # Stable ID from the absolute path so re-runs hit the cache.
         clip_id = hashlib.sha1(str(src).encode()).hexdigest()[:10]
-        proxy = proxy_dir / f"{clip_id}_{height}p.mp4"
+        proxy = proxy_dir / f"{clip_id}_{height}p{fps}.mp4"  # fps in the name: re-proxy on change
         entry = index["clips"].setdefault(clip_id, {})
 
         if not proxy.exists():
             print(f"[proxy_maker] encoding {src.name}")
-            if not _make_proxy(src, proxy, height):
+            for stale in proxy_dir.glob(f"{clip_id}_*.mp4"):  # legacy VFR / other-fps proxies
+                stale.unlink(missing_ok=True)
+            if not _make_proxy(src, proxy, height, fps):
                 print(f"[proxy_maker] FAILED {src.name}, skipping")
                 index["clips"].pop(clip_id, None)
                 continue

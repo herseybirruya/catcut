@@ -66,6 +66,47 @@ def open_when_ready(url, port, timeout=30.0):
         pass
 
 
+def ffmpeg_install_hint():
+    """One-line, OS-specific FFmpeg install command."""
+    if sys.platform == "darwin":
+        return "brew install ffmpeg-full   (or: brew install ffmpeg)"
+    if os.name == "nt":
+        return "winget install --id Gyan.FFmpeg -e"
+    for mgr, cmd in (("apt-get", "sudo apt-get install -y ffmpeg"),
+                     ("dnf", "sudo dnf install -y ffmpeg"),
+                     ("pacman", "sudo pacman -S ffmpeg"),
+                     ("zypper", "sudo zypper install ffmpeg")):
+        if shutil.which(mgr):
+            return cmd
+    return "install FFmpeg with your package manager (https://ffmpeg.org/download.html)"
+
+
+def has_libass(ffmpeg):
+    """True if this FFmpeg build lists the libass-backed 'ass' or 'subtitles' filter."""
+    try:
+        out = subprocess.run([ffmpeg, "-hide_banner", "-filters"], capture_output=True,
+                             text=True, timeout=15).stdout
+    except (OSError, subprocess.SubprocessError):
+        return False
+    names = {p[1] for p in (ln.split() for ln in out.splitlines()) if len(p) > 2}
+    return bool(names & {"ass", "subtitles"})
+
+
+def preflight_ffmpeg():
+    """Stop if FFmpeg/ffprobe are missing; only warn if no build has libass."""
+    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
+        sys.exit("[start] FFmpeg (ffmpeg + ffprobe) was not found on PATH - proxies and "
+                 "renders need it. Install it with:\n    " + ffmpeg_install_hint())
+    # keg-only Homebrew ffmpeg-full (not on PATH) is what reels_maker uses for subtitles
+    candidates = ["ffmpeg"] + [p for p in ("/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg",
+                                           "/usr/local/opt/ffmpeg-full/bin/ffmpeg")
+                               if sys.platform == "darwin" and Path(p).is_file()]
+    if not any(has_libass(c) for c in candidates):
+        print("[start] WARNING: no FFmpeg build with libass ('ass'/'subtitles' filter) was "
+              "found - Reels burned-in subtitles may not work.\n"
+              "        Fix: " + ffmpeg_install_hint(), flush=True)
+
+
 def main():
     ap = argparse.ArgumentParser(description="Start the CatCut UI")
     ap.add_argument("--port", type=int, default=DEFAULT_PORT, help="preferred port (default 8000)")
@@ -89,9 +130,7 @@ def main():
         sys.exit("[start] missing dependencies. Install them with:\n"
                  "    python -m pip install -r requirements.txt")
 
-    if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
-        print("[start] WARNING: FFmpeg was not found on PATH - the UI will start, but "
-              "proxies and renders need FFmpeg (see README.md).")
+    preflight_ffmpeg()
 
     port = pick_port(args.port)
     if port is None:
