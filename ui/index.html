@@ -25,7 +25,7 @@
   }
   main { max-width: 920px; margin: 0 auto; padding: 36px 24px 80px; display: flex; flex-direction: column; gap: 22px; }
   header { display: flex; align-items: center; gap: 12px; }
-  .hctl { margin-left: auto; display: flex; align-items: center; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
+  .hctl { margin-left: auto; display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--field); }
   .seg button { background: transparent; color: var(--muted); padding: 5px 11px; font-size: .8rem; font-weight: 600; border-radius: 0; justify-content: center; }
   .seg button + button { border-left: 1px solid var(--line); }
@@ -66,6 +66,9 @@
   .ghost:hover { color: var(--ink); border-color: var(--muted); }
   .frow { display: flex; gap: 8px; align-items: stretch; }
   .frow input { flex: 1; min-width: 0; }
+  #pick-folder-btn { flex: none; white-space: nowrap; border-radius: 10px; padding: 0 14px; font-weight: 600; }
+  #pick-folder-btn:hover:not(:disabled) { color: var(--coral); border-color: var(--coral); background: rgba(232, 93, 74, .08); }
+  #pick-folder-btn:disabled { opacity: .4; cursor: not-allowed; }
   #new-proj-btn { flex: none; white-space: nowrap; border-radius: 10px; padding: 0 14px; font-weight: 600; }
   #new-proj-btn:hover:not(:disabled) { color: var(--coral); border-color: var(--coral); background: rgba(232, 93, 74, .08); }
   #new-proj-btn:disabled { opacity: .4; cursor: not-allowed; }
@@ -75,10 +78,11 @@
   #smodal .mbox { width: min(640px, 100%); max-height: 90vh; overflow: auto; padding: 22px; }
   #smodal .shead { display: flex; align-items: center; gap: 10px; margin-bottom: 4px; }
   #smodal .shead h3 { margin: 0; font-size: 1.05rem; flex: 1; display: flex; align-items: center; gap: 10px; }
-  #settings-btn { position: relative; background: var(--field); border: 1px solid var(--line); color: var(--ink); border-radius: 10px; padding: 5px 12px; font-size: .8rem; font-weight: 600; }
-  .hctl .seg, .hctl #settings-btn { height: 32px; align-items: center; border-radius: 10px; }
-  .hctl .seg button { height: 100%; padding: 0 11px; line-height: 1; }
-  .hctl #settings-btn { padding: 0 12px; line-height: 1; justify-content: center; }
+  .hctl > .seg, .hctl > #settings-btn { box-sizing: border-box; height: 38px; min-height: 38px; max-height: 38px; margin: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
+  .hctl > .seg { align-items: stretch; }
+  .hctl > .seg button { height: 100%; padding: 0 12px; line-height: 1; }
+  #settings-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 16px; line-height: 1; color: var(--ink); font-size: 13.5px; font-weight: 600; }
+  .hctl > #settings-btn { background: color-mix(in srgb, var(--field) 88%, var(--ink)); border-color: color-mix(in srgb, var(--line) 55%, var(--muted)); }
   #settings-btn:hover { border-color: var(--coral); color: var(--coral); }
   .kdot { display: none; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 50%; background: #f0b04a; box-shadow: 0 0 0 2px var(--bg), 0 0 8px rgba(240,176,74,.7); }
   .kdot.on { display: block; }
@@ -504,6 +508,7 @@
       <label class="f" for="folder" data-i="folder_lbl"></label>
       <div class="frow">
         <input type="text" id="folder" spellcheck="false" placeholder="~/Desktop/test_videolar">
+        <button type="button" class="ghost" id="pick-folder-btn" data-i-title="pick_t"><span data-i="pick_btn"></span></button>
         <button type="button" class="ghost" id="new-proj-btn"><span data-i="np_btn"></span></button>
       </div>
     </div>
@@ -726,6 +731,9 @@ const L = {
   lang_title: ["Dil", "Language"], fs_title: ["Yazı boyutu", "Text size"],
   subtitle: ["Yerel AI Video Stüdyosu", "Local AI Video Studio"],
   run_h: ["Çalıştır", "Run"], folder_lbl: ["Girdi klasörü", "Input folder"], mode_lbl: ["Mod", "Mode"],
+  pick_btn: ["📁 Seç", "📁 Browse"], pick_t: ["Klasörü sistem penceresinden seç", "Choose the folder from a system dialog"],
+  pick_busy: ["Seçim penceresi açık…", "Picker open…"], pick_ok: ["📁 Klasör seçildi: {0}", "📁 Folder selected: {0}"],
+  pick_cancel: ["Klasör seçimi iptal edildi.", "Folder selection cancelled."], pick_fail: ["Klasör seçilemedi: ", "Could not pick folder: "],
   np_btn: ["🧹 Yeni Proje", "🧹 New Project"],
   np_t: ["Önceki projenin taslak, kapak, transkript, Reels ve proxy dosyalarını temizle", "Clear the previous project's drafts, thumbnails, transcripts, Reels and proxies"],
   np_busy_t: ["Bir iş çalışıyor — bitmesini bekle veya iptal et", "A job is running — wait for it or cancel it"],
@@ -1292,6 +1300,18 @@ async function resetUiState() {
   renderPublish(); updateCapBtn();
   await pollStatus();
 }
+let pickBusy = false;
+$("pick-folder-btn").addEventListener("click", async () => {
+  if (pickBusy) return;
+  const b = $("pick-folder-btn"), lbl = b.firstElementChild;
+  pickBusy = true; b.disabled = true; b.title = t("pick_busy"); lbl.textContent = t("pick_busy");
+  try {
+    const r = await post("/api/pick-folder", { lang: LANG });
+    if (r.cancelled || !r.path) toast(t("pick_cancel"), "info");
+    else { $("folder").value = r.path; $("folder").dispatchEvent(new Event("input", { bubbles: true })); toast(t("pick_ok", r.path), true); }
+  } catch (e) { toast(t("pick_fail") + ((e && e.message) || e), false, { ms: 10000 }); }
+  finally { pickBusy = false; b.disabled = false; b.title = t("pick_t"); lbl.textContent = t("pick_btn"); }
+});
 $("new-proj-btn").addEventListener("click", async () => {
   if (npBusy) return;
   if (!confirm(t("np_confirm"))) { toast(t("np_cancel"), "info"); return; }

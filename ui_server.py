@@ -1658,6 +1658,50 @@ def open_memes_folder():
     return {"opened": str(folder)}
 
 
+@app.post("/api/pick-folder")
+def pick_folder(payload: dict = Body(default={})):
+    """Open a native folder picker on the server machine (UI runs locally)."""
+    lang = str((payload or {}).get("lang", "tr"))
+    prompt = "Girdi klasörünü seç" if lang == "tr" else "Choose the input folder"
+    if sys.platform == "darwin":
+        script = f'POSIX path of (choose folder with prompt "{prompt}")'
+        try:
+            r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)
+        except (OSError, subprocess.TimeoutExpired) as e:
+            raise HTTPException(500, f"Folder picker failed: {e}")
+        if r.returncode != 0:
+            if "-128" in r.stderr or "cancel" in r.stderr.lower():
+                return {"cancelled": True, "path": ""}
+            raise HTTPException(500, f"Folder picker failed: {r.stderr.strip()}")
+        path = r.stdout.strip()
+        if len(path) > 1:
+            path = path.rstrip("/")
+        return {"cancelled": not path, "path": path}
+    # Windows/Linux: tkinter fallback, run in a subprocess (Tk needs its own main thread)
+    code = (
+        "import sys\n"
+        "try:\n"
+        "    import tkinter\n"
+        "    from tkinter import filedialog\n"
+        "except Exception:\n"
+        "    sys.exit(3)\n"
+        "r = tkinter.Tk(); r.withdraw()\n"
+        "try: r.attributes('-topmost', True)\n"
+        "except Exception: pass\n"
+        "print(filedialog.askdirectory(title=sys.argv[1]) or '')\n"
+    )
+    try:
+        r = subprocess.run([sys.executable, "-c", code, prompt], capture_output=True, text=True, timeout=600)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise HTTPException(500, f"Folder picker failed: {e}")
+    if r.returncode == 3:
+        raise HTTPException(501, "tkinter is not available on this system; type the folder path manually.")
+    if r.returncode != 0:
+        raise HTTPException(500, f"Folder picker failed: {r.stderr.strip()}")
+    path = r.stdout.strip()
+    return {"cancelled": not path, "path": path}
+
+
 @app.post("/api/open-outputs")
 def open_outputs():
     OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
