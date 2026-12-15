@@ -216,3 +216,19 @@ def test_render_jobs_keep_the_selected_folder(ws, monkeypatch):
     ui_server.RUN.status = "done"
     real_start_process(["py", "-u", "x"], "rerender")
     assert ui_server.RUN.info()["input_folder"] == "/raw/Trip"
+
+
+def test_cut_and_split_number_new_scenes_the_same_way(ws):
+    def plan():
+        return {"chapters": [{"chapter_id": 1, "scenes": [
+            {"scene_id": "s1", "clip_id": "c1", "start": 0, "end": 10, "role": "a_roll"},
+            {"scene_id": "s1b", "clip_id": "c1", "start": 10, "end": 20, "role": "a_roll"}]}]}
+    ui_server.MEDIA_INDEX.write_text(json.dumps({"clips": {"c1": {"path": "/raw/a.mp4", "duration": 30}}}),
+                                     encoding="utf-8")
+    ids = []
+    for url, body in (("/api/scene-edit", {"cut_range": [4, 6]}), ("/api/scene-split", {"split_sec": 5})):
+        ui_server.EDIT_PLAN.write_text(json.dumps(plan()), encoding="utf-8")
+        r = client.post(url, json={"chapter_idx": 0, "scene_idx": 0, **body})
+        assert r.status_code == 200, r.text
+        ids.append([s["scene_id"] for s in r.json()["chapters"][0]["scenes"]])
+    assert ids == [["s1", "s1b2", "s1b"]] * 2

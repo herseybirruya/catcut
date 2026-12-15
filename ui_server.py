@@ -116,7 +116,6 @@ class RunState:
         self.exit_code = None
         self.lines = []  # list of strings
         self.base = 0  # absolute index of lines[0] (after trimming)
-        self.pipeline = []  # block names of the current run, in order
         self.stage = None  # block currently running
         self.sub = 0.0     # 0..1 share of the current block done (per-clip "(i/N)" log lines)
         self.peak = 0      # progress never moves backwards within a run
@@ -432,8 +431,6 @@ def _start_process(cmd, mode, folder=None):
         RUN.base = 0
         if mode not in ("rerender", "render_final", "retry_ai"):  # partial jobs keep the project summary
             RUN.stats = RUN.notice = None
-        RUN.pipeline = (_read_or(MODES_DIR / f"{mode}.json", {}).get("pipeline", [])
-                        if (MODES_DIR / f"{mode}.json").is_file() else [])
         # renderer-only jobs never print the orchestrator banner
         RUN.reset_progress("renderer" if mode in ("rerender", "render_final") else None)
     RUN.append(f"[ui] $ {' '.join(cmd[1:3])} ...")
@@ -694,6 +691,16 @@ def _locate_scene(plan, ci, si):
         raise HTTPException(404, "Scene not found (plan changed? refresh the page)")
 
 
+def _next_scene_id(plan, sc):
+    """Free id for the second half of a cut / split scene: s1 -> s1b, s1b2, s1b3..."""
+    taken = {s.get("scene_id") for c in plan["chapters"] for s in c["scenes"]}
+    sid, n = f"{sc.get('scene_id')}b", 2
+    while sid in taken:
+        sid = f"{sc.get('scene_id')}b{n}"
+        n += 1
+    return sid
+
+
 @app.get("/api/scene-context/{chapter_idx}/{scene_idx}")
 def scene_context(chapter_idx: int, scene_idx: int):
     if chapter_idx < 0 or scene_idx < 0 or not EDIT_PLAN.is_file():
@@ -904,12 +911,7 @@ def scene_edit(payload: dict = Body(...)):
             b2 = {**base, "start": round(cut_b, 3), "end": round(end, 3),
                   **({"overlays": right_ov} if right_ov else {})}
             if scenes_out:
-                taken = {s.get("scene_id") for c in plan["chapters"] for s in c["scenes"]}
-                sid, n = f"{sc.get('scene_id')}b", 2
-                while sid in taken:
-                    n += 1
-                    sid = f"{sc.get('scene_id')}b{n}"
-                b2["scene_id"] = sid
+                b2["scene_id"] = _next_scene_id(plan, sc)
             scenes_out.append(b2)
         if not scenes_out:
             raise HTTPException(400, "Kesim tüm sahneyi siliyor - bunun yerine sahneyi çıkar")
@@ -982,13 +984,8 @@ def scene_split(payload: dict = Body(...)):
             right_ov.append({**o, "offset_sec": 0.0, "duration": round(o_b - rel, 3),
                              "clip_start": round(float(o.get("clip_start", 0)) + (rel - o_a), 3)})
     left_ov, right_ov = _fit_overlays(left_ov, rel), _fit_overlays(right_ov, end - split)
-    taken = {s.get("scene_id") for c in plan["chapters"] for s in c["scenes"]}
-    sid, n = f"{sc.get('scene_id')}b", 2
-    while sid in taken:
-        sid = f"{sc.get('scene_id')}b{n}"
-        n += 1
     first = {**base, "start": round(start, 3), "end": round(split, 3), **({"overlays": left_ov} if left_ov else {})}
-    second = {**base, "scene_id": sid, "start": round(split, 3), "end": round(end, 3),
+    second = {**base, "scene_id": _next_scene_id(plan, sc), "start": round(split, 3), "end": round(end, 3),
               **({"overlays": right_ov} if right_ov else {})}
     if isinstance(sc.get("meme_after"), dict):
         second["meme_after"] = sc["meme_after"]
@@ -2166,7 +2163,7 @@ def reset_project(payload: dict = Body(default={})):
             RUN.status, RUN.mode, RUN.input_folder = "idle", None, None
             RUN.started_at = RUN.finished_at = RUN.exit_code = None
             RUN.reset_progress()
-            RUN.pipeline, RUN.cancelled = [], False
+            RUN.cancelled = False
             RUN.stats = RUN.notice = None
             RUN.base += len(RUN.lines)
             RUN.lines = []
