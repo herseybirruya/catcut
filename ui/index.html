@@ -1506,6 +1506,7 @@ const NOTE_TR = [
 ];
 // What a render lost or why a job stopped (renderer / block errors, English in the log).
 const RUN_TR = [
+  [/the plan has no scene to render, the previous video is kept/, "planda sahne kalmadı; önceki video yerinde duruyor"],
   [/^No speech-to-text engine found.*/, "Konuşmayı yazıya çeviren program kurulu değil. Uygulamayı kapat, README'deki kurulum adımını (requirements.txt) yeniden çalıştır."],
   [/.*(No space left on device|not enough space on the disk|Diskte yeterli yer yok).*/i, "Diskte yer kalmadı. Yer açıp yeniden dene; Ayarlar'daki disk bölümü eski dosyaları siler."],
   [/.*FFmpeg\/ffprobe not found.*/i, "FFmpeg bulunamadı. Kurup yeniden dene."],

@@ -812,6 +812,17 @@ def test_cat_walks_through_the_middle_of_the_scene_above_everything(monkeypatch)
         assert f"between(t,{off:.3f},{off + dur:.3f})" in g[i]
 
 
+def test_empty_plan_keeps_the_finished_videos(project):
+    ws, out, index = project
+    for name in ("chapter_01.mp4", "final_draft.mp4"):
+        _write(out / name)
+    _many(ws, 1)
+    _edit(ws, lambda chs: chs.clear())
+    with pytest.raises(RuntimeError, match="no scene"):
+        renderer.run(SETTINGS, {}, None, ws, index)
+    assert (out / "chapter_01.mp4").is_file() and (out / "final_draft.mp4").is_file()
+
+
 def test_paw_presses_the_like_button_in_the_corner(monkeypatch):
     like = renderer._like_file()
     assert like  # shipped in assets/mascot

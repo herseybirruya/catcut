@@ -1205,6 +1205,8 @@ def run(settings, mode, input_dir, workspace, index):
     chapters = [{**ch, "scenes": [s for s in ch.get("scenes", []) if s["clip_id"] not in off]}
                 for ch in chapters]
     chapters = [ch for ch in chapters if ch["scenes"]]
+    if not chapters:
+        raise RuntimeError("the plan has no scene to render, the previous video is kept")
     eqs = {}
     if cfg["auto_exposure"]:
         eqs, ref, protected = _exposure_plan(chapters, index)
