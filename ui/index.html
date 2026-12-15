@@ -259,6 +259,18 @@
   .scene button.rm:hover { border-color: var(--coral); color: var(--ink); }
   .nowbar { display: none; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); flex-direction: column; gap: 8px; }
   .nowbar.on { display: flex; }
+  .first { list-style: none; counter-reset: s; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0; padding: 0; }
+  .first li { counter-increment: s; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
+  .first li::before { content: counter(s); display: grid; place-items: center; width: 26px; height: 26px; margin-bottom: 10px; border-radius: 50%; background: var(--grad); color: #fff; font-weight: 700; font-size: .8125rem; }
+  .first b { display: block; margin-bottom: 4px; } .first span { color: var(--muted); font-size: .8125rem; line-height: 1.5; }
+  @media (max-width: 640px) { .first { grid-template-columns: 1fr; } }
+  body.first-run #scenes-card, body.first-run #pub-card, body.first-run #preview-card .pills, body.first-run #video-meta { display: none; }
+  @media (max-width: 640px) {
+    header { flex-wrap: wrap; } .hctl { width: 100%; margin: 0; justify-content: space-between; flex-wrap: nowrap; }
+    .frow { flex-wrap: wrap; } .frow input { flex-basis: 100%; } .frow button { flex: 1; justify-content: center; }
+    .scenes { grid-template-columns: 1fr 1fr; } .nowbar .nb-ctl .ghost { flex: 1 1 auto; justify-content: center; }
+    #scenes-drawer .dhint { display: none; }
+  }
   .strip { display: flex; gap: 2px; height: 22px; }
   .strip i { flex: 1 1 0; min-width: 2px; border-radius: 3px; cursor: pointer; background: #4b3d58; opacity: .75; transition: opacity .12s, transform .12s; }
   .strip i.a_roll { background: var(--cherry); } .strip i.b_roll { background: #e9a15f; }
@@ -891,7 +903,7 @@ const L = {
   undo: ["↶ Önceki Plana Dön", "↶ Restore Previous Plan"], undo_long: ["↶ Önceki Plana Dön (Geri Al)", "↶ Restore Previous Plan (Undo)"], cancel: ["Vazgeç", "Cancel"],
   dl_btn: ["⬇️ İndir", "⬇️ Download"], dl_t: ["{0} dosyasını indir", "Download {0}"],
   open_finder: ["Çıktı Klasörünü Aç", "Open Output Folder"], done_sum: ["Tamamlandı · {0} · {1} ({2})", "Finished · {0} · {1} ({2})"], final_btn: ["4K Final Render Al", "Render 4K Final"],
-  scenes_h: ["Sahneler • Tembel Revize", "Scenes • Lazy Revision"], open_edit: ["Aç / Düzenle", "Open / Edit"],
+  scenes_h: ["Sahneler", "Scenes"], open_edit: ["Aç / Düzenle", "Open / Edit"],
   all_scenes: ["Tüm Sahneler ({0} sahne)", "All Scenes ({0} scenes)"], to_remove: ["· {0} çıkarılacak", "· {0} to remove"],
   no_plan: ["Henüz plan yok — önce taslak oluştur.", "No plan yet — generate a draft first."],
   chapter: ["Bölüm", "Chapter"], scenes_n: ["{0} sahne", "{0} scenes"], remove: ["Çıkar", "Remove"], preview_t: ["Önizle", "Preview"],
@@ -906,7 +918,11 @@ const L = {
   pl_auto: ["Veda Konuşması Öncesi", "Before Closing Beat"], pl_auto_t: ["Son konuşma sahnenden hemen önce vurucu görüntü olarak girer", "Comes in as a punchy shot right before your final talking scene"],
   pl_outro: ["En Sonda (Kapanış)", "At End (Closing)"], pl_outro_t: ["Tüm konuşmalar bittikten sonra, varsa outro'dan hemen önce oynar", "Plays after all speech is finished, right before the outro if there is one"],
   no_clips: ["Henüz klip yok", "No clips yet"], key_shot_t: ["Key shot", "Key shot"],
-  no_output: ["Henüz çıktı yok", "No output yet"], close: ["Kapat ✕", "Close ✕"], loop: ["Döngü", "Loop"],
+  no_output: ["Henüz çıktı yok", "No output yet"],
+  fs_1: ["Klasörünü seç", "Pick your folder"], fs_1_d: ["Ham videolarının olduğu klasörü yukarıdan seç. Dosyaların yerinde kalır, değiştirilmez.", "Choose the folder with your raw videos above. Your files stay where they are, unchanged."],
+  fs_2: ["Taslak Oluştur'a bas", "Press Generate Draft"], fs_2_d: ["CatCut videoları izler, konuşmaları yazıya döker ve kurguyu yapar. İlerlemeyi yukarıda görürsün.", "CatCut watches the clips, transcribes the speech and cuts the edit. Follow the progress above."],
+  fs_2_nokey: ["Yapay zekâ kurgusu için Ayarlar'dan Gemini anahtarını gir. Anahtarsız da sade bir kurgu çıkar.", "For the AI edit, add your Gemini key in Settings. Without a key you still get a simple cut."],
+  fs_3: ["Düzelt, yayınla", "Refine and publish"], fs_3_d: ["Sahneleri çıkar, sırala, ince ayar yap. Sonra 4K al, kapak ve Reels hazırla.", "Remove, reorder and fine-tune scenes. Then export 4K and make thumbnails and Reels."], close: ["Kapat ✕", "Close ✕"], loop: ["Döngü", "Loop"],
   t_title: ["🔧 İnce Ayar", "🔧 Fine-Tune"], t_bar_t: ["Tıkla / sürükle: konuma git", "Click / drag to seek"],
   t_before: ["-{0}s Öncesi", "-{0}s Before"], t_after: ["+{0}s Sonrası", "+{0}s After"], t_main_zone: ["Ana Sahne", "Main Scene"], z_before: ["Öncesi", "Before"], z_after: ["Sonrası", "After"],
   t_main: ["▶ Ana Sahneyi Oynat", "▶ Play Main Scene"], t_keys1: ["oynat/duraklat", "play/pause"],
@@ -1279,7 +1295,7 @@ async function loadSettings() {
 let keyInfo = null;
 async function loadKeyStatus() {
   try { keyInfo = await api("/api/api-key-status"); } catch { keyInfo = null; }
-  renderKeyStatus();
+  renderKeyStatus(); if (!outputs.length) showVideo();
 }
 function renderKeyStatus() {
   const dot = $("settings-dot"), noKey = !!keyInfo && !keyInfo.set;
@@ -1599,7 +1615,7 @@ function showVideo() {
   updateDownload();
   if (!current) {
     resetMark("mk_reset");
-    wrap.innerHTML = `<div class="empty">${t("no_output")}</div>`;
+    wrap.innerHTML = `<ol class="first">${[1, 2, 3].map(n => `<li><b>${esc(t("fs_" + n))}</b><span>${esc(t(n === 2 && keyInfo && !keyInfo.set ? "fs_2_nokey" : "fs_" + n + "_d"))}</span></li>`).join("")}</ol>`;
     $("video-meta").textContent = ""; updateCapBtn();
     return;
   }
@@ -1927,6 +1943,7 @@ function setConfirming(on) {
 let draftMode = true;
 const applyLbl = (n) => t(draftMode ? "apply_draft" : "apply_4k", n);
 function applyState() {
+  document.body.classList.toggle("first-run", !outputs.length && !plan.chapters.length);   // nothing to edit or publish yet
   const n = pendingCount(), nx = excluded.size, running = $("badge").classList.contains("running");
   const btn = $("apply-btn"), label = $("apply-label"), hint = $("apply-hint");
   const rendering = running && (lastMode === "rerender" || lastMode === "render_final");
