@@ -1321,8 +1321,9 @@ def generate_publish_kit(workspace_dir, settings, channel_dna_path=None):
         tags = data.get("tags", [])
         polished = [" ".join(str(t).split())[:60] for t in data.get("chapter_titles") or []]
         if len(polished) == len(chapters) and all(polished):
+            own = {sc["heading"] for sc in timeline if sc.get("heading")}  # written on the video by the user
             for c, t in zip(chapters, polished):
-                if t != c["title"]:
+                if t != c["title"] and c["title"] not in own:
                     c["original_title"] = c["title"]
                     c["title"] = t
         elif chapters:

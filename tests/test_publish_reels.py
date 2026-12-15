@@ -695,3 +695,15 @@ def test_translated_captions_endpoint(ws, monkeypatch):
     (ws / "outputs" / "captions_en.json").unlink()
     r = client.post("/api/captions/translate")
     assert r.status_code == 400 and "Ayarlar" in r.json()["detail"]
+
+
+def test_the_ai_does_not_reword_a_title_the_user_put_on_the_video(ws, monkeypatch):
+    own = {**_scene("s2", "a", 12, 30), "caption": {"text": "gece pazarı!!", "style": "title"}}
+    _spoken(ws, "Merhaba dünya.", 0, 8, _scene("s1", "a", 0, 12), own)
+    plan = json.loads((ws / "edit_plan.json").read_text(encoding="utf-8"))
+    plan["chapters"][0]["title"] = "sabah yolu"
+    (ws / "edit_plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    monkeypatch.setattr(publish_kit, "gemini_json", lambda *a, **k: (
+        {"titles": [], "thumbnail_texts": [], "chapter_titles": ["Sabah Yolu", "Gece Pazarı"], "description": "", "tags": []}, "m"))
+    kit = publish_kit.generate_publish_kit(ws, SETTINGS)
+    assert [c["title"] for c in kit["chapters"]] == ["Sabah Yolu", "gece pazarı!!"]
