@@ -327,10 +327,10 @@ def deep_merge(base, patch):
 def safe_output(filename):
     """Resolve a .mp4 inside OUTPUTS_DIR or raise 404 (blocks path traversal)."""
     if "/" in filename or "\\" in filename or not filename.lower().endswith(".mp4"):
-        raise HTTPException(404, "File not found")
+        raise HTTPException(404, "Dosya bulunamadı / File not found")
     path = (OUTPUTS_DIR / filename).resolve()
     if path.parent != OUTPUTS_DIR.resolve() or not path.is_file():
-        raise HTTPException(404, "File not found")
+        raise HTTPException(404, "Dosya bulunamadı / File not found")
     return path
 
 
@@ -466,9 +466,11 @@ def run_pipeline(payload: dict = Body(...)):
         raise HTTPException(400, f"Unknown mode: {mode!r}")
     folder_path = Path(folder).expanduser()
     if not folder or not folder_path.is_dir():
-        raise HTTPException(400, f"Input folder not found: {folder!r}")
+        raise HTTPException(400, "Çekim klasörü bulunamadı, yolu kontrol et / "
+                            "Footage folder not found, check the path")
     if not PYTHON.exists():
-        raise HTTPException(500, f"Missing interpreter: {PYTHON}")
+        raise HTTPException(500, f"Python bulunamadı, kurulumu yinele: {PYTHON} / "
+                            f"Python is missing, run the install again: {PYTHON}")
     length = str(payload.get("target_length") or "").strip().lower()
     if length:  # Target Length picker: persisted so ai_director (and the next session) use it
         if length not in TARGET_LENGTHS:
@@ -546,7 +548,8 @@ def _spawn_kwargs():
 def _start_process(cmd, mode, folder=None):
     with RUN.lock:
         if RUN.status == "running":
-            raise HTTPException(409, "A run is already in progress")
+            raise HTTPException(409, "Şu an bir iş çalışıyor, bitmesini bekle / "
+                                "A job is already running, wait for it")
         # PYTHONUTF8: the child prints Turkish text and emoji; the Windows ANSI code page cannot
         env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1"}
         try:
@@ -556,7 +559,7 @@ def _start_process(cmd, mode, folder=None):
                 stdin=subprocess.DEVNULL, **_spawn_kwargs(),
             )
         except OSError as e:
-            raise HTTPException(500, f"Could not start process: {e}")
+            raise HTTPException(500, f"İş başlatılamadı: {e} / The job could not be started by the app: {e}")
         RUN.cancelled = False
         RUN.proc = proc
         RUN.status = "running"
@@ -731,7 +734,8 @@ def _clean_caption(raw):
         raise HTTPException(400, "caption must be {text, style: title|price} or null")
     text = " ".join(str(raw.get("text") or "").split())
     if len(text) > CAPTION_MAX:
-        raise HTTPException(400, f"Ekran yazısı en çok {CAPTION_MAX} karakter olabilir")
+        raise HTTPException(400, f"Ekran yazısı en çok {CAPTION_MAX} karakter olabilir / "
+                            f"On-screen text can have {CAPTION_MAX} characters at most")
     return {"text": text, "style": raw["style"]} if text else None
 
 
@@ -913,7 +917,7 @@ def _locate_scene(plan, ci, si):
             raise IndexError
         return plan["chapters"][ci]["scenes"][si]
     except (IndexError, KeyError, TypeError):
-        raise HTTPException(404, "Scene not found (plan changed? refresh the page)")
+        raise HTTPException(404, "Sahne bulunamadı, sayfayı yenile / Scene not found, refresh the page")
 
 
 def _next_scene_id(plan, sc):
@@ -929,13 +933,13 @@ def _next_scene_id(plan, sc):
 @app.get("/api/scene-context/{chapter_idx}/{scene_idx}")
 def scene_context(chapter_idx: int, scene_idx: int):
     if chapter_idx < 0 or scene_idx < 0 or not EDIT_PLAN.is_file():
-        raise HTTPException(404, "Scene not found")
+        raise HTTPException(404, "Sahne bulunamadı / Scene not found")
     plan = read_json(EDIT_PLAN)
     sc = _locate_scene(plan, chapter_idx, scene_idx)
     clips = _read_or(MEDIA_INDEX, {}).get("clips", {})
     clip = clips.get(sc.get("clip_id"))
     if not clip:
-        raise HTTPException(400, "Bu sahnenin ham klibi media_index içinde yok (intro/outro?)")
+        raise HTTPException(400, "Bu sahnenin ham klibi bulunamadı / The raw clip of this scene was not found")
     window = 15.0
     start, end = float(sc.get("start", 0)), float(sc.get("end", 0))
     dur = clip.get("duration")
@@ -1032,7 +1036,7 @@ def scene_effect_preview(payload: dict = Body(...)):
     try:
         r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=30)
     except subprocess.TimeoutExpired:
-        raise HTTPException(504, "Preview timed out")
+        raise HTTPException(504, "Önizleme çok uzun sürdü, yeniden dene / The preview took too long, try again")
     if r.returncode != 0 or not out.is_file() or out.stat().st_size < 200:
         raise HTTPException(500, "Preview failed: " + (r.stderr or "no audio in clip")[-200:])
     return {"url": f"/api/scene-effect-preview/{name}", "duration": dur}
@@ -1055,13 +1059,14 @@ def scene_edit(payload: dict = Body(...)):
     fast renderer when render_now is true; otherwise returns the updated plan."""
     render_now = bool(payload.get("render_now", False))
     if render_now and not PYTHON.exists():
-        raise HTTPException(500, f"Missing interpreter: {PYTHON}")
+        raise HTTPException(500, f"Python bulunamadı, kurulumu yinele: {PYTHON} / "
+                            f"Python is missing, run the install again: {PYTHON}")
     if RUN.info()["status"] == "running":
-        raise HTTPException(409, "A run is already in progress")
+        raise HTTPException(409, "Şu an bir iş çalışıyor, bitmesini bekle / A job is already running, wait for it")
     if payload.get("render_now"):
         _need_free_outputs()
     if not EDIT_PLAN.is_file():
-        raise HTTPException(400, "No edit plan yet")
+        raise HTTPException(400, "Henüz kurgu yok, önce taslak oluştur / No edit yet, generate a draft first")
     try:
         ci, si = int(payload["chapter_idx"]), int(payload["scene_idx"])
     except (KeyError, TypeError, ValueError):
@@ -1069,10 +1074,12 @@ def scene_edit(payload: dict = Body(...)):
     plan = read_json(EDIT_PLAN)
     sc = _locate_scene(plan, ci, si)
     if payload.get("scene_id") and payload["scene_id"] != sc.get("scene_id"):
-        raise HTTPException(409, "Plan değişmiş - sayfayı yenile")
+        raise HTTPException(409, "Kurgu bu arada değişmiş, sayfayı yenile / "
+                            "The edit has changed meanwhile, refresh the page")
     clip = _read_or(MEDIA_INDEX, {}).get("clips", {}).get(sc.get("clip_id"))
     if not clip or not clip.get("duration"):
-        raise HTTPException(400, "Bu sahne düzenlenemez (ham klip bulunamadı)")
+        raise HTTPException(400, "Bu sahne düzenlenemez, ham klibi bulunamadı / "
+                            "This scene cannot be edited, its raw clip was not found")
     dur = float(clip["duration"])
     old_start, old_end = float(sc["start"]), float(sc["end"])
 
@@ -1084,7 +1091,8 @@ def scene_edit(payload: dict = Body(...)):
     start = min(max(start, 0.0), dur)
     end = min(max(end, 0.0), dur)
     if end - start < 0.5:
-        raise HTTPException(400, "Sahne en az 0.5s olmalı")
+        raise HTTPException(400, "Sahne en az yarım saniye olmalı, biraz uzat / "
+                            "A scene must be at least half a second long")
 
     if isinstance(payload.get("overlays"), list):
         overlays = [dict(o) for o in payload["overlays"] if isinstance(o, dict)]
@@ -1139,7 +1147,8 @@ def scene_edit(payload: dict = Body(...)):
                 b2["scene_id"] = _next_scene_id(plan, sc)
             scenes_out.append(b2)
         if not scenes_out:
-            raise HTTPException(400, "Kesim tüm sahneyi siliyor - bunun yerine sahneyi çıkar")
+            raise HTTPException(400, "Kesim bütün sahneyi siliyor, onun yerine sahneyi çıkar / "
+                                "The cut removes the whole scene, remove the scene instead")
 
     if "effects" in payload:
         fx = _clean_effects(payload["effects"])
@@ -1191,7 +1200,8 @@ def scene_split(payload: dict = Body(...)):
     plan = read_json(EDIT_PLAN)
     sc = _locate_scene(plan, ci, si)
     if payload.get("scene_id") and payload["scene_id"] != sc.get("scene_id"):
-        raise HTTPException(409, "Plan değişmiş - sayfayı yenile")
+        raise HTTPException(409, "Kurgu bu arada değişmiş, sayfayı yenile / "
+                            "The edit has changed meanwhile, refresh the page")
     if _is_locked(sc):
         raise HTTPException(400, LOCKED_MSG)
     start, end = float(sc.get("start", 0)), float(sc.get("end", 0))
@@ -1247,9 +1257,9 @@ def _commit_plan_edit(plan):
 
 def _check_idle_and_plan():
     if RUN.info()["status"] == "running":
-        raise HTTPException(409, "A run is already in progress")
+        raise HTTPException(409, "Şu an bir iş çalışıyor, bitmesini bekle / A job is already running, wait for it")
     if not EDIT_PLAN.is_file():
-        raise HTTPException(400, "No edit plan yet")
+        raise HTTPException(400, "Henüz kurgu yok, önce taslak oluştur / No edit yet, generate a draft first")
 
 
 @app.post("/api/scene-move")
@@ -1268,7 +1278,8 @@ def scene_move(payload: dict = Body(...)):
     plan = read_json(EDIT_PLAN)
     sc = _locate_scene(plan, ci, si)
     if payload.get("scene_id") and payload["scene_id"] != sc.get("scene_id"):
-        raise HTTPException(409, "Plan changed - refresh the page")
+        raise HTTPException(409, "Kurgu bu arada değişmiş, sayfayı yenile / "
+                            "The edit has changed meanwhile, refresh the page")
     if _is_locked(sc):
         raise HTTPException(400, LOCKED_MSG)
     chapters = plan["chapters"]
@@ -1282,7 +1293,8 @@ def scene_move(payload: dict = Body(...)):
     else:  # cross a chapter boundary
         cj = ci + step
         if cj < 0 or cj >= len(chapters):
-            raise HTTPException(400, "Bu ilk/son sahne, daha öteye taşınamaz / Scene is already at the very start/end of the video")
+            raise HTTPException(400, "Bu ilk/son sahne, daha öteye taşınamaz / "
+                                "Scene is already at the very start/end of the video")
         if len(scenes) <= 1:
             raise HTTPException(400, "Bölümdeki tek sahne taşınamaz / Cannot move the only scene of a chapter")
         target = chapters[cj]["scenes"]
@@ -1315,16 +1327,19 @@ def scene_reorder(payload: dict = Body(...)):
     plan = read_json(EDIT_PLAN)
     sc = _locate_scene(plan, fc, fs)
     if payload.get("from_scene_id") and payload["from_scene_id"] != sc.get("scene_id"):
-        raise HTTPException(409, "Plan changed - refresh the page")
+        raise HTTPException(409, "Kurgu bu arada değişmiş, sayfayı yenile / "
+                            "The edit has changed meanwhile, refresh the page")
     if _is_locked(sc):
         raise HTTPException(400, LOCKED_MSG)
     chapters = plan["chapters"]
     if tc < 0 or tc >= len(chapters):
-        raise HTTPException(404, "Target chapter not found (plan changed? refresh the page)")
+        raise HTTPException(404, "Kurgu bu arada değişmiş, sayfayı yenile / "
+                            "The edit has changed meanwhile, refresh the page")
     src, dst = chapters[fc]["scenes"], chapters[tc]["scenes"]
     same = fc == tc
     if ts < 0 or ts > len(dst) - (1 if same else 0):
-        raise HTTPException(400, "Invalid target position")
+        raise HTTPException(400, "Sahne oraya taşınamaz, sayfayı yenile / "
+                            "The scene cannot go there, refresh the page")
     if same and ts == fs:
         return {"saved": True, "unchanged": True, "moved_to": fs, "moved_chapter_idx": tc, **get_edit_plan()}
     if not same and len(src) <= 1:
@@ -1358,7 +1373,7 @@ def scene_swap_options(chapter_idx: int, scene_idx: int, tag: str = "", overlay_
     """Unused footage that can replace a B-roll scene, or the cutaway shown over a talking scene."""
     _check_idle_and_plan()
     if chapter_idx < 0 or scene_idx < 0:
-        raise HTTPException(404, "Scene not found")
+        raise HTTPException(404, "Sahne bulunamadı / Scene not found")
     agent, ctx = _edit_context()
     plan = read_json(EDIT_PLAN)
     sc = _locate_scene(plan, chapter_idx, scene_idx)
@@ -1382,12 +1397,13 @@ def scene_swap(payload: dict = Body(...)):
     except (KeyError, TypeError, ValueError, OverflowError):
         raise HTTPException(400, "chapter_idx / scene_idx / clip_id / start required")
     if ci < 0 or si < 0:
-        raise HTTPException(404, "Scene not found")
+        raise HTTPException(404, "Sahne bulunamadı / Scene not found")
     agent, ctx = _edit_context()
     plan = read_json(EDIT_PLAN)
     sc = _locate_scene(plan, ci, si)
     if payload.get("scene_id") and payload["scene_id"] != sc.get("scene_id"):
-        raise HTTPException(409, "Plan changed - refresh the page")
+        raise HTTPException(409, "Kurgu bu arada değişmiş, sayfayı yenile / "
+                            "The edit has changed meanwhile, refresh the page")
     try:
         swapped = agent.swap_clip(plan, ci, si, clip_id, start, ctx, overlay_idx)
     except agent.EditError as e:
@@ -1410,7 +1426,7 @@ def revise(payload: dict = Body(...)):
     _check_idle_and_plan()
     text = " ".join(str(payload.get("text") or "").split())
     if not text or len(text) > 500:
-        raise HTTPException(400, "1-500 karakterlik bir istek yaz / Write a request of 1-500 characters")
+        raise HTTPException(400, "İstediğin değişikliği yaz, en çok 500 karakter / Write what to change, 500 characters at most")
     agent, ctx = _edit_context()
     plan, rev = _plan_snapshot()
 
@@ -1501,7 +1517,8 @@ def save_api_key(payload: dict = Body(...)):
     key = str(payload.get("key", "")).strip().strip("'\"")
     min_len = 20 if provider == "gemini" else 6
     if not key or re.search(r"\s", key) or len(key) < min_len or len(key) > 256:
-        raise HTTPException(400, "Invalid API key format")
+        raise HTTPException(400, "Anahtarın biçimi yanlış, eksiksiz kopyala / "
+                            "The key has a wrong format, copy all of it")
     lines = []
     try:
         lines = ENV_FILE.read_text(encoding="utf-8").splitlines()
@@ -1537,11 +1554,12 @@ def can_undo():
 def undo_plan():
     """Restore edit_plan.bak.json -> edit_plan.json and run the fast renderer."""
     if not EDIT_PLAN_BAK.is_file():
-        raise HTTPException(400, "No backup plan to restore")
+        raise HTTPException(400, "Geri alınacak bir şey yok / There is nothing to undo")
     if not PYTHON.exists():
-        raise HTTPException(500, f"Missing interpreter: {PYTHON}")
+        raise HTTPException(500, f"Python bulunamadı, kurulumu yinele: {PYTHON} / "
+                            f"Python is missing, run the install again: {PYTHON}")
     if RUN.info()["status"] == "running":
-        raise HTTPException(409, "A run is already in progress")
+        raise HTTPException(409, "Şu an bir iş çalışıyor, bitmesini bekle / A job is already running, wait for it")
     _need_free_outputs()
     os.replace(EDIT_PLAN_BAK, EDIT_PLAN)
     _start_process([str(PYTHON), "-u", "-c", RENDER_SNIPPET, "draft"], "rerender")
@@ -1555,28 +1573,32 @@ def rerender(payload: dict = Body(...)):
     final = bool(payload.get("final"))
     excluded = {str(x) for x in payload.get("excluded", [])}
     if not PYTHON.exists():
-        raise HTTPException(500, f"Missing interpreter: {PYTHON}")
+        raise HTTPException(500, f"Python bulunamadı, kurulumu yinele: {PYTHON} / "
+                            f"Python is missing, run the install again: {PYTHON}")
     if not EDIT_PLAN.is_file() or not MEDIA_INDEX.is_file():
-        raise HTTPException(400, "No edit plan yet - generate a draft first")
+        raise HTTPException(400, "Henüz kurgu yok, önce taslak oluştur / No edit yet, generate a draft first")
     if RUN.info()["status"] == "running":
-        raise HTTPException(409, "A run is already in progress")
+        raise HTTPException(409, "Şu an bir iş çalışıyor, bitmesini bekle / A job is already running, wait for it")
     _need_free_outputs()
     if excluded:
         try:
             plan = read_json(EDIT_PLAN)
         except (OSError, json.JSONDecodeError) as e:
-            raise HTTPException(500, f"edit_plan.json okunamadı: {e}")
+            raise HTTPException(500, f"Kurgu dosyası okunamadı: {e} / "
+                                f"The edit file (edit_plan.json) could not be read: {e}")
         known = {s.get("scene_id") for ch in plan.get("chapters", []) for s in ch.get("scenes", [])}
         missing = excluded - {str(k) for k in known}
         if missing == excluded:
-            raise HTTPException(400, "Seçilen sahneler planda bulunamadı (plan değişmiş olabilir) - sayfayı yenile")
+            raise HTTPException(400, "Seçilen sahneler artık kurguda yok, sayfayı yenile / "
+                                "The chosen scenes are no longer in the edit, refresh the page")
         chapters = []
         for ch in plan.get("chapters", []):
             ch["scenes"] = [s for s in ch.get("scenes", []) if str(s.get("scene_id")) not in excluded]
             if ch["scenes"]:
                 chapters.append(ch)
         if not chapters:
-            raise HTTPException(400, "Cannot remove every scene")
+            raise HTTPException(400, "Bütün sahneler çıkarılamaz, en az biri kalmalı / "
+                                "Not every scene can be removed, keep at least one")
         plan["chapters"] = chapters
         _back_up_plan()
         _write_json(EDIT_PLAN, plan)
@@ -1596,14 +1618,15 @@ def retry_ai_edit(payload: dict = Body(default={})):
     media_index.json (no proxies or transcription; existing tags are never rewritten). The current
     plan is backed up first, so Undo brings the previous (fallback) cut back."""
     if not PYTHON.exists():
-        raise HTTPException(500, f"Missing interpreter: {PYTHON}")
+        raise HTTPException(500, f"Python bulunamadı, kurulumu yinele: {PYTHON} / "
+                            f"Python is missing, run the install again: {PYTHON}")
     if RUN.info()["status"] == "running":
-        raise HTTPException(409, "A run is already in progress")
+        raise HTTPException(409, "Şu an bir iş çalışıyor, bitmesini bekle / A job is already running, wait for it")
     _need_free_outputs()
     clips = _read_or(MEDIA_INDEX, {}).get("clips") or {}
     if not clips:
-        raise HTTPException(400, "media_index.json bulunamadı / boş - önce bir taslak oluştur "
-                                 "(no cached media index - generate a draft first)")
+        raise HTTPException(400, "Henüz çözümlenmiş klip yok, önce taslak oluştur / "
+                                 "No analysed clips yet, generate a draft first")
     plan = _read_or(EDIT_PLAN, {}) if EDIT_PLAN.is_file() else {}
     mode = str(payload.get("mode") or plan.get("mode") or RUN.mode or "").strip()
     if not mode or "/" in mode or "\\" in mode or not (MODES_DIR / f"{mode}.json").is_file():
@@ -1626,7 +1649,7 @@ def cancel_run():
     with RUN.lock:
         proc = RUN.proc
         if RUN.status != "running" or proc is None:
-            raise HTTPException(409, "No job is running")
+            raise HTTPException(409, "Çalışan bir iş yok / There is no running job")
         RUN.cancelled = True
     _killpg(proc)
     try:
@@ -1791,7 +1814,8 @@ def _resolve_clip_file(clip_id):
                 p = ROOT / p
             if p.is_file() and p.suffix.lower() in CLIP_EXTS:
                 return p
-    raise HTTPException(404, "Clip file not found")
+    raise HTTPException(404, "Klip dosyası bulunamadı, disk takılı mı? / "
+                        "Clip file not found, is the drive connected?")
 
 
 @app.get("/api/proxy/{clip_id}")
@@ -1832,7 +1856,7 @@ def clip_frame(clip_id: str, t: float = 0.0, look: str = "none"):
             ok = _grab_frame(src, t, tmp, LOOKS[look]["filter"]) and tmp.is_file()
         if not ok:
             tmp.unlink(missing_ok=True)
-            raise HTTPException(404, "No frame at this time")
+            raise HTTPException(404, "Bu anda görüntü karesi yok / There is no frame at this time")
         os.replace(tmp, dst)
     return FileResponse(dst, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
 
@@ -1876,11 +1900,11 @@ def _safe_media(folder, filename, exts):
     """Resolve a bare filename inside `folder` (no separators / traversal) or 404."""
     if (not filename or filename != Path(filename).name or "\\" in filename or filename.startswith(".")
             or Path(filename).suffix.lower() not in exts):
-        raise HTTPException(404, "File not found")
+        raise HTTPException(404, "Dosya bulunamadı / File not found")
     base = folder.resolve()
     path = (folder / filename).resolve()
     if path.parent != base or not path.is_file():
-        raise HTTPException(404, "File not found")
+        raise HTTPException(404, "Dosya bulunamadı / File not found")
     return path
 
 
@@ -1911,7 +1935,8 @@ def _need_free_outputs():
 
 def _need_idle():
     if RUN.info()["status"] == "running":
-        raise HTTPException(409, "Bir taslak/render işi çalışıyor, bitmesini bekle / A pipeline job is running, wait for it")
+        raise HTTPException(409, "Bir taslak/render işi çalışıyor, bitmesini bekle / "
+                            "A pipeline job is running, wait for it")
 
 
 def _enrich_kit(kit):
@@ -1940,7 +1965,7 @@ def get_publish_kit():
     try:
         kit = read_json(KIT_FILE)
     except (OSError, json.JSONDecodeError) as e:
-        raise HTTPException(500, f"publish_kit.json okunamadı: {e}")
+        raise HTTPException(500, f"Yayın paketi dosyası okunamadı: {e} / The publish kit file could not be read: {e}")
     return {"exists": True, **_enrich_kit(kit)}
 
 
@@ -1977,7 +2002,7 @@ def generate_publish_kit_route():
     except FileNotFoundError as e:
         raise HTTPException(400, f"Önce bir taslak oluştur / Generate a draft first: {e}")
     except Exception as e:
-        raise HTTPException(500, f"Yayın paketi oluşturulamadı: {e}")
+        raise HTTPException(500, f"Yayın paketi oluşturulamadı: {e} / The publish kit could not be made here: {e}")
     finally:
         KIT_LOCK.release()
     return get_publish_kit()
@@ -2026,7 +2051,8 @@ def get_reels():
     try:
         data = read_json(REELS_FILE)
     except (OSError, json.JSONDecodeError) as e:
-        raise HTTPException(500, f"reels_candidates.json okunamadı: {e}")
+        raise HTTPException(500, f"Reels önerileri dosyası okunamadı: {e} / "
+                            f"The reels suggestions could not be read: {e}")
     return {"exists": True, **_enrich_reels(data)}
 
 
@@ -2045,7 +2071,7 @@ def suggest_reels_route():
     except FileNotFoundError as e:
         raise HTTPException(400, f"Önce bir taslak oluştur / Generate a draft first: {e}")
     except Exception as e:
-        raise HTTPException(500, f"Reels önerilemedi: {e}")
+        raise HTTPException(500, f"Reels önerileri hazırlanamadı: {e} / The reels suggestions could not be made: {e}")
     finally:
         REELS_LOCK.release()
     return {**get_reels(), "stale_previews_removed": removed}
@@ -2120,7 +2146,8 @@ def add_custom_reel(payload: dict = Body(...)):
         warnings.append({"code": "broll_inside", "spans": win["broll_inside"]})
     dur = b - a
     if b - a < MANUAL_MIN_SEC:  # clamped to the video end
-        raise HTTPException(400, f"Kesit en az {MANUAL_MIN_SEC:.0f} sn olmalı / Clip must be at least {MANUAL_MIN_SEC:.0f}s")
+        raise HTTPException(400, f"Kesit en az {MANUAL_MIN_SEC:.0f} sn olmalı / "
+                            f"Clip must be at least {MANUAL_MIN_SEC:.0f}s")
     if dur > MANUAL_SOFT_MAX_SEC:
         warnings.append({"code": "long", "sec": round(dur, 1)})
     text = " ".join(c["text"] for c in cues).strip()
@@ -2250,7 +2277,8 @@ def render_reel_route(payload: dict = Body(...)):
             quality=quality, custom_cues=cand.get("subtitle_cues") or None, banner_text=banner,
             banner_duration=banner_duration)
     except Exception as e:
-        raise HTTPException(500, f"Reel render hatası: {e}")
+        raise HTTPException(500, f"Reel hazırlanamadı, yeniden dene: {e} / "
+                            f"The reel could not be rendered, try again: {e}")
     finally:
         REELS_LOCK.release()
     if not res.get("ok"):
@@ -2325,7 +2353,7 @@ def get_memes():
     try:
         return _memes_payload(meme_library.list_memes(ROOT, WORKSPACE))
     except Exception as e:
-        raise HTTPException(500, f"Could not list memes: {e}")
+        raise HTTPException(500, f"Meme klasörü okunamadı: {e} / The folder of the memes could not be read: {e}")
 
 
 @app.get("/api/memes/file/{filename}")
@@ -2338,12 +2366,12 @@ def get_meme_file(filename: str, request: Request):
 def index_memes_route():
     from blocks import meme_library
     if not MEMES_LOCK.acquire(blocking=False):
-        raise HTTPException(409, "Meme indexing already in progress")
+        raise HTTPException(409, "Meme listesi zaten hazırlanıyor / The memes are already being indexed")
     try:
         items = meme_library.index_memes(ROOT, WORKSPACE, _read_or(SETTINGS_FILE, {}))
         return _memes_payload(items)
     except Exception as e:
-        raise HTTPException(500, f"Meme indexing failed: {e}")
+        raise HTTPException(500, f"Meme listesi hazırlanamadı: {e} / The list of memes could not be prepared: {e}")
     finally:
         MEMES_LOCK.release()
 
@@ -2360,7 +2388,7 @@ def open_memes_folder():
         else:
             subprocess.Popen(["xdg-open", str(folder)])
     except (OSError, AttributeError) as e:
-        raise HTTPException(500, f"Could not open folder: {e}")
+        raise HTTPException(500, f"Klasör açılamadı: {e} / The folder could not be opened on this computer: {e}")
     return {"opened": str(folder)}
 
 
@@ -2374,11 +2402,13 @@ def pick_folder(payload: dict = Body(default={})):
         try:
             r = subprocess.run(["osascript", "-e", script], capture_output=True, encoding="utf-8", errors="replace", timeout=600)
         except (OSError, subprocess.TimeoutExpired) as e:
-            raise HTTPException(500, f"Folder picker failed: {e}")
+            raise HTTPException(500, f"Klasör seçme penceresi açılamadı, yolu elle yaz: {e} / "
+                                f"The folder window could not be opened, type the path: {e}")
         if r.returncode != 0:
             if "-128" in r.stderr or "cancel" in r.stderr.lower():
                 return {"cancelled": True, "path": ""}
-            raise HTTPException(500, f"Folder picker failed: {r.stderr.strip()}")
+            raise HTTPException(500, f"Klasör seçme penceresi açılamadı, yolu elle yaz: {r.stderr.strip()} / "
+                                f"The folder window could not be opened, type the path: {r.stderr.strip()}")
         path = r.stdout.strip()
         if len(path) > 1:
             path = path.rstrip("/")
@@ -2401,11 +2431,14 @@ def pick_folder(payload: dict = Body(default={})):
                            encoding="utf-8", errors="replace",  # the child prints the chosen path
                            env={**os.environ, "PYTHONUTF8": "1"})
     except (OSError, subprocess.TimeoutExpired) as e:
-        raise HTTPException(500, f"Folder picker failed: {e}")
+        raise HTTPException(500, f"Klasör seçme penceresi açılamadı, yolu elle yaz: {e} / "
+                            f"The folder window could not be opened, type the path: {e}")
     if r.returncode == 3:
-        raise HTTPException(501, "tkinter is not available on this system; type the folder path manually.")
+        raise HTTPException(501, "Klasör seçme penceresi bu bilgisayarda açılamıyor, yolu elle yaz / "
+                            "The folder window is not available here, type the path")
     if r.returncode != 0:
-        raise HTTPException(500, f"Folder picker failed: {r.stderr.strip()}")
+        raise HTTPException(500, f"Klasör seçme penceresi açılamadı, yolu elle yaz: {r.stderr.strip()} / "
+                            f"The folder window could not be opened, type the path: {r.stderr.strip()}")
     path = r.stdout.strip()
     return {"cancelled": not path, "path": path}
 
@@ -2424,7 +2457,7 @@ def reveal_output(payload: dict = Body(...)):
         else:
             subprocess.Popen(["xdg-open", str(path.parent)])
     except OSError as e:
-        raise HTTPException(500, f"Could not open folder: {e}")
+        raise HTTPException(500, f"Klasör açılamadı: {e} / The folder could not be opened on this computer: {e}")
     folder = _project_folder()
     slug = _slug(folder.name) if folder else ""
     return {"revealed": str(path), "download_name": f"{slug}_{path.name}" if slug else path.name}
@@ -2441,7 +2474,7 @@ def open_outputs():
         else:
             subprocess.Popen(["xdg-open", str(OUTPUTS_DIR)])
     except (OSError, AttributeError) as e:
-        raise HTTPException(500, f"Could not open folder: {e}")
+        raise HTTPException(500, f"Klasör açılamadı: {e} / The folder could not be opened on this computer: {e}")
     return {"opened": str(OUTPUTS_DIR)}
 
 
@@ -2750,7 +2783,7 @@ def list_projects():
 def project_cover(pid: str):
     cover = _cover_file(_archived_project(pid))
     if cover is None:
-        raise HTTPException(404, "File not found")
+        raise HTTPException(404, "Dosya bulunamadı / File not found")
     path = _safe_media(cover.parent, cover.name, (".jpg", ".jpeg", ".png"))
     return FileResponse(path, media_type=MEDIA_TYPES[path.suffix.lower()], headers={"Cache-Control": "no-cache"})
 
@@ -2867,7 +2900,8 @@ def cache_clear(payload: dict = Body(...)):
         elif target.is_dir() and not target.is_symlink():
             shutil.rmtree(target)
     except OSError as e:
-        raise HTTPException(500, f"Silinemedi / Could not delete {kind}: {e}")
+        raise HTTPException(500, f"Silinemedi, dosya başka programda açık olabilir: {e} / "
+                            f"Could not delete, a file may be open in another program: {e}")
     return {"ok": True, "removed_files": n, "freed_bytes": b}
 
 

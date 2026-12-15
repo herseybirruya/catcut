@@ -1,4 +1,5 @@
 """UI strings (ui/index.html): every key exists in both languages, raw values never reach the page."""
+import ast
 import json
 import re
 import shutil
@@ -88,3 +89,24 @@ def test_notes_are_turkish_on_the_turkish_page_and_unknown_ones_survive():
     assert "74" in out["joined"] and " · " in out["joined"] and "speech" not in out["joined"]
     assert out["odd"] == "brand new note"
     assert out["en"] == NOTES
+
+
+def _server_messages():
+    """Text of every HTTPException in ui_server.py, "9" in place of what is filled in."""
+    tree = ast.parse((Path(__file__).resolve().parent.parent / "ui_server.py").read_text(encoding="utf-8"))
+    for n in ast.walk(tree):
+        if isinstance(n, ast.Call) and getattr(n.func, "id", "") == "HTTPException" and len(n.args) > 1:
+            parts = getattr(n.args[1], "values", [n.args[1]])
+            yield "".join(getattr(p, "value", "") if isinstance(p, ast.Constant) else "9" for p in parts)
+
+
+@node
+def test_server_errors_are_shown_in_one_language():
+    msgs = [m for m in _server_messages() if m]  # ("9": made elsewhere)
+    js = func("oneLang") + f"\nlet LANG = 'tr';\nconst M = {json.dumps(msgs)}, tr = M.map(oneLang);\n" \
+        "LANG = 'en'; console.log(JSON.stringify([tr, M.map(oneLang)]))"
+    tr, en = run_js(js)
+    # only a wrong request of a program, never a click in the UI, is answered in one language
+    ours = re.compile(r"^9|_|must be|required|[Mm]issing|Unknown|Invalid|not found$|Only voice")
+    assert [m for m, a, b in zip(msgs, tr, en) if a == b and not ours.search(m)] == []
+    assert [b for a, b in zip(tr, en) if a != b and re.search("[çğıöşüÇĞİÖŞÜ]", b)] == []

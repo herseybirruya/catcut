@@ -1001,6 +1001,7 @@ const L = {
   sw_done: ["Görüntü değişti. Videoda görmek için değişiklikleri renderla.", "Footage swapped. Render the changes to see it."],
   pj_sum: ["📁 Önceki projeler ({0})", "📁 Earlier projects ({0})"], pj_open: ["Aç", "Open"], pj_name: ["Adını değiştir", "Rename"],
   pj_name_q: ["Projenin yeni adı:", "New name of the project:"], pj_meta: ["{0} sahne", "{0} scenes"], pj_4k: ["4K hazır", "4K ready"],
+  marks_lost: ["Çıkarmak için işaretlediğin {0} sahnenin işareti kaybolur.", "Your “remove” marks on {0} scene(s) will be lost."],
   pj_confirm: ["“{0}” açılsın mı?\n\nEkrandaki proje silinmez, önceki projeler arasına taşınır.", "Open “{0}”?\n\nThe project on screen is not deleted, it moves to the earlier projects."],
   pj_opened: ["“{0}” açıldı, kaldığın yerden devam edebilirsin.", "“{0}” is open, carry on where you left off."],
   pj_render: ["Video kurgudan eski olabilir; gerekirse yeniden render al.", "The video may be older than the edit; render again if needed."],
@@ -1737,7 +1738,7 @@ $("projs").addEventListener("click", async (e) => {
     try { await post("/api/projects/rename", { id: p.id, name }); } catch (err) { errToast(err); }
     return loadProjects();
   }
-  if (plan.chapters.length && !confirm(t("pj_confirm", p.name))) return;
+  if (plan.chapters.length && !confirm(t("pj_confirm", p.name) + marksNote())) return;
   npBusy = true; npBtnState();
   try {
     const r = await post("/api/projects/open", { id: p.id });
@@ -1778,7 +1779,7 @@ $("pick-folder-btn").addEventListener("click", async () => {
 });
 $("new-proj-btn").addEventListener("click", async () => {
   if (npBusy) return;
-  if (!confirm(t("np_confirm"))) { toast(t("np_cancel"), "info"); return; }
+  if (!confirm(t("np_confirm") + marksNote())) { toast(t("np_cancel"), "info"); return; }
   npBusy = true; npBtnState();
   try {
     const r = await post("/api/project/reset", { input_folder: $("folder").value.trim() });
@@ -2071,6 +2072,9 @@ $("final-btn").addEventListener("click", async () => {
 // `plan` = current edit_plan.json (may hold un-rendered edits); `playPlan` = plan the
 // currently shown video was rendered from (used for "now playing" timeline mapping).
 let plan = { chapters: [] }, playPlan = { chapters: [] }, excluded = new Set(), pendingEdits = 0, lookFrom = null;
+// "Remove" marks live on this page only, until the next render
+const marksNote = () => excluded.size ? "\n\n" + t("marks_lost", excluded.size) : "";
+window.addEventListener("beforeunload", (e) => { if (excluded.size) e.preventDefault(); });
 const pendingCount = () => excluded.size + pendingEdits;
 let planLoad = 0, planReset = false;
 async function loadPlan(keepPending = false) {
