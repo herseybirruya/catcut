@@ -2322,6 +2322,9 @@ function revCount() {
 $("rev-ex").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { $("rev-in").value = b.textContent; $("rev-form").requestSubmit(); } });
 $("rev-form").addEventListener("submit", async (e) => {
   e.preventDefault();
+  // "this scene" is the one being watched; its number is written into the box so it can be checked
+  const no = plan ? plan.chapters.flatMap(c => c.scenes).filter(s => s.role !== "intro" && s.role !== "outro").findIndex(s => s.scene_id === nowId) + 1 : 0;
+  if (no) $("rev-in").value = $("rev-in").value.replace(/(^|\s)[bBşŞ]u sahne(?!ler)/, `$1${no}. sahne`).replace(/\bthis scene\b/i, `scene ${no}`);
   const text = $("rev-in").value.trim(); if (!text || revBusy) return;
   revBusy = true; rev = null; renderRev();
   try { rev = await post("/api/revise", { text, language: LANG }); } catch (err) { errToast(err); }

@@ -423,6 +423,9 @@ CARDINALS = {w: n for n, pair in enumerate((
 ORDINALS = {w: n for n, pair in enumerate((
     "birinci", "ikinci second", "ucuncu third", "dorduncu fourth", "besinci fifth", "altinci sixth",
     "yedinci seventh", "sekizinci eighth", "dokuzuncu ninth", "onuncu tenth"), 1) for w in pair.split()}
+TENS = {"on": 10, "yirmi": 20, "otuz": 30, "kirk": 40, "elli": 50, "altmis": 60, "yetmis": 70, "seksen": 80, "doksan": 90}
+ORDINALS |= {w: n for w, n in zip(("yirminci", "otuzuncu", "kirkinci", "ellinci", "altmisinci", "yetmisinci", "sekseninci",
+                                   "doksaninci"), range(20, 100, 10))}
 # Common Turkish endings in any order, or an English plural: tekneli, teknelerin, boats.
 ENDING = r"(?=.{0,12}$)(?:l[ae]r|l[iu]|[iu]m|s?[iu]|n?[iu]n|[yn]?[ae]|n?[dt][ae]n?|y?l[ae]|ki|s)*"
 # Verb endings that still mean "do it": silin, silelim, siler misin, silebilir misin - never silme.
@@ -439,7 +442,9 @@ SHORTEN_VIDEO = (
     rf"(?:cut|shorten|reduce|trim|get|bring) (?:the |this )?(?:whole |entire )?(?:video|draft|it)"
     rf"(?: down)? to {TIME}")
 TRIM_SCENE = (rf"(.*{SCENE}) {TIME}{DOWN_TO}",
-              rf"(?:trim|shorten|cut|reduce) (.*{SCENE}(?: #?\d+)?) to {TIME}")
+              rf"(?:trim|shorten|cut|reduce) (.*{SCENE}(?: #?\d+)?) to {TIME}",
+              rf"(.*{SCENE}) {TIME} (?:yap{ASK}|olsun)", rf"make ({SCENE} #?\d+) {TIME}(?: long)?",
+              rf"({SCENE} #?\d+) should be {TIME}(?: long)?")
 VIDEO = r"(?:bu |this |the )?(?:videoyu|videodan|taslagi|filmi|video|draft)"
 SHORTEN_VIDEO_BY = (rf"{VIDEO} {TIME} (?:kisalt|kirp|kes){ASK}", rf"(?:shorten|cut|trim) {VIDEO} by {TIME}")
 HALVE_VIDEO = rf"{VIDEO} yari(?:ya|sina) (?:indir|dusur|kisalt){ASK}|(?:cut|shorten) {VIDEO} (?:in|to|by) half"
@@ -583,6 +588,18 @@ def _has_topic(tags, words):
     """A tag names the topic when it contains one of its words as a whole word (night_market)."""
     texts = [f" {_fold(t).replace('_', ' ')} " for t in tags or []]
     return any(f" {w}{end} " in t for t in texts for w in words for end in ("", "s"))
+
+
+def _spans(s, count):
+    """"#5 sahneden sonrasini sil" -> "#6-#9 sahneleri sil": everything after, before or between."""
+    rest = r"(?:si|sini|ki (?:her seyi|(?:(?:tum|butun) )?(?:sahneler|klipler)i?))"
+    thing = r"(?:everything|(?:all )?(?:the )?(?:other )?(?:scenes|clips))"
+    s = re.sub(rf"#(\d+) {SCENE}(?<=[dt][ae]n) sonra{rest}", lambda m: f"#{int(m[1]) + 1}-#{max(count, int(m[1]) + 1)} sahneleri", s)
+    s = re.sub(rf"#(\d+) {SCENE}(?<=[dt][ae]n) once{rest}", lambda m: f"#1-#{int(m[1]) - 1} sahneleri", s)
+    s = re.sub(rf"{thing} after {SCENE} #?(\d+)", lambda m: f"scenes {int(m[1]) + 1}-{max(count, int(m[1]) + 1)}", s)
+    s = re.sub(rf"{thing} before {SCENE} #?(\d+)", lambda m: f"scenes 1-{int(m[1]) - 1}", s)
+    s = re.sub(rf"#(\d+) {SCENE}(?<=[dt][ae]n) #(\d+) {SCENE}(?<=y[ae]) kadar(?: olan)?(?: {SCENE})?", r"#\1-#\2 sahneleri", s)
+    return re.sub(rf"#?(\d+)(?: ile | ve | ?- ?)#?(\d+) aras(?:i|ini|indaki(?:leri)?)(?: {SCENE})?(?= )", r"#\1-#\2 sahneleri", s)
 
 
 def _named_scenes(subject, plan):
@@ -732,6 +749,8 @@ def _plain(text):
 def _with_hashes(s):
     """Every way to write a scene number ("3.", "3uncu", "3rd", "ucuncu", "third") becomes "#3"."""
     s = re.sub(r"(\d+)(?:\.(?!\d)|(?:[iu]?nc[iu]|st|nd|rd|th)\b)", r"#\1", s)
+    s = re.sub(rf"\b({'|'.join(TENS)}) ?({'|'.join(w for w, n in ORDINALS.items() if n < 10 and w.endswith(('ci', 'cu')))})\b",
+               lambda m: f"#{TENS[m[1]] + ORDINALS[m[2]]}", s)  # "on besinci"
     words = s.split()
     return " ".join(f"#{ORDINALS[w]}" if w in ORDINALS and not (w == "second" and prev[-1:].isdigit()) else w
                     for prev, w in zip([""] + words, words))  # "3 second" is a length
@@ -757,7 +776,7 @@ def parse_request(text, plan, ctx):
             return _shorten_video(plan, _total(plan) - _seconds(*m.groups()), ctx)
     if re.fullmatch(HALVE_VIDEO, s):
         return _shorten_video(plan, _total(plan) / 2, ctx)
-    s = _with_hashes(s)
+    s = _spans(_with_hashes(s), len(_story(plan)))
     found = _parse_extras(s, plan, ctx)
     if found is not None:
         return found, None

@@ -113,7 +113,8 @@ def test_common_requests_need_no_ai(ai, text, order):
     "3. sahneyi yakınlaştırmadan yap", "3. sahneyi yakınlaştırmasız yap", "3. sahneyi yakınlaştırma efektsiz yap",
     "3. sahneyi ses bozmadan yap", "3. sahneyi beğenmedim yap", "3. sahneye patika ekle", "3. sahneye ses ekle",
     "3. sahneye ses ver", "3. sahneye başlık ekle: Gece Pazarı ve 5. sahneyi sil", "3. sahneye ekle: yakınlaştırma",
-    "cut scene 5 to 3", "shorten scene 5 to 3", "3. sahneyi biraz öne al",
+    "5. sahneden sonra 3. sahneyi sil", "5. sahneden sonraki sahneyi biraz sil", "3 ile 5 arasını kısalt ve 2. sahneyi sil",
+    "5. sahneyi 3 saniye sonra sil", "cut scene 5 to 3", "shorten scene 5 to 3", "3. sahneyi biraz öne al",
     "müziği sil", "tekneyi sil", "3. sahneyi sil ama müzik kalsın", "ayna sahnelerini sil", "çatı sahnelerini sil"])
 def test_half_understood_requests_go_to_the_ai_never_guessed(ai, text):
     assert ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {})) is None
@@ -207,6 +208,38 @@ def test_effects_and_titles_are_removed_by_a_sentence(ai):
     _apply(_ask("5. sahnenin başlığını sil").json())
     assert "caption" not in scene()
     assert _order() == ALL                       # "sil" removed the title, never the scene
+
+
+@pytest.mark.parametrize("text, order", [
+    ("5. sahneden sonrasını sil", _without("road", "bye")), ("5. sahneden sonraki sahneleri sil", _without("road", "bye")),
+    ("3. sahneden öncesini çıkar", _without("boat", "t1")), ("delete everything after scene 5", _without("road", "bye")),
+    ("remove all the scenes before scene 3", _without("boat", "t1")),
+    ("3. sahneden 5. sahneye kadar sil", _without("sun1", "t2", "sun2")), ("3 ile 5 arasını sil", _without("sun1", "t2", "sun2")),
+    ("2-3 arası sahneleri çıkar", _without("t1", "sun1")), ("beşinci ve altıncı sahneleri sil", _without("sun2", "road")),
+])
+def test_everything_before_after_or_between(ai, text, order):
+    d = _ask(text).json()
+    assert d["source"] == "local", d
+    _apply(d)
+    assert _order() == order
+
+
+@pytest.mark.parametrize("text, number", [("on beşinci sahneyi", 15), ("onbeşinci sahneyi", 15), ("yirmi üçüncü sahneyi", 23),
+                                          ("yirminci sahneyi", 20), ("kırk birinci sahneyi", 41), ("onuncu sahneyi", 10)])
+def test_big_numbers_in_words(text, number):
+    assert ra._scene_numbers(ra._with_hashes(ra._plain(text)), 50) == [number]
+
+
+@pytest.mark.parametrize("text", ["5. sahneyi 3 saniye yap", "5. sahne 3 saniye olsun", "make scene 5 3 seconds long",
+                                  "scene 5 should be 3 seconds"])
+def test_a_scene_gets_a_length(ai, text):
+    d = _ask(text).json()
+    assert d["source"] == "local" and [c["patch"]["duration"] for c in d["changes"]] == [3]
+
+
+def test_there_is_nothing_after_the_last_scene(ai):
+    d = _ask("7. sahneden sonrasını sil").json()
+    assert d["source"] == "local" and not d["changes"] and "7 sahne" in d["note"][0]
 
 
 def test_places_are_swapped_completely_or_not_at_all():
