@@ -62,7 +62,7 @@ from blocks.publish_kit import (LANG_NAMES, ai_failure_note, block_cfg, build_ti
                                 fmt_ts, gemini_json, load_channel_dna, load_inputs,
                                 load_playbook, load_settings, primary_language, sync_notes,
                                 timed_words, timeline_speech)
-from blocks.renderer import _h264_encoder  # noqa: E402  (shared cross-platform encoder probe)
+from blocks.renderer import CAPTION_S, _h264_encoder  # noqa: E402  (shared cross-platform encoder probe)
 
 # Read from settings["reels_maker"]; auto-rendered by the UI settings drawer.
 SETTINGS_SCHEMA = {
@@ -583,7 +583,7 @@ def clean_reel_window(workspace_dir, start_sec, end_sec, settings=None, min_sec=
     With settings reels_maker.skip_standalone_broll on (default), leading / trailing B-roll is
     trimmed off as long as `min_sec` remain (mid-window B-roll is never spliced out - it is
     reported in `broll_inside` so the caller can warn). Returns {"start_sec", "end_sec",
-    "trimmed_lead", "trimmed_tail", "broll_inside": [[t0, t1], ...], "enabled"}."""
+    "trimmed_lead", "trimmed_tail", "broll_inside": [[t0, t1], ...], "enabled", "timeline"}."""
     settings = settings if settings is not None else load_settings()
     cfg = block_cfg(settings, "reels_maker", SETTINGS_SCHEMA)
     a, b = float(start_sec), float(end_sec)
@@ -596,6 +596,7 @@ def clean_reel_window(workspace_dir, start_sec, end_sec, settings=None, min_sec=
             timeline = build_timeline(plan, settings)
         except Exception:  # no / unreadable plan: nothing to check against
             timeline = []
+    out["timeline"] = timeline
     if not timeline:
         return out
     if out["enabled"]:
@@ -1132,6 +1133,13 @@ def render_reel(workspace_dir, start_sec, end_sec, output_name, framing=DEFAULT_
         warnings.append("standalone music-only B-roll inside the reel at "
                         + ", ".join(f"{fmt_ts(x)}-{fmt_ts(y)}" for x, y in win["broll_inside"])
                         + " - viewers may swipe when the talking stops; consider a tighter range")
+    if framing == "crop":
+        gap, longest = CAPTION_S[:2]
+        cut = [f'"{sc["caption"]}"' for sc in win["timeline"] if sc.get("caption")
+               and _overlap(start, end, sc["t0"] + gap, min(sc["t1"], sc["t0"] + gap + longest))]
+        if cut:
+            warnings.append("on-screen text is cut off at the sides of a full-screen reel: "
+                            + ", ".join(cut))
     if custom_cues is not None and lead > 0:  # cues were timed against the untrimmed start
         custom_cues = [(a - lead, b - lead, t) for a, b, t in normalize_cues(custom_cues)[0]
                        if b - lead > 0.1]  # cues on the trimmed-off lead vanish quietly

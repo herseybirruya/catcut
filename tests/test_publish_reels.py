@@ -478,3 +478,20 @@ def test_captions_endpoint_names_the_file_and_tells_when_the_edit_is_newer(ws, m
     assert r["filename"] == "tayland_gunu_tr.srt" and "Merhaba dünya." in r["text"] and not r["stale"]
     monkeypatch.setattr(publish_kit, "ffprobe_duration", lambda p: 20.0)
     assert client.get("/api/captions").json()["stale"]
+
+
+def test_full_screen_reel_says_when_on_screen_text_is_cut_off(ws, monkeypatch):
+    _render_setup(ws, monkeypatch, rc=0)
+    scene = {"scene_id": "s1", "clip_id": "a", "role": "a_roll", "start": 0.0, "end": 20.0}
+    titled = {**scene, "scene_id": "s2", "caption": {"text": "Varış günü", "style": "title"}}
+    (ws / "edit_plan.json").write_text(json.dumps(
+        {"chapters": [{"chapter_id": 1, "scenes": [scene, titled]}]}), encoding="utf-8")
+    (ws / "media_index.json").write_text('{"clips": {}}', encoding="utf-8")
+
+    def notes(a, b, framing):
+        res = reels_maker.render_reel(ws, a, b, "reel_01", framing=framing, burn_subtitles=False,
+                                      settings={})
+        return [n for n in res["warnings"] if n.startswith("on-screen text")]
+    assert notes(0, 30, "crop") == [
+        'on-screen text is cut off at the sides of a full-screen reel: "Varış günü"']
+    assert notes(0, 30, "blur_fill") == [] and notes(0, 19, "crop") == []

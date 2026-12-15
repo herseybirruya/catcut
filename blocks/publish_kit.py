@@ -224,7 +224,7 @@ def build_timeline(plan, settings):
                 "role": s.get("role"), "src_start": s["start"], "src_end": s["end"],
                 "t0": t, "t1": t + length, "tags": s.get("tags", []),
                 "key_shot": s.get("key_shot"), "muted": bool(s.get("mute_original_audio")),
-                "overlays": overlays})
+                "caption": (renderer._scene_caption(s) or ("",))[0], "overlays": overlays})
             t += length
             meme = renderer._scene_meme(s, meme_cap, image_sec)
             if meme and not renderer._is_image(meme[0]) and not renderer._is_audio(meme[0]):
