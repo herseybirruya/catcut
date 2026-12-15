@@ -547,3 +547,11 @@ def test_the_dot_of_an_ordinal_number_does_not_end_a_sentence():
     assert split("Otel 250. Yemek 90.") == ["Otel 250.", "Yemek 90."]
     chunks = reels_maker._chunk_words("Bugün Phuket'te 3. günümüz çok güzel.".split())
     assert not any(c[-1] == "3." for c in chunks) and sum(chunks, []) == "Bugün Phuket'te 3. günümüz çok güzel.".split()
+
+
+@pytest.mark.parametrize("title, want", [
+    ("Tayland gezisi 3. gün gece pazarı turu", "Tayland gezisi 3. gün gece pazarı"),
+    ("Dr. Ali ve St. George kilisesi gezisi burada", "Dr. Ali ve St. George kilisesi"),
+    ("Pazar çok kalabalıktı. Sonra eve döndük hemen", "Pazar çok kalabalıktı")])
+def test_a_shortened_banner_does_not_end_at_an_ordinal_or_abbreviation(title, want):
+    assert reels_maker._hook_banner(title) == want

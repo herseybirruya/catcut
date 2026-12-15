@@ -223,7 +223,8 @@ def _hook_banner(text, fallback=""):
         out = words(fallback) or out
     kept = out[:BANNER_WORDS[1]]
     if len(out) > len(kept):  # shortened: end at the last comma or full stop, not inside a phrase
-        ends = [i for i, w in enumerate(kept, 1) if w[-1] in ".,!?" and i >= BANNER_WORDS[0]]
+        ends = [i for i, w in enumerate(kept, 1) if w[-1] in ".,!?" and i >= BANNER_WORDS[0]
+                and not re.fullmatch(r"\d+\.|\w{1,3}\.", w)]  # "3. gün", "St. George"
         kept = kept[:ends[-1]] if ends else kept
     return " ".join(kept).rstrip(".,;:!-— ")
 
