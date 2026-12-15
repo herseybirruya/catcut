@@ -216,7 +216,7 @@ def run(settings, mode, input_dir, workspace, index):
 def cleanup(workspace):
     """One-click proxy cleanup: delete proxies and drop their paths from the index."""
     proxy_dir = Path(workspace) / "proxies"
-    for p in proxy_dir.glob("*.mp4"):
+    for p in [*proxy_dir.glob("*.mp4"), *proxy_dir.glob("frames/*.jpg")]:  # + scene card frames
         p.unlink()
     idx_path = Path(workspace) / "media_index.json"
     if idx_path.exists():

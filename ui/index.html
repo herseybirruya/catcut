@@ -14,7 +14,9 @@
     --accent: var(--coral); --glow: rgba(232, 93, 74, .28);
     --ok: #5cc98f; --err: #ff6b7a; --run: #e85d4a; --idle: #a397ad;
   }
-  html { font-size: 100%; }
+  html { font-size: 100%; color-scheme: dark; scrollbar-color: #3a2f45 transparent; }
+  :focus-visible { outline: 2px solid var(--coral); outline-offset: 2px; }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
   html[data-fs="1"] { font-size: 118%; }
   html[data-fs="2"] { font-size: 138%; }
   * { box-sizing: border-box; }
@@ -242,6 +244,7 @@
   .chap h3 span { color: var(--muted); font-weight: 400; font-size: 0.75rem; margin-left: 6px; }
   .scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
   .scene { background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; transition: opacity .15s; }
+  .scene .sthumb { display: block; width: calc(100% + 24px); margin: -10px -12px 4px; aspect-ratio: 16/9; object-fit: cover; border-radius: 11px 11px 0 0; background: #0d0910; cursor: pointer; }
   .scene.off { opacity: .35; }
   .scene.off .txt { text-decoration: line-through; }
   .scene .top { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--muted); }
@@ -1797,13 +1800,17 @@ function renderScenes() {
       const locked = sc.role === "intro" || sc.role === "outro";
       el.dataset.ci = ci; el.dataset.si = si;
       const text = sc.preview || sc.tags.map(t => "#" + t).join(" ") || "—";
-      el.innerHTML = `<div class="top">${locked ? "" : `<span class="grip" title="${esc(t("dd_handle"))}">⋮⋮</span>`}<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span><span>${sc.duration}s</span><span style="margin-left:auto">${sugBadge(sc)}${fxBadges(sc)}${sc.muted ? "🔇" : "🔊"}</span><button class="pbtn" title="${esc(t("preview_t"))}">▶</button></div>
+      el.innerHTML = `<img class="sthumb" loading="lazy" decoding="async" draggable="false" alt="" src="/api/frame/${encodeURIComponent(sc.clip_id)}?t=${((sc.clip_start + sc.clip_end) / 2).toFixed(1)}">
+        <div class="top">${locked ? "" : `<span class="grip" title="${esc(t("dd_handle"))}">⋮⋮</span>`}<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span><span>${sc.duration}s</span><span style="margin-left:auto">${sugBadge(sc)}${fxBadges(sc)}${sc.muted ? "🔇" : "🔊"}</span><button class="pbtn" title="${esc(t("preview_t"))}">▶</button></div>
         <div class="txt">${esc(text)}</div>
         <button class="rm">${excluded.has(sc.scene_id) ? t("undo_back") : t("remove")}</button>`;
       const label = `${t("chapter")} ${ch.chapter_id} · ${sc.type} · ${sc.clip_start.toFixed(1)}–${sc.clip_end.toFixed(1)}s`;
       el.querySelector(".pbtn").addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
       const sb = el.querySelector(".sugb");
       if (sb) sb.addEventListener("click", (e) => { e.stopPropagation(); applySuggestion(ci, si, sc, sb); });
+      const th = el.querySelector(".sthumb");
+      th.addEventListener("error", () => th.remove());   // no frame: the card simply stays text-only
+      th.addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
       el.querySelector(".txt").style.cursor = "pointer";
       el.querySelector(".txt").addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
       el.querySelector(".rm").addEventListener("click", () => {
