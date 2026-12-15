@@ -104,6 +104,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 import unicodedata
 from pathlib import Path
 
@@ -1005,12 +1006,15 @@ def _stage(cur, nxt, step, label):
 def _move(src, dst):
     """Put a finished file in place of the old one; False (old file kept) if that fails, e.g.
     the old file is open in a player on Windows."""
-    try:
-        src.replace(dst)
-        return True
-    except OSError as e:
-        print(f"[renderer] could not replace {dst.name}: {e}")
-        return False
+    for wait in (0.2, 0.5, 1.0, None):  # a virus scanner lets go of a fresh file in a moment
+        try:
+            src.replace(dst)
+            return True
+        except OSError as e:
+            if wait is None or not isinstance(e, PermissionError):
+                print(f"[renderer] could not replace {dst.name}: {e}")
+                return False
+            time.sleep(wait)
 
 
 # ---------------------------------------------------------------- chapter cache ------------

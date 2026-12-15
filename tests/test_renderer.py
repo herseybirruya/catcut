@@ -852,3 +852,19 @@ def test_failed_caption_keeps_the_effects_of_its_scene(project, monkeypatch, cap
     renderer.run(SETTINGS, {}, None, ws, index)
     assert done == [["punch_in"]]
     assert "rendered without: caption on s0\n" in capsys.readouterr().out
+
+
+def test_output_held_open_for_a_moment_is_still_replaced(tmp_path, monkeypatch):
+    """Windows: a virus scanner or the indexer keeps a fresh file open for a fraction of a second."""
+    src, dst, tries = tmp_path / "new", tmp_path / "old", []
+    _write(src), _write(dst, b"old")
+    real = Path.replace
+
+    def replace(self, target):
+        tries.append(1)
+        if len(tries) < 3:
+            raise PermissionError("in use")
+        return real(self, target)
+    monkeypatch.setattr(renderer.time, "sleep", lambda s: None, raising=False)
+    monkeypatch.setattr(Path, "replace", replace)
+    assert renderer._move(src, dst) and dst.read_bytes() == b"new"
