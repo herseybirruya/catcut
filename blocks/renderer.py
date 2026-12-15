@@ -639,6 +639,8 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
         k = sum(1 for x in inputs if x == "-i")
         s_in, s_flt, sx, sy = _sticker_chain(k, spath, soff, sdur, w, h, fps)
         inputs += s_in
+        if like:  # its corner is taken: the picture goes to the left
+            sx = f"W-w-({sx})"
         fc += [s_flt, f"[{last}][s{k}]overlay=x={sx}:y={sy}:eof_action=pass:"
                       f"enable='between(t,{soff:.3f},{soff + sdur:.3f})'[st{n}]"]
         last = f"st{n}"

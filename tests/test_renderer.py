@@ -848,6 +848,12 @@ def test_paw_presses_the_like_button_in_the_corner(monkeypatch):
         assert f"*{speed:.4f}+{off:.3f}/TB" in g[i - 1]
 
 
+def test_image_meme_leaves_the_corner_to_the_paw(monkeypatch):
+    meme = [("m.png", 1.0, 2.0)]
+    assert "overlay=x=W-w-" in _graph(monkeypatch, 5.0, stickers=meme)
+    assert "overlay=x=W-w-(W-w-" in _graph(monkeypatch, 5.0, stickers=meme, like=renderer._like_file())
+
+
 def test_missing_paw_is_said_and_the_scene_stays(project, tmp_path, monkeypatch, capsys):
     ws, out, index = project
     calls = []
