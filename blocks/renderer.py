@@ -1322,6 +1322,15 @@ def run(settings, mode, input_dir, workspace, index):
             if caption:
                 job["caption"] = (*caption, _caption_font(caption[0]))
             jobs.append(job)
+        run = []
+        for j in [*jobs, None]:  # scenery too short for music (_music_spans) keeps its own sound too
+            if j and j["mute"]:
+                run.append(j)
+            if run and (not j or not j["mute"] or j.get("meme")):
+                if sum(x["length"] for x in run) < MUSIC_MIN_S:
+                    for x in run:
+                        x["mute"] = False
+                run = []
         trim = trims.get(track, (0.0, None))
         key = _chapter_hash([{k: v for k, v in j.items() if k != "scene_id"} for j in jobs],
                             track, {**render_key, "music_trim": trim})

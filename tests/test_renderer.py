@@ -598,7 +598,7 @@ def test_edit_only_renders_the_changed_scene(project, rendered, monkeypatch):
     {"overlays": [{"clip_id": "b", "clip_start": 0.0, "offset_sec": 0.5, "duration": 1.0}]}])
 def test_every_scene_input_is_part_of_its_key(project, music, rendered, change):
     ws, out, index = project
-    _many(ws)
+    _many(ws, end=4.0)
     renderer.run(SETTINGS, {}, None, ws, index)
     rendered.clear()
     _edit(ws, lambda chs: chs[0]["scenes"][0].update(change))
@@ -1003,8 +1003,22 @@ def test_scenery_is_only_muted_when_music_takes_its_place(project, music, monkey
     muted = []
     monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, w, h, fps, rate, mute, *a, **k:
                         muted.append(mute) or _write(dst) and length)
-    _plan(ws, 1, mute_original_audio=True, role="b_roll")
+    _plan(ws, 1, mute_original_audio=True, role="b_roll", end=4.0)
     renderer.run(SETTINGS, {}, None, ws, index)
     (ws / "audio_plan.json").unlink()  # no song: a silent video helps nobody
     renderer.run(SETTINGS, {}, None, ws, index)
     assert muted == [True, False]
+
+
+def test_scenery_too_short_for_music_is_not_silent(project, music, monkeypatch):
+    ws, _, index = project
+    muted = []
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, w, h, fps, rate, mute, *a, **k:
+                        muted.append(mute) or _write(dst) and length)
+    talk, view = {"clip_id": "a", "start": 0.0, "end": 5.0, "role": "a_roll"}, {
+        "clip_id": "b", "start": 0.0, "end": 2.5, "role": "b_roll", "mute_original_audio": True}
+    scenes = [talk, view, talk, view, {**view, "start": 5.0, "end": 7.5}, talk]
+    (ws / "edit_plan.json").write_text(json.dumps({"chapters": [{"chapter_id": 1, "scenes": [
+        {**s, "start": s["start"] + i, "end": s["end"] + i, "scene_id": f"s{i}"} for i, s in enumerate(scenes)]}]}), encoding="utf-8")
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert muted == [False, False, False, True, True, False]  # 2.5 s alone; 5 s together get the song
