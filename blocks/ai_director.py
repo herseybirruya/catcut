@@ -2071,10 +2071,21 @@ def run(settings, mode, input_dir, workspace, index):
         raw, source = _fallback(summary, cfg, preferred, split_s, vlog), "fallback"
 
     has_intro = intro_dur is not None
-    chapters = _clean(raw, index, cfg, speech, use_speech, single, has_intro)
+    try:
+        chapters = _clean(raw, index, cfg, speech, use_speech, single, has_intro)
+    except Exception as e:  # malformed AI answer: a draft is still always produced
+        if source != "ai":
+            raise
+        chapters, fallback_reason = [], f"AI plan could not be read ({_safe_reason(e)})"
+    if chapters and source == "ai":
+        planned = sum(len(ch.get("scenes", [])) for ch in raw.get("chapters", []))
+        dropped = planned - sum(len(ch["scenes"]) for ch in chapters)
+        if dropped:
+            print(f"[ai_director] WARNING: {dropped} of {planned} AI scene(s) dropped (unknown "
+                  f"clip ids, too short or reused footage)")
     if not chapters and source == "ai":
-        fallback_reason = ("AI plan had no valid scenes after validation (unknown clip ids or "
-                           "invalid time ranges)")
+        fallback_reason = fallback_reason or ("AI plan had no valid scenes after validation "
+                                              "(unknown clip ids or invalid time ranges)")
         print(f"[ai_director] WARNING: {fallback_reason}; using deterministic fallback")
         chapters = _clean(_fallback(summary, cfg, preferred, split_s, vlog), index, cfg, speech,
                           use_speech, single, has_intro)
@@ -2192,8 +2203,10 @@ def run(settings, mode, input_dir, workspace, index):
         plan["effect_suggestions"] = {"scenes": n_sugg, "source": "transcript"}
         print(f"[ai_director] effect suggestions: {n_sugg} comic/emphatic moment(s) "
               f"(shown as optional badges, not applied)")
-    (Path(workspace) / "edit_plan.json").write_text(
-        json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
+    plan_path = Path(workspace) / "edit_plan.json"
+    tmp = plan_path.with_suffix(".json.tmp")  # atomic: a kill mid-write never leaves half a plan
+    tmp.write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, plan_path)
     for ch in plan["chapters"]:
         print(f"[ai_director] chapter {ch['chapter_id']}: '{ch['title']}' "
               f"{len(ch['scenes'])} scenes, {_secs(ch['scenes']) / 60:.1f} min")

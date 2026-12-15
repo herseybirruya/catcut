@@ -17,6 +17,7 @@ from .base_provider import QUALITY_FLAGS, SCENE_ROLES, BaseProvider
 ROOT = Path(__file__).resolve().parent.parent
 DEFAULT_MODEL = "gemini-2.5-flash"
 INLINE_LIMIT = 15 * 1024 * 1024  # larger proxies go through the Files API
+UPLOAD_PROCESSING_TIMEOUT_S = 300  # give up on an upload stuck in PROCESSING after this
 
 PRIVACY_TAGS = ("child_visible", "plate_visible")
 
@@ -106,6 +107,12 @@ _TRANSIENT_CODES = {500, 502, 503, 504}
 _TRANSIENT_RE = re.compile(r"\b(500|502|503|504)\b|UNAVAILABLE|DEADLINE_EXCEEDED|overloaded|"
                            r"high demand|try again later", re.I)
 _TRANSIENT_TYPES_RE = re.compile(r"Timeout|Connect|RemoteProtocol|ServerError", re.I)
+# Invalid / revoked / not-permitted key: the next key may still work.
+_BAD_KEY_RE = re.compile(r"API.?key|PERMISSION_DENIED|UNAUTHENTICATED", re.I)
+
+
+def _is_bad_key(e):
+    return getattr(e, "code", None) in (400, 401, 403) and bool(_BAD_KEY_RE.search(str(e)))
 
 
 def _is_transient(e):
@@ -210,7 +217,7 @@ class GeminiProvider(BaseProvider):
         same key, quota/rate-limit errors rotate keys, then back off."""
         n, model = len(self._keys), model or self.model
         hard = self._hard.setdefault(model, set())
-        last = None
+        last = rejected = None
         for rnd in range(BACKOFF_ROUNDS + 1):
             soft_delay = None
             start = self._idx
@@ -224,6 +231,10 @@ class GeminiProvider(BaseProvider):
                 try:
                     return self._call_transient(fn, self._client_at(i), model)
                 except Exception as e:
+                    if _is_bad_key(e):
+                        rejected = e
+                        print(f"[gemini] API key #{i + 1}/{n} rejected (invalid or no permission)")
+                        continue
                     if not _is_rate_limit(e):
                         raise
                     last, msg = e, str(e)
@@ -241,6 +252,8 @@ class GeminiProvider(BaseProvider):
             print(f"[gemini] All {n} API key(s) rate-limited; retrying in {wait:.0f}s "
                   f"(round {rnd + 1}/{BACKOFF_ROUNDS})")
             time.sleep(wait)
+        if last is None and rejected is not None:
+            raise rejected   # every key was rejected: not a quota problem
         detail = self._scrub(str(last).splitlines()[0][:200]) if last else "no usable key"
         raise RuntimeError(
             f"Gemini quota/rate limit reached on all {n} API key(s) for {model} (429 "
@@ -254,7 +267,15 @@ class GeminiProvider(BaseProvider):
         if path.stat().st_size <= INLINE_LIMIT:
             return types.Part.from_bytes(data=path.read_bytes(), mime_type="video/mp4"), None
         f = client.files.upload(file=str(path), config={"mime_type": "video/mp4"})
+        deadline = time.monotonic() + UPLOAD_PROCESSING_TIMEOUT_S
         while f.state and f.state.name == "PROCESSING":
+            if time.monotonic() >= deadline:
+                try:
+                    client.files.delete(name=f.name)
+                except Exception:
+                    pass
+                raise RuntimeError(f"Gemini video processing timed out after "
+                                   f"{UPLOAD_PROCESSING_TIMEOUT_S}s")
             time.sleep(2)
             f = client.files.get(name=f.name)
         if f.state and f.state.name == "FAILED":
@@ -294,7 +315,15 @@ class GeminiProvider(BaseProvider):
                         pass
 
         resp = self._with_rotation(call)
-        data = json.loads(resp.text)
+        try:
+            text = resp.text or ""
+        except Exception:   # SDK raises on blocked candidates
+            text = ""
+        if not text.strip():
+            fb = getattr(resp, "prompt_feedback", None)
+            raise RuntimeError(f"Gemini returned an empty answer for this clip "
+                               f"(blocked: {getattr(fb, 'block_reason', None)})")
+        data = json.loads(text)
         tags = [t.strip().lower().lstrip("#").replace(" ", "_") for t in data.get("tags", [])]
         tags = list(dict.fromkeys(t for t in tags if t))
         priv = [t for t in PRIVACY_TAGS if t in tags]
