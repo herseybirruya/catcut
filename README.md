@@ -192,6 +192,16 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
 
 ## Recent features
 
+- **Change the edit by typing:** write a request above the scene cards, such as *"delete scene 3"* or
+  *"cut the video to 2 minutes"*. CatCut shows what will change before it saves anything. Common
+  requests are understood locally. Anything else is sent to Gemini with scene and tag summaries only.
+- **Swap a shot:** replace a scene with another shot that has the same tag.
+- **On-screen text and price tags:** add a title or a price in the fine-tune window. When someone says
+  a price, the scene card offers it as a one-click tag.
+- **Colour looks:** pick a look from real sample frames of your own footage. The default changes nothing.
+- **Cat walk:** an optional scene effect. CatCut's black cat walks across the bottom of the picture.
+- **Subtitles for YouTube:** the publish kit offers an `.srt` file that matches the final cut.
+- **Earlier projects:** reopen an archived project with its plan and renders.
 - **Native folder picker:** click **📁 Browse** (`📁 Seç` in Turkish) to choose your footage folder with the system dialog instead of typing a path.
 - **Multiple Gemini keys:** set `GEMINI_API_KEYS` in `.env` as comma-separated backup keys. On a 429 (quota) error CatCut switches to the next key automatically.
 - **Incremental saving & resume:** tagging results are saved after every clip. If the quota runs out, processed clips are kept and the next run continues where it stopped.

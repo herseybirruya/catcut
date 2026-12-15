@@ -42,4 +42,5 @@ Talk to the owner in Turkish. Code, comments and commit messages follow what the
 - Write files atomically (temp file, then `os.replace`) and always pass `encoding="utf-8"`. No `text=True` on subprocess calls: use `encoding="utf-8", errors="replace"`.
 - Write a new output under a temporary name and move it into place on success. Never delete the old result first.
 - Every button gives visible feedback (AGENTS.md section 6).
-- Not built yet, so do not assume they exist: `revision_agent.py`, a Claude provider, swap-by-tag, a settings drawer generated from block schemas.
+- `blocks/revision_agent.py` edits the plan from a typed sentence and lists swap candidates. Common sentences become patches locally; only the rest goes to the AI provider.
+- Not built yet, so do not assume they exist: a Claude provider, a settings drawer generated from block schemas.
