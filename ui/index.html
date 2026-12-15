@@ -806,7 +806,7 @@ const L = {
   np_done_empty: ["🧹 Temiz sayfa hazır (arşivlenecek bir şey yoktu). Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Clean slate ready (nothing to archive). Pick the new folder and hit Generate Draft."],
   np_fail: ["Yeni proje başlatılamadı: ", "Could not start a new project: "],
   folder_needed: ["Önce ham videoların olduğu klasörü seç.", "Pick the folder with your raw videos first."],
-  final_pending: ["Render edilmemiş {0} değişiklik var. 4K Final onları yok sayardı: önce \"Değişiklikleri Renderla\" ile taslağı güncelle, sonra 4K al.", "{0} change(s) are not rendered yet. 4K Final would ignore them: update the draft with \"Render changes\" first, then run 4K."],
+  final_pending: ["Çıkarmak için işaretlediğin {0} sahne henüz işlenmedi. 4K Final onları videoda bırakırdı: önce \"Değişiklikleri Renderla\" ile taslağı güncelle, sonra 4K al.", "{0} scene(s) marked for removal are not applied yet. 4K Final would keep them in the video: update the draft with \"Render changes\" first, then run 4K."],
   final_cancel: ["4K Final iptal edildi", "4K Final cancelled"],
   pub_regen_confirm: ["Yayın paketi yeniden oluşturulsun mu?\n\nBaşlıklar, açıklama ve etiketler yeniden yazılır; kutuya elle yazdığın açıklama değişiklikleri kaybolur. Önce kopyalamak istersen Vazgeç'e bas.", "Regenerate the publish kit?\n\nTitles, description and tags are rewritten; description edits you typed into the box are lost. Press Cancel to copy them first."],
   pub_regen_cancel: ["Yayın paketi olduğu gibi bırakıldı", "Publish kit left as it is"],
@@ -1014,7 +1014,7 @@ const L = {
   rl_manual: ["Manuel", "Manual"],
   rl_del_t: ["Kesiti sil", "Delete clip"],
   rl_del_confirm: ["“{0}” kesiti ve render dosyaları silinsin mi?", "Delete clip “{0}” and its rendered files?"],
-  rl_deleted: ["Manuel kesit silindi", "Manual clip deleted"],
+  rl_deleted: ["Kesit silindi", "Clip deleted"],
   rl_del_fail: ["Silinemedi: ", "Could not delete: "],
   rl_del_kept: ["Silme iptal edildi", "Delete cancelled"],
   rl_broll_mid: ["Ortada müzikli B-roll var ({0}) — konuşma durunca izleyici kaydırabilir; daha dar bir aralık seç", "Music-only B-roll in the middle ({0}) — viewers may swipe when talking stops; pick a tighter range"],
@@ -1731,7 +1731,7 @@ document.addEventListener("keydown", (e) => {
 
 // ---- 4K final render ----------------------------------------------------
 $("final-btn").addEventListener("click", async () => {
-  if (pendingCount() > 0) { toast(t("final_pending", pendingCount()), false, { ms: 9000 }); return; }
+  if (excluded.size) { toast(t("final_pending", excluded.size), false, { ms: 9000 }); return; }
   if (!confirm(t("confirm_4k"))) { toast(t("final_cancel"), "info"); return; }
   try { await startJob("/api/rerender", { excluded: [], final: true }); } catch (e) { errToast(e); }
 });
