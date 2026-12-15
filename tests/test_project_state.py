@@ -92,6 +92,55 @@ def test_a_stopped_new_draft_does_not_lose_the_plan_of_the_shown_video(proj, mon
     assert json.loads(ui_server.EDIT_PLAN_BAK.read_text(encoding="utf-8"))["chapters"][0]["scenes"][0]["end"] == 10
 
 
+def _plan_job(end, code=1):
+    """Child that writes a new plan and then ends with `code` (the render failed)."""
+    plan = json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))
+    plan["chapters"][0]["scenes"][0]["end"] = end
+    return (f"import pathlib; pathlib.Path({str(ui_server.EDIT_PLAN)!r}).write_text({json.dumps(plan)!r},"
+            f" encoding='utf-8'); raise SystemExit({code})")
+
+
+def _backed_up():
+    return json.loads(ui_server.EDIT_PLAN_BAK.read_text(encoding="utf-8"))["chapters"][0]["scenes"][0]["end"]
+
+
+def test_retrying_ai_twice_keeps_the_edit_made_by_hand(proj, monkeypatch):
+    def retry(code):
+        monkeypatch.setattr(ui_server, "_start_process", lambda *a: None)
+        assert client.post("/api/retry-ai-edit", json={"mode": "cinematic_vlog"}).status_code == 200
+        _job(monkeypatch, code, "retry_ai")
+    _edit(9)
+    retry(_plan_job(5))             # new cut written, its render failed
+    assert _backed_up() == 9
+    retry(_plan_job(4))             # tried again without touching it
+    assert _backed_up() == 9
+    _edit(3)                        # but work on top of that cut counts
+    retry(_plan_job(2))
+    assert _backed_up() == 3
+
+
+def test_archive_keeps_the_plan_of_the_shown_video(proj, monkeypatch):
+    _job(monkeypatch, "pass", "rerender")
+    _edit(9)
+    monkeypatch.setattr(ui_server, "_start_process", lambda *a, **k: None)
+    pid = archive(proj)
+    assert (proj / "archive" / pid / ui_server.RENDERED_PLAN).is_file()
+    r = client.post("/api/projects/open", json={"id": pid})
+    assert r.json()["needs_render"] is True
+    assert client.get("/api/edit-plan?shown=1").json()["total_duration"] == 10
+
+
+def test_a_cancelled_render_does_not_count_as_shown(proj, monkeypatch):
+    _job(monkeypatch, "pass", "rerender")
+    _edit(9)
+    monkeypatch.setattr(ui_server, "_start_process", START)
+    START([sys.executable, "-c", "import time; time.sleep(0.5)"], "rerender", None)
+    ui_server.RUN.cancelled = True  # stopped just as it ended by itself
+    while ui_server.RUN.info()["status"] == "running":
+        time.sleep(0.05)
+    assert _needs()
+
+
 def test_first_edit_keeps_the_backup_when_the_plan_is_newer_than_the_video(proj):
     """Server died after the planner, or a project of an older version with un-rendered edits."""
     ui_server.EDIT_PLAN_BAK.write_bytes(ui_server.EDIT_PLAN.read_bytes())

@@ -297,6 +297,8 @@ def _pump(proc, mode, look, sound):
                 and _read_dict(EDIT_PLAN) == _read_dict(EDIT_PLAN_BAK):
             # it ended before a new plan: Undo leads to the shown video again, not to this same plan
             _keep_plan(WORKSPACE / RENDERED_PLAN, EDIT_PLAN_BAK)
+        elif mode == "retry_ai" and _pending():
+            _set_state(unseen_plan=EDIT_PLAN.stat().st_mtime_ns)
         with RUN.lock:
             cancelled = RUN.cancelled
             RUN.exit_code = code
@@ -396,6 +398,7 @@ def update_settings(patch: dict = Body(...)):
 # look           colour look chosen for this project (written when it is archived)
 # rendered_look  colour look of the shown draft
 # rendered_sound sound settings of the shown draft
+# unseen_plan    file time of a new AI cut whose render did not finish
 PROJECT_META = "project.json"
 RENDERED_PLAN = "rendered_plan.json"  # copy of the plan the shown draft was rendered from
 
@@ -1682,7 +1685,8 @@ def retry_ai_edit(payload: dict = Body(default={})):
         raise HTTPException(500, f"Missing block(s): {', '.join(missing)}")
     if EDIT_PLAN.is_file():
         _back_up_plan()
-        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # Undo -> previous cut
+        if _read_dict(WORKSPACE / PROJECT_META).get("unseen_plan") != EDIT_PLAN.stat().st_mtime_ns:
+            shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # Undo -> previous cut, never one nobody saw
     cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--only", ",".join(RETRY_AI_BLOCKS)]
     if RUN.input_folder and Path(RUN.input_folder).is_dir():
         cmd += ["--input", RUN.input_folder]
