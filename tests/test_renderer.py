@@ -523,12 +523,12 @@ def test_look_is_applied_to_footage_only_and_is_part_of_the_cache(project, tmp_p
                                                       "s1_meme": ("", [])}
     warm = {**base, "visuals": {"lut_preset": "warm_sunset"}}
     vf = renderer.LOOKS["warm_sunset"]["filter"]
-    assert _filters(ws, index, monkeypatch, warm) == {"in": ("", []), "s1": (vf, [vf]),
-                                                      "s1_meme": ("", [])}
+    # intro and meme do not depend on the look: they even come from the scene cache
+    assert _filters(ws, index, monkeypatch, warm) == {"s1": (vf, [vf])}
     assert _filters(ws, index, monkeypatch, warm) == {}  # cached
     capsys.readouterr()
     odd = {**base, "visuals": {"lut_preset": "no_such_look"}}
-    assert _filters(ws, index, monkeypatch, odd)["s1"] == ("", [""])
+    assert _filters(ws, index, monkeypatch, odd) == {"s1": ("", [""])}
     assert any("no_such_look" in ln for ln in _lines(capsys, "[renderer] WARNING"))
     assert _filters(ws, index, monkeypatch, base) == {}  # unknown = none: same cache key
 
@@ -547,7 +547,146 @@ def test_shipped_settings_use_a_known_look_that_changes_nothing():
     assert renderer.LOOKS[settings["visuals"]["lut_preset"]]["filter"] == ""
 
 
+# scene cache: an edit only re-renders the scenes it touches
+def _many(ws, n=3, **scene):
+    """One chapter of n scenes, s0..s<n-1>."""
+    scenes = [{"scene_id": f"s{i}", "clip_id": "ab"[i % 2], "start": float(i), "end": i + 2.0,
+               "role": "a_roll", **scene} for i in range(n)]
+    (ws / "edit_plan.json").write_text(
+        json.dumps({"chapters": [{"chapter_id": 1, "scenes": scenes}]}), encoding="utf-8")
+
+
+def _scenes_dir(out):
+    return out / renderer.CACHE_DIR / renderer.SCENE_DIR
+
+
+def test_edit_only_renders_the_changed_scene(project, rendered, monkeypatch):
+    ws, out, index = project
+    joined = []
+    monkeypatch.setattr(renderer, "_concat", lambda parts, dst: joined.append(
+        [p.is_file() for p in parts]) or _write(dst))
+    _many(ws)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert rendered == ["s0", "s1", "s2"]
+    rendered.clear()
+    _edit(ws, lambda chs: chs[0]["scenes"][1].update(end=2.5))
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert rendered == ["s1"] and joined == [[True] * 3] * 2
+    assert len(list(_scenes_dir(out).iterdir())) == 3  # the replaced part is gone
+
+
+@pytest.mark.parametrize("change", [
+    {"start": 0.5}, {"effects": ["punch_in"]}, {"role": "b_roll", "mute_original_audio": True},
+    {"overlays": [{"clip_id": "b", "clip_start": 0.0, "offset_sec": 0.5, "duration": 1.0}]}])
+def test_every_scene_input_is_part_of_its_key(project, rendered, change):
+    ws, out, index = project
+    _many(ws)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    rendered.clear()
+    _edit(ws, lambda chs: chs[0]["scenes"][0].update(change))
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert rendered == ["s0"]
+
+
+def test_settings_and_footage_changes_render_the_scenes_again(project, rendered, monkeypatch):
+    ws, out, index = project
+    _many(ws)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    Path(index["clips"]["b"]["path"]).write_bytes(b"exported again")
+    for settings, expect in ((SETTINGS, ["s1"]),
+                             ({**SETTINGS, "renderer": {"fps": 25}}, ["s0", "s1", "s2"]),
+                             ({**SETTINGS, "visuals": {"lut_preset": "soft_film"}}, ["s0", "s1", "s2"])):
+        rendered.clear()
+        renderer.run(settings, {}, None, ws, index)
+        assert rendered == expect
+    monkeypatch.setattr(renderer, "_ENCODER", "h264_videotoolbox")
+    rendered.clear()
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert rendered == ["s0", "s1", "s2"]
+
+
+def test_meme_parts_are_reused_and_replaced_files_are_not(project, rendered, tmp_path, monkeypatch):
+    ws, out, index = project
+    monkeypatch.setattr(renderer, "_duration", lambda p: 2.0)
+    monkeypatch.setattr(renderer, "_has_audio", lambda p: False)
+    meme, image = tmp_path / "m.mp4", tmp_path / "i.png"
+    meme.write_bytes(b"meme")
+    image.write_bytes(b"image")
+    _many(ws)
+    _edit(ws, lambda chs: [chs[0]["scenes"][0].update(meme_after=str(meme)),
+                           chs[0]["scenes"][1].update(meme_after=str(image))])
+    renderer.run(SETTINGS, {}, None, ws, index)
+    for change, expect in ((lambda: None, ["s2"]), (lambda: meme.write_bytes(b"other"), ["s0_meme", "s2"]),
+                           (lambda: image.write_bytes(b"other"), ["s1", "s2"])):
+        rendered.clear()
+        change()
+        _edit(ws, lambda chs: chs[0]["scenes"][2].update(end=chs[0]["scenes"][2]["end"] - 0.1))
+        renderer.run(SETTINGS, {}, None, ws, index)
+        assert sorted(rendered) == expect
+
+
+def test_fallback_and_broken_parts_are_not_cached(project, monkeypatch):
+    ws, out, index = project
+    _many(ws, 2)
+    _edit(ws, lambda chs: chs[0]["scenes"][0].update(
+        overlays=[{"clip_id": "b", "clip_start": 0.0, "offset_sec": 0.5, "duration": 1.0}]))
+
+    def scene(src, start, length, dst, *a, **k):
+        _write(dst)  # ffmpeg leaves half a file behind when it fails
+        return None if a[7] or dst.stem == "s1" else length
+    monkeypatch.setattr(renderer, "_render_scene", scene)
+    renderer.run(SETTINGS, {}, None, ws, index)  # s0 without its overlay, s1 lost
+    assert list(_scenes_dir(out).iterdir()) == []
+
+
+def test_parts_of_cached_chapters_stay_and_removed_ones_go(project, rendered):
+    ws, out, index = project
+    _plan(ws, 3)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    _edit(ws, lambda chs: chs.pop(1))
+    renderer.run(SETTINGS, {}, None, ws, index)  # both others come from the chapter cache
+    assert len(list(_scenes_dir(out).iterdir())) == 2
+    rendered.clear()
+    _edit(ws, lambda chs: chs[0]["scenes"].append({**chs[0]["scenes"][0], "scene_id": "new",
+                                                   "end": 1.0}))
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert rendered == ["new"]
+
+
+def test_4k_scene_parts_are_not_kept(project, rendered):
+    ws, out, index = project
+    _many(ws)
+    renderer.run(FINAL, {}, None, ws, index)
+    assert not _scenes_dir(out).exists()
+
+
+def test_parts_that_cannot_be_joined_are_rendered_again(project, rendered, monkeypatch):
+    ws, out, index = project
+    _many(ws)
+    join = renderer._concat
+    monkeypatch.setattr(renderer, "_concat", lambda parts, dst: False)  # e.g. a damaged part
+    with pytest.raises(RuntimeError):
+        renderer.run(SETTINGS, {}, None, ws, index)
+    rendered.clear()
+    monkeypatch.setattr(renderer, "_concat", join)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert rendered == ["s0", "s1", "s2"]
+
+
 def test_voice_distort_cuts_off_the_uninitialised_start_of_vibrato():
     chain = renderer.VOICE_DISTORT.split(",")
     i = next(n for n, f in enumerate(chain) if f.startswith("vibrato"))
     assert chain[i - 1] == "adelay=20:all=1" and chain[i + 1] == "atrim=start=0.02"
+
+
+def test_parts_of_a_chapter_that_cannot_be_encoded_are_rendered_again(project, rendered, monkeypatch):
+    ws, out, index = project
+    _many(ws)
+    encode = renderer._encode
+    monkeypatch.setattr(renderer, "_encode", lambda *a, **k: False)
+    with pytest.raises(RuntimeError):
+        renderer.run(SETTINGS, {}, None, ws, index)
+    rendered.clear()
+    monkeypatch.setattr(renderer, "_encode", encode)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert rendered == ["s0", "s1", "s2"]

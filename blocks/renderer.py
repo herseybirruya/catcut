@@ -60,7 +60,9 @@ exist is skipped ("[renderer] chapter X cached (unchanged)"); the output is re-a
 (video stream-copied from the chapter files + the cached PCM audio, ONE AAC encode, so no
 generation loss) only when a chapter changed. Final (4K) renders keep their own chapters
 (chapter_XX_4k.mp4) and manifest (.chapter_cache_4k.json), so a draft edit never costs finished
-4K chapters. Every chapter has one file per mode, replaced in place; a chapter that left the plan
+4K chapters. Inside a changed draft chapter only the changed scenes are rendered: finished scene
+parts are kept in .chapter_cache/scenes/ under a hash of all their inputs until no chapter uses
+them. Every chapter has one file per mode, replaced in place; a chapter that left the plan
 is removed by the next render of that mode.
 
 Comedy effects (optional, per scene): `"effects": ["punch_in", "bw_dramatic", "voice_distort"]`
@@ -175,6 +177,7 @@ CACHE_VERSION = 2  # 2: fps-first CFR + SAR-safe (no-stretch) framing
 CACHE_MANIFEST = ".chapter_cache.json"        # draft chapters: chapter_XX.mp4
 CACHE_MANIFEST_4K = ".chapter_cache_4k.json"  # final chapters: chapter_XX_4k.mp4
 CACHE_DIR = ".chapter_cache"
+SCENE_DIR = "scenes"  # draft scene parts inside CACHE_DIR, named by the hash of their inputs
 DRAFT_OUTPUT = "final_draft.mp4"   # draft_mode=True  (360p from proxies)
 FINAL_OUTPUT = "final_4k.mp4"      # draft_mode=False (final_resolution from the raw files)
 # Music silence trim (dead air at the start/end of a track).
@@ -555,7 +558,27 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
     return exact if ok else None
 
 
-def _render_meme(job, seg_dir, w, h, fps, bitrate, draft, target_lufs):
+def _cached_scene(scene_dir, used, src, start, length, dst, w, h, fps, *args, **kw):
+    """_render_scene, but a part whose inputs did not change comes from scene_dir (None = no
+    cache). Returns (part path, exact duration or None). The key hashes every argument, files as
+    (path, size, mtime), plus the codec and the constants behind the filters."""
+    key = hashlib.sha256(json.dumps(
+        [CACHE_VERSION, src, start, length, w, h, fps, args, kw, _vcodec("", False),
+         PCM, SPEECH_CLEAN, PUNCH_IN_ZOOM, BW_DRAMATIC, VOICE_DISTORT, STICKER_BOX, STICKER_MARGIN,
+         STICKER_FADE_S, SFX_FADE_S, SFX_LIMIT],
+        sort_keys=True, default=_file_sig).encode()).hexdigest()[:20]
+    keep = scene_dir / f"{key}.mov" if scene_dir else None
+    if keep and keep.is_file():
+        used.add(keep.name)
+        return keep, max(1, round(length * fps)) / fps
+    dur = _render_scene(src, start, length, dst, w, h, fps, *args, **kw)
+    if keep and dur is not None and _move(dst, keep):  # only finished parts get in
+        used.add(keep.name)
+        return keep, dur
+    return dst, dur
+
+
+def _render_meme(job, seg_dir, scene_dir, used, w, h, fps, bitrate, draft, target_lufs):
     """Render a scene's meme cutaway (job["meme"] = (path, cap)) as its own normalized
     segment: same geometry / fps / codec / PCM rate as every scene, cut to its first `cap`
     seconds (with a short MEME_FADE_S audio fade-out when it was longer), its loudness matched
@@ -570,8 +593,9 @@ def _render_meme(job, seg_dir, w, h, fps, bitrate, draft, target_lufs):
                                         MEME_GAIN_DB[1])
     fade = min(job["fade"], length / 2) if job["fade"] else 0.0
     part = seg_dir / f"{job['scene_id']}_meme.mov"
-    dur = _render_scene(path, 0.0, length, part, w, h, fps, bitrate, False, fade, False, (), "",
-                        draft, (), gain, afade_out=MEME_FADE_S if cut else 0.0)
+    part, dur = _cached_scene(scene_dir, used, path, 0.0, length, part, w, h, fps, bitrate, False,
+                              fade, False, (), "", draft, (), gain,
+                              afade_out=MEME_FADE_S if cut else 0.0)
     if dur is None:
         print(f"[renderer] WARNING: meme {path.name} after {job['scene_id']} failed to render, "
               f"skipped")
@@ -970,7 +994,11 @@ def run(settings, mode, input_dir, workspace, index):
     shutil.rmtree(seg_dir, ignore_errors=True)
     seg_dir.mkdir(parents=True, exist_ok=True)
     man = _load_manifest(out_dir, draft)
-    cache_dir.mkdir(parents=True, exist_ok=True)
+    # shortcut: scene parts are kept for drafts only (~2 GB per hour of video); in 4K they would
+    # add another ~16 GB per hour next to the chapters and the final. Revisit if 4K edits get slow
+    scene_dir = cache_dir / SCENE_DIR if draft else None
+    (scene_dir or cache_dir).mkdir(parents=True, exist_ok=True)
+    used = set()  # scene parts this run reads
     meme_cap = _pos(cfg["meme_max_sec"], MEME_MAX_S)
     image_sec = _pos(cfg["image_meme_sec"], IMAGE_MEME_S)
     print(f"[renderer] {'draft' if draft else 'final'} render at {w}x{h}@{fps}fps CFR, "
@@ -1111,7 +1139,7 @@ def run(settings, mode, input_dir, workspace, index):
                 sfx_info = (f"{min(xlen, j['length']):.2f}s"
                             + (f", cut from {full:.1f}s" if full > xlen + 0.05 else "")
                             + f", {xgain:+.1f} dB" + ("" if xlufs is not None else " (unmeasured)"))
-            meme_part, meme_dur = (_render_meme(j, seg_dir, w, h, fps, bitrate, draft,
+            meme_part, meme_dur = (_render_meme(j, seg_dir, scene_dir, used, w, h, fps, bitrate, draft,
                                                 float(cfg["target_lufs"]))
                                    if meme and not image and not sound else (None, None))
             if meme and not image and not sound and meme_dur is None:
@@ -1119,8 +1147,12 @@ def run(settings, mode, input_dir, workspace, index):
             fade = 0.0 if meme_dur else j["fade"]  # a closing meme carries the final fade
             args = (w, h, fps, bitrate, j["mute"], fade, j["clean"])
             fx = j.get("effects", ())
-            dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
-                                j["eq"], draft, fx, stickers=stickers, sfx=sfx) if src else None
+            dur = None
+            if src:
+                part, dur = _cached_scene(scene_dir, used, src, j["start"], j["length"], part, *args,
+                                          j["overlays"], j["eq"], draft, fx, stickers=stickers,
+                                          sfx=sfx)
+            # (the fallbacks below are never cached: the next render tries the full scene again)
             if dur is None and src and sfx:
                 print(f"[renderer] WARNING: sound effect {meme[0].name} failed on "
                       f"{j['scene_id']}, rendering the scene without it")
@@ -1166,7 +1198,10 @@ def run(settings, mode, input_dir, workspace, index):
                 t += meme_dur
         cur = seg_dir / f"{stem}.mov"
         # a chapter with a lost scene is not written: the previous good one stays in place
-        if len(fails) > n_fails or not parts or not _concat(parts, cur):
+        joined = len(fails) == n_fails and parts and _concat(parts, cur)
+        if not joined:
+            if len(fails) == n_fails:  # a damaged cached part must not fail every later render
+                _delete(parts)
             print(f"[renderer] chapter {ch['chapter_id']} failed")
             fails.append(f"chapter {ch['chapter_id']}")
             _delete(seg_dir.iterdir())
@@ -1177,7 +1212,7 @@ def run(settings, mode, input_dir, workspace, index):
                   f"chapter {ch['chapter_id']} has no music")
             warns.append(f"music in chapter {ch['chapter_id']}")
         dialogue = _dialogue_lufs(spoken, seg_dir, stem) if bed else None
-        _delete(parts)
+        _delete(p for p in parts if p.parent == seg_dir)  # (cached scene parts stay)
         if bed:
             spans, skipped = _music_spans(timeline)
             # loudness-match the bed to this chapter's dialogue before mixing
@@ -1218,11 +1253,13 @@ def run(settings, mode, input_dir, workspace, index):
         if ok and _move(new_audio, audio) and _move(new_dst, dst):
             rendered.append((dst, audio, key))
             if len(warns) == n_warns:  # a degraded chapter is never cached as complete
-                man["chapters"][stem] = {"hash": key, "seconds": round(t, 3)}
+                man["chapters"][stem] = {"hash": key, "seconds": round(t, 3),
+                                         "parts": [p.name for p in parts if p.name in used]}
                 _save_manifest(out_dir, man)
             print(f"[renderer] wrote {dst.relative_to(Path(workspace).parent)}")
         else:
             print(f"[renderer] chapter {ch['chapter_id']} encode failed")
+            _delete(parts)  # cached ones too: they may be the reason
             fails.append(f"chapter {ch['chapter_id']}")
         _delete(seg_dir.iterdir())
 
@@ -1250,6 +1287,9 @@ def run(settings, mode, input_dir, workspace, index):
             print(f"[renderer] wrote {final.relative_to(Path(workspace).parent)}")
         else:
             fails.append(f"{final.name} assembly (the previous {final.name} is kept)")
+    if scene_dir:  # drop the parts no chapter of the plan uses any more
+        used.update(p for entry in man["chapters"].values() for p in entry.get("parts", []))
+        _delete(p for p in scene_dir.iterdir() if p.name not in used)
     shutil.rmtree(seg_dir, ignore_errors=True)
     if warns:
         print(f"[renderer] WARNING: rendered without: {'; '.join(warns)}")
