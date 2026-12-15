@@ -800,6 +800,8 @@ def get_edit_plan():
 
 def _locate_scene(plan, ci, si):
     try:
+        if ci < 0 or si < 0:  # would silently pick a scene from the end
+            raise IndexError
         return plan["chapters"][ci]["scenes"][si]
     except (IndexError, KeyError, TypeError):
         raise HTTPException(404, "Scene not found (plan changed? refresh the page)")
