@@ -77,6 +77,7 @@
   #new-proj-btn:hover:not(:disabled) { color: var(--coral); border-color: var(--coral); background: rgba(232, 93, 74, .08); }
   #new-proj-btn:disabled { opacity: .4; cursor: not-allowed; }
 
+  .dlg:focus { outline: none; }
   #smodal { position: fixed; inset: 0; background: rgba(8,5,11,.82); display: none; align-items: center; justify-content: center; z-index: 55; padding: 24px; }
   #smodal.open { display: flex; }
   #smodal .mbox { width: min(640px, 100%); max-height: 90vh; overflow: auto; padding: 22px; }
@@ -669,9 +670,9 @@
   </section>
 
 </main>
-<div id="toasts"></div>
-<div id="imodal" aria-hidden="true"><img id="imodal-img" alt=""></div>
-<div id="tune" aria-hidden="true">
+<div id="toasts" role="status" aria-live="polite"></div>
+<div id="imodal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="pc_ph"><img id="imodal-img" alt=""></div>
+<div id="tune" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="t_title">
   <div class="mbox">
     <div class="mhead"><b id="ttitle"></b><button class="star-btn" id="t-star"></button><button class="ghost" id="tclose" data-i="close"></button></div>
     <div class="ttop">
@@ -732,7 +733,7 @@
     </div>
   </div>
 </div>
-<div id="smodal" aria-hidden="true">
+<div id="smodal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="settings_t">
   <div class="mbox">
     <div class="shead"><h3><span data-i="settings_btn"></span> <span class="saved" id="saved" data-i="saved"></span></h3><button class="ghost" id="sclose" data-i="close"></button></div>
     <div class="qs-grid" id="qs"></div>
@@ -762,7 +763,7 @@
       </div>
   </div>
 </div>
-<div id="kmodal" aria-hidden="true">
+<div id="kmodal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="ki_title">
   <div class="mbox">
     <h3 data-i="ki_title"></h3>
     <ol>
@@ -773,7 +774,7 @@
     <button class="primary sm" id="kclose" data-i="ki_ok"></button>
   </div>
 </div>
-<div id="modal" aria-hidden="true">
+<div id="modal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="preview_t">
   <div class="mbox">
     <div class="mhead"><b id="mtitle"></b><label><input type="checkbox" id="mloop" checked><span data-i="loop"></span></label><button class="ghost" id="mclose" data-i="close"></button></div>
     <video id="mvideo" controls playsinline preload="metadata"></video>
@@ -868,7 +869,7 @@ const L = {
   stage_director: ["AI Yönetmen", "AI Director"], stage_render: ["Render", "Render"], stage_done: ["Tamamlandı", "Done"],
   stage_idle: ["Hazır — taslak oluşturmak için başla", "Ready — start by generating a draft"], stage_error: ["Hata oluştu — Log'a bak", "Something went wrong — check the Log"],
   preview_h: ["Taslak Önizleme", "Draft Preview"], fresh: ["Yeni taslak hazır • Az önce güncellendi", "New draft ready • Just updated"],
-  nb_lbl: ["Şu An İzlediğin Sahne", "Scene Now Playing"], nb_prev: ["← Önceki", "← Previous"], nb_next: ["Sonraki →", "Next →"],
+  nb_lbl: ["Şu An İzlediğin Sahne", "Scene Now Playing"], nb_prev: ["← Önceki", "← Previous"], nb_next: ["Sonraki →", "Next →"], nb_first_t: ["Bu ilk sahne", "This is the first scene"], nb_last_t: ["Bu son sahne", "This is the last scene"],
   nb_front: ["← Öne Taşı", "← Move Earlier"], nb_back: ["Sonraya Taşı →", "Move Later →"],
   nb_front_t: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"], nb_front_t0: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"],
   nb_back_t: ["Bu sahneyi bir sonraki sahnenin arkasına al", "Place this scene after the next scene"],
@@ -957,13 +958,13 @@ const L = {
   clip_fail: ["Klip oynatılamadı", "Could not play the clip"],
   net_fail: ["Sunucuya ulaşılamadı: ", "Cannot reach the server: "], open_log: ["Log'u Aç", "Open Log"],
   job_cancel: ["✕ İptal Et", "✕ Cancel"], job_cancel_t: ["Çalışan işlemi durdur", "Stop the running job"],
-  job_cancelled: ["İşlem iptal edildi / Job cancelled", "Job cancelled / İşlem iptal edildi"],
+  job_cancelled: ["İşlem iptal edildi", "Job cancelled"],
   job_cancel_none: ["Çalışan işlem yok / No job running", "No job running / Çalışan işlem yok"],
   job_err: ["İşlem hata ile bitti — log'a bak", "The job failed — check the log"],
   toast_undo: ["Önceki plan geri yükleniyor, render başlatıldı...", "Restoring previous plan, render started..."], toast_4k: ["4K final render başlatıldı...", "4K final render started..."],
   toast_fast: ["Hızlı render başlatıldı...", "Fast render started..."], toast_render: ["Render başlatıldı...", "Render started..."],
   done_4k: ["4K final render tamamlandı", "4K final render complete"], done_render: ["Render tamamlandı", "Render complete"], watch: ["Videoyu İzle ↑", "Watch Video ↑"],
-  confirm_4k: ["4K Final Render orijinal 4K dosyaları kullanır ve taslaktan çok daha uzun sürer (MacBook Air'de dakikalar-saatler). Devam edilsin mi?\n\nAyarların (settings.json) değişmez.", "4K Final Render uses the original 4K files and takes much longer than a draft (minutes to hours on a MacBook Air). Continue?\n\nYour settings (settings.json) are not changed."],
+  confirm_4k: ["4K Final Render orijinal 4K dosyaları kullanır ve taslaktan çok daha uzun sürer (videonun uzunluğuna göre dakikalar ya da saatler). Devam edilsin mi?\n\nAyarların değişmez.", "4K Final Render uses the original 4K files and takes much longer than a draft (minutes to hours, depending on the length). Continue?\n\nYour settings are not changed."],
   pub_h: ["Yayınla & Reels", "Publish & Reels"],
   pub_tab_kit: ["YouTube Yayın Paketi", "YouTube Publish Kit"],
   pub_tab_reels: ["Reels / Shorts", "Reels / Shorts"],
@@ -1144,7 +1145,7 @@ function toast(msg, good, opt = {}) {
   const sp = document.createElement("span"); sp.style.flex = "1"; sp.textContent = msg; t.appendChild(sp);
   const close = () => { t.classList.add("out"); setTimeout(() => t.remove(), 260); };
   if (opt.action) { const b = document.createElement("button"); b.className = "tbtn"; b.textContent = opt.label; b.onclick = () => { opt.action(); close(); }; t.appendChild(b); }
-  const x = document.createElement("button"); x.className = "tx"; x.textContent = "✕"; x.onclick = close; t.appendChild(x);
+  const x = document.createElement("button"); x.className = "tx"; x.textContent = "✕"; x.setAttribute("aria-label", L.close[LANG === "en" ? 1 : 0]); x.onclick = close; t.appendChild(x);
   while (box.children.length > 3) box.firstChild.remove();
   box.appendChild(t);
   setTimeout(close, opt.ms || (opt.action ? 15000 : 5000));
@@ -1409,7 +1410,7 @@ function renderStatus(st) {
   lastMode = st.mode;
   $("elapsed").textContent = lastElapsed != null ? fmtTime(lastElapsed) : "";
   for (const id of ["cancel-job", "nb-cancel-job"]) $(id).classList.toggle("on", running);
-  $("run-btn").disabled = running; $("final-btn").disabled = running; applyState();
+  $("run-btn").disabled = running; $("run-btn").title = running ? t("np_busy_t") : ""; applyState(); if (lastStatus !== st.status) updateNow();
   npBtnState(); retryBtnState();
   $("run-label").textContent = running ? t("running") : t("gen");
   if (lastStatus === "running" && !running) {
@@ -1944,7 +1945,9 @@ function applyState() {
     }
   }
   $("undo-btn").style.display = plan.can_undo ? "" : "none";
-  $("undo-btn").disabled = running;
+  $("undo-btn").disabled = running; $("undo-btn").title = $("nb-undo").title = running ? t("busy") : "";
+  const fb = $("final-btn"), noPlan = !plan.chapters.length;
+  fb.disabled = running || noPlan; fb.title = running ? t("np_busy_t") : noPlan ? t("no_plan") : "";
   // inline bar mirror
   const nb = $("nb-apply");
   nb.classList.toggle("confirm", confirming && !running);
@@ -2012,6 +2015,7 @@ function updateNow() {
   $("nb-rm").classList.toggle("on", off);
   $("nb-rm").dataset.sid = sc.scene_id;
   $("nb-prev").disabled = i <= 0; $("nb-next").disabled = i < 0 || i >= list.length - 1;
+  $("nb-prev").title = i <= 0 ? t("nb_first_t") : ""; $("nb-next").title = $("nb-next").disabled ? t("nb_last_t") : "";
   // reorder buttons: only for standalone scenes with a movable neighbour in the (current) plan
   const at = curSceneIdx(), fixed = (r) => r === "intro" || r === "outro";
   let canF = false, canB = false, why0 = "", whyF = "", whyB = "";
@@ -2973,6 +2977,31 @@ $("pub-card").addEventListener("toggle", (ev) => { if (ev.target.id === "rcues")
 $("imodal").addEventListener("click", () => $("imodal").classList.remove("open"));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("imodal").classList.remove("open"); });
 
+// ---- dialogs: keyboard focus goes in, stays in, and returns where it was ---
+const openDlg = () => [...document.querySelectorAll(".dlg.open")].sort((a, b) => getComputedStyle(b).zIndex - getComputedStyle(a).zIndex)[0];
+let focusBack = null;
+document.addEventListener("focusin", (e) => { if (!e.target.closest(".dlg")) focusBack = e.target; });
+const dlgWatch = new MutationObserver((ms) => {
+  for (const d of new Set(ms.map(m => m.target))) {
+    const on = d.classList.contains("open");
+    if (on === (d.getAttribute("aria-hidden") === "false")) continue;
+    d.setAttribute("aria-hidden", String(!on));
+    const top = openDlg(), was = document.activeElement;
+    if (on && was && was !== document.body && !was.closest(".dlg")) focusBack = was;
+    if (top) { if (!top.contains(document.activeElement)) top.focus({ preventScroll: true }); }
+    else if (focusBack && focusBack.isConnected) focusBack.focus({ preventScroll: true });
+  }
+});
+document.querySelectorAll(".dlg").forEach(d => dlgWatch.observe(d, { attributes: true, attributeFilter: ["class"] }));
+document.addEventListener("keydown", (e) => {
+  const d = e.key === "Tab" && openDlg(); if (!d) return;
+  const f = [...d.querySelectorAll("a[href], button, input, select, textarea, video[controls], [tabindex='0']")].filter(x => !x.disabled && x.offsetParent);
+  if (!f.length) { e.preventDefault(); return; }
+  const first = f[0], last = f[f.length - 1], at = document.activeElement;
+  if (e.shiftKey ? at === first || at === d : at === last) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
+  else if (!d.contains(at)) { e.preventDefault(); first.focus(); }
+});
+
 // ---- language / font-size controls --------------------------------------
 function refreshLang() {
   applyStatic();
@@ -2993,6 +3022,9 @@ document.querySelectorAll("#fs-seg button").forEach(b => b.addEventListener("cli
 // ---- init ---------------------------------------------------------------
 (async function init() {
   $("folder").value = localStorage.getItem("avs.folder") || "";
+  if (!localStorage.getItem("avs.lang")) {   // nobody pressed TR/EN yet: follow settings.json
+    try { LANG = getPath(await api("/api/settings"), "general.language") === "en" ? "en" : "tr"; } catch {}
+  }
   applyStatic(); $("run-label").textContent = t("gen"); $("badge").textContent = t("st_idle"); renderProgress({ status: "idle" });
   await Promise.allSettled([loadModes(), loadSettings(), loadOutputs(), loadPlan(), loadClips(), loadKeyStatus(), loadKit(), loadReels()]);
   renderPublish(); updateCapBtn(); npBtnState();
