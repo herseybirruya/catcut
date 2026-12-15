@@ -530,11 +530,31 @@ def _read_or(path, default):
         return default
 
 
+@functools.lru_cache(maxsize=64)
+def _parse_clip_files(path, mtime_ns, size):
+    return {cid: {"path": c.get("path"), "proxy_path": c.get("proxy_path")}
+            for cid, c in (read_json(path).get("clips") or {}).items()}
+
+
+def _clip_files(path):
+    """{clip_id: {path, proxy_path}} of a media_index.json, parsed again only when the file changes:
+    every thumbnail asks for it, and the index of a long trip holds all transcripts. Read only."""
+    try:
+        st = path.stat()
+        return _parse_clip_files(path, st.st_mtime_ns, st.st_size)
+    except (OSError, ValueError, AttributeError):
+        return {}
+
+
 @app.get("/api/clips")
 def get_clips():
-    clips = _read_or(MEDIA_INDEX, {}).get("clips", {})
+    return _clip_list(_read_or(MEDIA_INDEX, {}), _read_or(SETTINGS_FILE, {}))
+
+
+def _clip_list(index, settings):
+    """Clips of the index without the intro/outro files."""
+    clips = index.get("clips", {})
     stars = _read_or(KEY_SHOTS, {}).get("key_shots", {})
-    settings = _read_or(SETTINGS_FILE, {})
     bump_paths, bump_names, bump_stems = set(), set(), set()
     for k in ("intro", "outro"):
         fp = (settings.get(k) or {}).get("file_path")
@@ -559,11 +579,8 @@ def get_clips():
             names.add(cpp.stem.lower())
             if cpp.name.lower() in bump_names:
                 continue
-            try:
-                if str(cpp.resolve()) in bump_paths:
-                    continue
-            except OSError:
-                pass
+            if str(cpp) in bump_paths:  # proxy_maker stores resolved paths
+                continue
         if names & bump_stems:
             continue
         out.append({
@@ -1246,9 +1263,9 @@ def scene_reorder(payload: dict = Body(...)):
 def _edit_context():
     """Clips and settings for blocks/revision_agent.py; intro/outro files are never offered."""
     from blocks import revision_agent
+    index, settings = _read_or(MEDIA_INDEX, {}), _read_or(SETTINGS_FILE, {})
     return revision_agent, revision_agent.context(
-        _read_or(MEDIA_INDEX, {}), _read_or(SETTINGS_FILE, {}),
-        {c["id"] for c in get_clips()})
+        index, settings, {c["id"] for c in _clip_list(index, settings)})
 
 
 @app.get("/api/scene-swap-options/{chapter_idx}/{scene_idx}")
@@ -1651,7 +1668,7 @@ def _project_folder():
     folder = RUN.info().get("input_folder")
     if folder:
         return Path(folder)
-    return _common_folder(_read_or(MEDIA_INDEX, {}).get("clips", {}))
+    return _common_folder(_clip_files(MEDIA_INDEX))
 
 
 def _common_folder(clips):
@@ -1682,7 +1699,7 @@ def _resolve_clip_file(clip_id):
     if clip_id in ("intro", "outro"):
         candidates.append((_read_or(SETTINGS_FILE, {}).get(clip_id) or {}).get("file_path"))
     else:
-        c = _read_or(MEDIA_INDEX, {}).get("clips", {}).get(clip_id)
+        c = _clip_files(MEDIA_INDEX).get(clip_id)
         if c:
             candidates += [c.get("proxy_path"), c.get("path")]
     for cand in candidates:
@@ -1846,7 +1863,7 @@ def get_captions():
     settings = _read_or(SETTINGS_FILE, {})
     try:
         text = reels_maker.video_captions(WORKSPACE, settings)
-        plan, _, _ = publish_kit.load_inputs(WORKSPACE)
+        plan = read_json(WORKSPACE / "edit_plan.json")
     except FileNotFoundError as e:
         raise HTTPException(400, f"Önce bir taslak oluştur / Generate a draft first: {e}")
     timeline = publish_kit.build_timeline(plan, settings)
@@ -2599,7 +2616,7 @@ def _cover_file(d):
 def _project_info(d, cache):
     plan = _read_dict(d / "edit_plan.json")
     scenes = _plan_scenes(plan)
-    clips = _read_dict(d / "media_index.json").get("clips") or {
+    clips = _clip_files(d / "media_index.json") or {
         cid: cache[cid] for cid in _plan_clip_scenes(plan) if cid in cache}
     folder, cover = _archived_folder(d, clips), _cover_file(d)
     stamp = re.search(r"_?(\d{8}_\d{6})(_\d+)?$", d.name)
@@ -2630,8 +2647,10 @@ def _project_info(d, cache):
 @_locked  # never lists a project that is being moved
 def list_projects():
     from blocks import proxy_maker
-    cache = proxy_maker.load_clip_cache(WORKSPACE)
-    out = [_project_info(d, cache) for d in _archived_projects()]
+    dirs = _archived_projects()
+    indexed = all(_clip_files(d / "media_index.json") for d in dirs)
+    cache = {} if indexed else proxy_maker.load_clip_cache(WORKSPACE)
+    out = [_project_info(d, cache) for d in dirs]
     return {"projects": sorted(out, key=lambda p: p["archived_at"], reverse=True)}
 
 
