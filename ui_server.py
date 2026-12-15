@@ -125,7 +125,7 @@ class RunState:
         self.step = None   # [i, N] of the current block's last "(i/N)" line
         self.cancelled = False
         self.stats = None   # "18 klip · 4.2 GB · 24 dk 15 sn ham video işlendi" (orchestrator)
-        self.unread = None  # files proxy_maker could not read
+        self.unread = None  # files proxy_maker / transcriber could not read
         self.notice = None  # quota stop / resume summary (media_tagger RESUME line)
         self.reason = None  # last "SomeError: ..." line: why a failed run stopped
 
@@ -179,9 +179,9 @@ class RunState:
             m = re.match(r"\[media_tagger\] RESUME: (.+)$", line)
             if m:
                 self.notice = m.group(1).strip()
-            m = re.match(r"\[proxy_maker\] NOTICE: (.+)$", line)
+            m = re.match(r"\[(?:proxy_maker|transcriber)\] NOTICE: (.+)$", line)
             if m:
-                self.unread = m.group(1).strip()
+                self.unread = " · ".join(filter(None, (self.unread, m.group(1).strip())))
             m = re.match(r"\[renderer\] ((?:WARNING: rendered without|FAILED): .+)$", line)
             if m:  # a degraded or failed render is said on screen, not only in the log
                 self.notice = m.group(1).strip()

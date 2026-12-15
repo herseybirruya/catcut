@@ -1509,6 +1509,8 @@ const RUN_TR = [
   [/.*FFmpeg\/ffprobe not found.*/i, "FFmpeg bulunamadı. Kurup yeniden dene."],
   [/.*no edit_plan\.json.*/, "Henüz kurgu yok: önce Taslak Oluştur'a bas."],
   [/^could not read (\d+) file\(s\): (.*?)(?= · |$)/, "$1 dosya okunamadı, taslağa girmedi: $2. Dosya yarım kopyalanmış olabilir; karttan yeniden kopyala"],
+  [/no speech text for (\d+) file\(s\): (.*?)(?= · |$)/, "$1 dosyanın konuşması yazıya dökülemedi: $2. Taslağı yeniden çalıştırınca bir daha denenir"],
+  [/^Speech-to-text failed on every clip: /, "Konuşma tanıma hiçbir klipte çalışmadı, konuşmasız video üretmemek için duruldu. Neden: "],
   [/(?:^|(?<= · ))WARNING: rendered without: /, "Video hazır ama şunlar eksik: "], [/(?:^|(?<= · ))FAILED: /, "Şunlar hazırlanamadı: "],
   [/meme after (\S+)/g, "$1 sonrası meme"], [/sound effect on (\S+?)(?=;|$)/g, "$1 ses efekti"], [/image meme on (\S+?)(?=;|$)/g, "$1 resimli meme"],
   [/caption on (\S+?)(?=;|$)/g, "$1 ekran yazısı"], [/cat_walk on (\S+?)(?=;|$)/g, "$1 kedi geçişi"],

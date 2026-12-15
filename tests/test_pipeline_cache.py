@@ -1,6 +1,8 @@
 """Analysis blocks: paid work (encode time, Whisper, Gemini tokens) is never thrown away
-and never repeated without reason. No FFmpeg needed: the encode/probe calls are stubbed."""
+and never repeated without reason. The encode/probe calls are stubbed."""
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -98,9 +100,45 @@ def test_gpu_failure_falls_back_to_cpu(monkeypatch):
     sys.modules["faster_whisper"].WhisperModel = FakeModel
     monkeypatch.setitem(sys.modules, "ctranslate2", type(sys)("ctranslate2"))
     sys.modules["ctranslate2"].get_cuda_device_count = lambda: 1
+    monkeypatch.setattr(transcriber, "_pcm", lambda src: src)
     _label, transcribe = transcriber._engine({"whisper_model": "small", "language": "tr"})
     assert transcribe("a.mp4")["segments"][0]["text"] == "merhaba"
     assert transcribe("b.mp4")["segments"] and built == ["cuda", "cpu"]  # switched once, stays
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_sound_is_decoded_by_ffmpeg_not_by_pyav(tmp_path):
+    src = tmp_path / "a.mp4"  # (faster-whisper 1.2 cannot open files with PyAV 19)
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "sine=440:r=44100:d=2", "-ac", "2",
+                    str(src)], check=True)
+    pcm = transcriber._pcm(src)
+    assert pcm.dtype == "float32" and abs(len(pcm) - 32000) < 1600 and 0.05 < abs(pcm).max() <= 1
+
+
+def _two_clips(project, monkeypatch, transcribe):
+    ws, *_ = project
+    monkeypatch.setattr(transcriber, "_has_audio", lambda p: True)
+    monkeypatch.setattr(transcriber, "_engine", lambda cfg: ("fake", transcribe))
+    return ws, {"clips": {c: {"path": f"{c}.mp4", "flags": []} for c in "ab"}}
+
+
+def test_run_stops_when_no_clip_could_be_transcribed(project, monkeypatch):
+    def broken(src):
+        raise RuntimeError("engine is broken")
+    ws, index = _two_clips(project, monkeypatch, broken)
+    with pytest.raises(RuntimeError, match="failed on every clip.*engine is broken"):
+        transcriber.run({}, {}, None, ws, index)  # not a whole video without its speech
+
+
+def test_clips_that_could_not_be_transcribed_are_reported(project, monkeypatch, capsys):
+    def half(src):
+        if src == "b.mp4":
+            raise RuntimeError("bad sound")
+        return {"segments": []}
+    ws, index = _two_clips(project, monkeypatch, half)
+    transcriber.run({}, {}, None, ws, index)
+    assert "[transcriber] NOTICE: no speech text for 1 file(s): b.mp4" in capsys.readouterr().out
+    assert "has_speech" not in index["clips"]["b"]  # tried again by the next run
 
 
 def test_relative_music_folder_is_resolved_from_the_project_root():
