@@ -115,8 +115,10 @@ def test_resuggest_keeps_finished_and_edited_reels(ws, monkeypatch):
     assert by_id["reel_01"]["hook_banner"] == "Elle yazılmış başlık"
     assert by_id["reel_02"]["created_at"] == old_at  # final video stays visible in the UI
     assert "reel_custom_01" in by_id
-    new = [c["id"] for c in res["candidates"] if c["source"] == "fallback"]
-    assert len(new) == 3 and not {"reel_01", "reel_02", "reel_04"} & set(new)
+    new = [c for c in res["candidates"] if c["source"] == "fallback"]
+    assert not {"reel_01", "reel_02", "reel_04"} & {c["id"] for c in new}
+    # the 0-30s window is the kept reel_01 again: it is not offered a second time
+    assert [c["start_sec"] for c in new] == [100.0, 200.0]
     assert (out / "reels" / "reel_02.mp4").read_bytes() == b"finished reel, not yet posted"
 
 
@@ -315,3 +317,24 @@ def test_missing_ffprobe_is_reported_not_mistaken_for_a_missing_draft(ws, monkey
     monkeypatch.setattr(publish_kit.shutil, "which", lambda n: None)
     kit = publish_kit.generate_publish_kit(ws, SETTINGS)
     assert any("ffprobe" in n for n in kit["notes"])
+
+
+def test_failed_reel_render_keeps_the_previous_sidecars(ws, monkeypatch):
+    dst = _render_setup(ws, monkeypatch, rc=1)
+    monkeypatch.setattr(reels_maker, "subtitle_ffmpeg", lambda: None)
+    dst.with_suffix(".ass").write_bytes(b"old subtitles")
+    res = reels_maker.render_reel(ws, 0, 30, "reel_01", burn_subtitles=False, settings={},
+                                  banner_text="Yeni başlık")
+    assert not res["ok"]
+    assert dst.with_suffix(".ass").read_bytes() == b"old subtitles"
+    assert sorted(f.name for f in dst.parent.iterdir()) == ["reel_01.ass", "reel_01.mp4"]
+
+
+def test_successful_reel_render_replaces_the_sidecars(ws, monkeypatch):
+    dst = _render_setup(ws, monkeypatch, rc=0)
+    monkeypatch.setattr(reels_maker, "subtitle_ffmpeg", lambda: None)
+    dst.with_suffix(".ass").write_bytes(b"old subtitles")
+    res = reels_maker.render_reel(ws, 0, 30, "reel_01", burn_subtitles=False, settings={},
+                                  banner_text="Yeni başlık")
+    assert res["ok"] and dst.with_suffix(".ass").read_bytes() != b"old subtitles"
+    assert sorted(f.name for f in dst.parent.iterdir()) == ["reel_01.ass", "reel_01.mp4"]

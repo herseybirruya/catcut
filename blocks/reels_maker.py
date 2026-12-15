@@ -698,6 +698,11 @@ def suggest_reels(workspace_dir, settings):
             shutil.copy2(dst, dst.with_suffix(".bak"))
             notes.append(f"{dst.name} could not be read - saved a copy as "
                          f"{dst.with_suffix('.bak').name}")
+    # a kept reel is not offered a second time under a new id
+    cands = [c for c in cands if not any(
+        _overlap(c["start_sec"], c["end_sec"], k.get("start_sec", 0), k.get("end_sec", 0))
+        > MAX_OVERLAP * min(c["end_sec"] - c["start_sec"],
+                            k.get("end_sec", 0) - k.get("start_sec", 0)) for k in kept)]
     taken = {c.get("id") for c in kept}
     # never reuse an id that a kept candidate or a finished reel video already carries
     ids = (f"reel_{n:02d}" for n in range(1, 10000))
@@ -1145,19 +1150,22 @@ def render_reel(workspace_dir, start_sec, end_sec, output_name, framing=DEFAULT_
             warnings.append("no usable edited subtitle cues - rendered without subtitles"
                             if custom_cues is not None else
                             "no transcript speech in this range - rendered without subtitles")
+    sidecars = []  # (temporary, final): moved into place only with the new video
     if cues or banner:
         ass = out_dir / f"{name}.ass"
-        write_ass(cues, ass, cfg["subtitle_font"], cfg["subtitle_size"],
+        sidecars.append((out_dir / f"{name}.part.ass", ass))
+        write_ass(cues, sidecars[-1][0], cfg["subtitle_font"], cfg["subtitle_size"],
                   cfg["subtitle_margin_v"], banner, cfg["banner_size"], banner_sec,
                   banner_full)
         subs["ass_path"] = str(ass)
         srt = out_dir / f"{name}.srt"
         if cues:
-            write_srt(cues, srt)
+            sidecars.append((out_dir / f"{name}.part.srt", srt))
+            write_srt(cues, sidecars[-1][0])
             subs["srt_path"] = str(srt)
         sub_ffmpeg = subtitle_ffmpeg()
         if sub_ffmpeg:
-            ass_name, ffmpeg = ass.name, sub_ffmpeg
+            ass_name, ffmpeg = sidecars[0][0].name, sub_ffmpeg
         else:
             warnings.append("this FFmpeg build has no libass ('ass' filter missing), so "
                             "subtitles / hook banner were NOT burned in; the reel rendered "
@@ -1194,12 +1202,16 @@ def render_reel(workspace_dir, start_sec, end_sec, output_name, framing=DEFAULT_
     if ok:
         try:
             part.replace(dst)
+            for tmp, final in sidecars:
+                tmp.replace(final)
         except OSError as e:  # e.g. Windows: the old reel is open in the player
-            part.unlink(missing_ok=True)
-            return fail(f"could not replace {dst.name}, the previous reel is kept ({e})")
+            ok, err = False, f"could not replace {dst.name}, the previous reel is kept ({e})"
+        else:
+            err = None
     if not ok:
-        part.unlink(missing_ok=True)
-        return fail(f"FFmpeg render failed: {err}")
+        for tmp in (part, *(t for t, _ in sidecars)):
+            tmp.unlink(missing_ok=True)
+        return fail(err if err.startswith("could not replace") else f"FFmpeg render failed: {err}")
     subs["burned"] = bool(ass_name)
     info = _probe(dst)
     if info and (info["width"], info["height"]) != (ow, oh):
