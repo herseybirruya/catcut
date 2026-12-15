@@ -532,3 +532,10 @@ def test_reel_picture_is_as_long_as_its_sound(ws):
     probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=duration", "-of",
                             "csv=p=0", res["path"]], capture_output=True, encoding="utf-8").stdout
     assert [round(float(x.strip(",")), 1) for x in probe.split()] == [35.5, 35.5]
+
+
+def test_a_long_hook_banner_ends_at_a_comma_not_in_the_middle_of_a_phrase():
+    cut = reels_maker._hook_banner
+    assert cut("Bu tabak sadece 250 baht, inanılmaz değil mi?") == "Bu tabak sadece 250 baht"
+    assert cut("Neyse, hesabı isteyelim ve sonra hemen otele dönelim") == "Neyse, hesabı isteyelim ve sonra hemen"
+    assert cut("Çok acı, su lazım!") == "Çok acı, su lazım"

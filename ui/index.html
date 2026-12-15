@@ -493,8 +493,8 @@
   .dsg .dmode { display: flex; gap: 6px; flex-wrap: wrap; }
   .dsg .dres { margin-top: 12px; display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
   .dsg .dres img { width: min(100%, 340px); aspect-ratio: 16/9; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }
-  .rhookrow { display: flex; gap: 8px; align-items: center; }
-  .rhookrow .pin { flex: 1; min-width: 0; }
+  .rhookrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .rhookrow .pin { flex: 1 1 220px; min-width: 0; }
   /* ===== Publish & Reels ===== */
   details.fold > summary svg.i { transition: transform .15s; transform: rotate(-90deg); }
   details.fold[open] > summary svg.i { transform: none; }
@@ -1131,7 +1131,7 @@ const L = {
   split_ok: ["Sahne {0}s noktasında ikiye bölündü • Değişiklikleri Renderla'ya bas", "Scene split at {0}s • Click Render Changes to preview"],
   acc_active: ["{0} aktif", "{0} active"], acc_none: ["Yok", "None"],
   apply_draft: ["Değişiklikleri Renderla (360p · {0})", "Render Changes (360p · {0})"], apply_4k: ["Değişiklikleri Renderla (4K · {0})", "Render Changes (4K · {0})"],
-  apply_draft_t: ["Hızlı 360p taslak üretir; `final_4k.mp4` dosyan korunur.", "Makes a fast 360p draft; your `final_4k.mp4` is kept."],
+  apply_draft_t: ["Hızlı 360p taslak üretir; final_4k.mp4 dosyan korunur.", "Makes a fast 360p draft; your final_4k.mp4 is kept."],
   apply_4k_t: ["Draft modu kapalı: tam kalitede (4K) render eder, daha uzun sürer.", "Draft mode is off: renders at full quality (4K), takes longer."],
   t_hint: ["Önceki plan yedeklenir; “Önceki Plana Dön” ile geri alabilirsin.", "The previous plan is backed up; use “Restore Previous Plan” to undo."],
   star_make: ["⭐ Key Shot Yap", "⭐ Make Key Shot"], star_on: ["★ Key Shot (Kaldır)", "★ Key Shot (Remove)"],

@@ -219,7 +219,11 @@ def _hook_banner(text, fallback=""):
     out = words(text)
     if len(out) < BANNER_WORDS[0]:
         out = words(fallback) or out
-    return " ".join(out[:BANNER_WORDS[1]]).rstrip(".,;:!-— ")
+    kept = out[:BANNER_WORDS[1]]
+    if len(out) > len(kept):  # shortened: end at the last comma or full stop, not inside a phrase
+        ends = [i for i, w in enumerate(kept, 1) if w[-1] in ".,!?" and i >= BANNER_WORDS[0]]
+        kept = kept[:ends[-1]] if ends else kept
+    return " ".join(kept).rstrip(".,;:!-— ")
 
 
 def fallback_hook_banner(c):
