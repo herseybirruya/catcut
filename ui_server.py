@@ -445,6 +445,25 @@ def _back_up_plan():
         shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
 
 
+STEPS = []        # (plan before an edit, plan after it) as bytes, newest last; gone with the server
+STEPS_MAX = 50
+
+
+def _write_edit(plan):
+    """Every edit made on the page is saved here: backup, the plan itself, one step for Ctrl+Z."""
+    _back_up_plan()
+    before = EDIT_PLAN.read_bytes()
+    if STEPS and STEPS[-1][1] != before:  # another plan since then (new draft, opened project)
+        STEPS.clear()
+    _write_json(EDIT_PLAN, plan)
+    STEPS.append((before, EDIT_PLAN.read_bytes()))
+    del STEPS[:-STEPS_MAX]
+
+
+def _can_step_back():
+    return bool(STEPS) and EDIT_PLAN.is_file() and EDIT_PLAN.read_bytes() == STEPS[-1][1]
+
+
 def _shown_plan():
     """File of the plan the shown video was made from."""
     if not _pending():
@@ -914,7 +933,7 @@ def _plan_origin(plan):
 def get_edit_plan(shown: bool = False):
     """The current plan; shown: the plan of the draft on screen, without un-rendered edits."""
     if not EDIT_PLAN.is_file():
-        return {"chapters": [], "can_undo": EDIT_PLAN_BAK.is_file(), "needs_render": False}
+        return {"chapters": [], "can_undo": EDIT_PLAN_BAK.is_file(), "can_step_back": False, "needs_render": False}
     plan = read_json(_shown_plan() if shown else EDIT_PLAN)
     clips = _read_or(MEDIA_INDEX, {}).get("clips", {})
     suggestions = _plan_suggestions(plan, clips)
@@ -958,6 +977,7 @@ def get_edit_plan(shown: bool = False):
         chapters.append({"chapter_id": ch.get("chapter_id"), "title": ch.get("title", ""), "scenes": scenes,
                          "timeline_start": round(ch_global_start, 3), "timeline_end": round(t_total, 3)})
     return {"chapters": chapters, "total_duration": round(t_total, 3), "can_undo": EDIT_PLAN_BAK.is_file(),
+            "can_step_back": _can_step_back(),
             "needs_render": _needs_render(), **_plan_origin(plan)}
 
 
@@ -1223,8 +1243,7 @@ def scene_edit(payload: dict = Body(...)):
         o.pop("meme_after", None)
 
     plan["chapters"][ci]["scenes"][si:si + 1] = scenes_out
-    _back_up_plan()
-    _write_json(EDIT_PLAN, plan)
+    _write_edit(plan)
     if render_now:
         _start_process([str(PYTHON), "-u", "-c", RENDER_SNIPPET, "draft"], "rerender")
         return {"started": True, "scenes": len(scenes_out), "can_undo": True, **RUN.info()}
@@ -1280,7 +1299,7 @@ def scene_split(payload: dict = Body(...)):
     if isinstance(sc.get("meme_after"), dict):
         second["meme_after"] = sc["meme_after"]
     plan["chapters"][ci]["scenes"][si:si + 1] = [first, second]
-    _commit_plan_edit(plan)
+    _write_edit(plan)
     return {"started": False, "saved": True, "scenes": 2, **get_edit_plan()}
 
 
@@ -1297,12 +1316,6 @@ LOCKED_MSG = "Intro/Outro taşınamaz / Intro/outro scenes cannot be moved"
 
 def _is_locked(sc):
     return sc.get("role") in FIXED_ROLES
-
-
-def _commit_plan_edit(plan):
-    """Write the plan, backing up the pre-batch plan only once per pending batch."""
-    _back_up_plan()
-    _write_json(EDIT_PLAN, plan)
 
 
 def _check_idle_and_plan():
@@ -1355,7 +1368,7 @@ def scene_move(payload: dict = Body(...)):
         new_si = len(target) if step < 0 else 0
         target.insert(new_si, sc)
         new_ci = cj
-    _commit_plan_edit(plan)
+    _write_edit(plan)
     return {"saved": True, "moved_to": new_si, "moved_chapter_idx": new_ci,
             "scene_id": sc.get("scene_id"),
             "direction": "before" if step < 0 else "after", **get_edit_plan()}
@@ -1406,7 +1419,7 @@ def scene_reorder(payload: dict = Body(...)):
             raise HTTPException(400, LOCKED_MSG)
     src.pop(fs)
     dst.insert(ts, sc)
-    _commit_plan_edit(plan)
+    _write_edit(plan)
     return {"saved": True, "moved_to": ts, "moved_chapter_idx": tc, "scene_id": sc.get("scene_id"), **get_edit_plan()}
 
 
@@ -1458,7 +1471,7 @@ def scene_swap(payload: dict = Body(...)):
         swapped = agent.swap_clip(plan, ci, si, clip_id, start, ctx, overlay_idx)
     except agent.EditError as e:
         raise HTTPException(400, str(e))
-    _commit_plan_edit(plan)
+    _write_edit(plan)
     return {"saved": True, "swapped": swapped, "scene_id": sc.get("scene_id"), **get_edit_plan()}
 
 
@@ -1519,7 +1532,7 @@ def revise_apply(payload: dict = Body(...)):
     if not applied:
         why = " ".join(" / ".join(s["text"]) for s in skipped[:3])
         raise HTTPException(400, f"Hiçbir değişiklik uygulanamadı / Nothing could be applied: {why}")
-    _commit_plan_edit(plan)
+    _write_edit(plan)
     return {"saved": True, "applied": applied, "skipped": skipped, **get_edit_plan()}
 
 
@@ -1616,6 +1629,21 @@ def undo_plan():
     return {"started": True, "can_undo": False, **RUN.info()}
 
 
+@app.post("/api/step-back")
+@_locked
+def step_back():
+    """Take back only the last edit. Nothing is rendered; returns the plan like /api/edit-plan."""
+    _check_idle_and_plan()
+    if not _can_step_back():
+        raise HTTPException(400, "Geri alınacak bir değişiklik yok / There is no change to take back")
+    _back_up_plan()
+    tmp = EDIT_PLAN.with_suffix(".tmp")
+    tmp.write_bytes(STEPS[-1][0])
+    os.replace(tmp, EDIT_PLAN)
+    STEPS.pop()
+    return get_edit_plan()
+
+
 @app.post("/api/rerender")
 @_locked
 def rerender(payload: dict = Body(...)):
@@ -1650,8 +1678,7 @@ def rerender(payload: dict = Body(...)):
             raise HTTPException(400, "Bütün sahneler çıkarılamaz, en az biri kalmalı / "
                                 "Not every scene can be removed, keep at least one")
         plan["chapters"] = chapters
-        _back_up_plan()
-        _write_json(EDIT_PLAN, plan)
+        _write_edit(plan)
     cmd = [str(PYTHON), "-u", "-c", RENDER_SNIPPET, "final" if final else "draft"]
     _start_process(cmd, "render_final" if final else "rerender")
     return {"started": True, "final": final, **RUN.info()}

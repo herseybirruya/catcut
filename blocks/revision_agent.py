@@ -463,7 +463,13 @@ CAPTION = (rf"(.*{SCENE}) (?:(fiyat )?(?:etiket|baslik|basli[gk]|yazi|diye)\w* )
            rf"(?:add|write|put) (?:(price )?(?:title|text|tag) )?(?:to|on) (.*{SCENE}.*)")
 ELSEWHERE = (  # understood, but another control does it
     (rf"(?:son \w+ )?geri al{ASK}|undo(?: \w+)*",
-     ("Geri almak için “Önceki Plana Dön” düğmesini kullan", "Use the “Restore Previous Plan” button to undo")),
+     ("Yalnız son değişiklik için sahnelerin altındaki “Son Değişikliği Geri Al”, hepsi için “Önceki Plana Dön” "
+      "düğmesini kullan",
+      "Use “Undo Last Change” under the scenes for the last change only, “Restore Previous Plan” for all of them")),
+    (rf"(?:arka plan |fon )?muzi\w*(?: sesi\w*| seviyesi\w*)? (?:biraz |daha )*(?:kapat|kis|ac|yukselt|azalt|artir|dusur){ASK}"
+     r"|(?:turn|switch) (?:the )?music (?:off|down|up)|(?:lower|raise|mute) the music",
+     ("Müzik için sağ üstteki Ayarlar'da “Müzik seviyesi” ve “Konuşmada müzik” seçeneklerini kullan",
+      "Use “Music volume” and “Music during speech” in Settings (top right) for the music")),
     (rf"(?:{VIDEO} |videonun )?renk\w* (?:daha |biraz )*\w+ ?(?:yap|olsun){ASK}|make (?:the )?colou?rs \w+",
      ("Renkler için videonun altındaki “Renk görünümü” menüsünü kullan",
       "Use the “Colour look” menu under the video for colours")))

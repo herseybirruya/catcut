@@ -47,7 +47,7 @@
     #run-card { grid-column: 1; grid-row: 2 / span 3; }
     #progress-card { grid-column: 2; grid-row: 2; } #clips-card { grid-column: 2; grid-row: 3; } #projects-card { grid-column: 2; grid-row: 4; }
     #preview-card { grid-column: 1; grid-row: 5; } #scenes-card { grid-column: 2; grid-row: 5; }
-    #scenes { max-height: 640px; overflow-y: auto; padding-right: 6px; }
+    #scenes { max-height: 640px; overflow: hidden auto; padding-right: 6px; }
     body.first-run #preview-card { grid-column: 1 / -1; }
   }
   .card { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 24px; transition: box-shadow .4s, border-color .4s; }
@@ -762,6 +762,7 @@
     <div class="actions">
       <button class="primary sm" id="apply-btn" disabled><svg class="i" id="apply-icon"><use href="#i-film"/></svg><span id="apply-label"></span></button>
       <button class="ghost" id="cancel-btn" style="display:none" data-i="cancel"></button>
+      <button class="ghost" id="step-btn" style="display:none" data-i="step_back" title="Ctrl/⌘ Z"></button>
       <button class="ghost" id="undo-btn" style="display:none" data-i="undo_long"></button>
       <span class="hint" id="apply-hint"></span>
     </div>
@@ -897,6 +898,7 @@
       <dt><kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></dt><dd data-i="keys_1"></dd>
       <dt><kbd>N</kbd> <kbd>P</kbd></dt><dd data-i="keys_np"></dd>
       <dt><kbd>X</kbd></dt><dd data-i="keys_x"></dd>
+      <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Z</kbd></dt><dd data-i="keys_z"></dd>
       <dt><kbd>?</kbd></dt><dd data-i="keys_help"></dd>
       <dt><kbd>Esc</kbd></dt><dd data-i="keys_esc"></dd>
     </dl>
@@ -1010,7 +1012,7 @@ const L = {
   pj_miss_all: ["Dosyası bulunamayan {0} klip var, sahneleri render edilemez: {1}", "{0} clip(s) have no file at all, their scenes cannot be rendered: {1}"],
   keys_btn: ["Klavye kısayolları", "Keyboard shortcuts"], keys_title: ["Klavye kısayolları", "Keyboard shortcuts"],
   keys_play: ["Oynat / durdur", "Play / pause"], keys_5: ["5 saniye geri / ileri", "Back / forward 5 seconds"], keys_1: ["1 saniye geri / ileri", "Back / forward 1 second"],
-  keys_np: ["Sonraki / önceki sahneye git", "Go to the next / previous scene"], keys_x: ["İzlediğin sahneyi çıkar ya da geri al", "Remove the scene you are watching, or bring it back"],
+  keys_np: ["Sonraki / önceki sahneye git", "Go to the next / previous scene"], keys_z: ["Son değişikliği geri al", "Undo the last change"], keys_x: ["İzlediğin sahneyi çıkar ya da geri al", "Remove the scene you are watching, or bring it back"],
   keys_help: ["Bu listeyi aç", "Open this list"], keys_esc: ["Açık pencereyi kapat", "Close the open window"],
   ki_ok: ["Anladım", "Got it"],
   p_play: ["Oynat / Duraklat", "Play / Pause"], p_speed: ["Oynatma hızı", "Playback speed"], p_mute: ["Sesi aç / kapat", "Mute / unmute"], p_vol: ["Ses seviyesi", "Volume"], p_seek: ["Tıkla / sürükle: konuma git", "Click / drag to seek"],
@@ -1052,6 +1054,7 @@ const L = {
   nb_back_t: ["Bu sahneyi bir sonraki sahnenin arkasına al", "Place this scene after the next scene"],
   nb_rm: ["✂️ Bu Sahneyi Çıkar", "✂️ Remove This Scene"], nb_tune: ["🔧 İnce Ayar", "🔧 Fine-Tune"], undo_back: ["Geri Al", "Undo"],
   moved: ["Sahne taşındı • Toplu render için hazır", "Scene moved • Ready for batch render"], move_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
+  step_back: ["↩ Son Değişikliği Geri Al", "↩ Undo Last Change"], step_done: ["Son değişiklik geri alındı.", "The last change was taken back."],
   undo: ["↶ Önceki Plana Dön", "↶ Restore Previous Plan"], undo_long: ["↶ Önceki Plana Dön (Geri Al)", "↶ Restore Previous Plan (Undo)"], cancel: ["Vazgeç", "Cancel"],
   dl_btn: ["⬇️ İndir", "⬇️ Download"], dl_t: ["{0} dosyasını indir", "Download {0}"],
   open_finder: ["Çıktı Klasörünü Aç", "Open Output Folder"], done_sum: ["Tamamlandı · {0} · {1} ({2})", "Finished · {0} · {1} ({2})"], final_btn: ["4K Final Render Al", "Render 4K Final"],
@@ -2397,6 +2400,7 @@ function applyState() {
       hint.textContent = draftMode ? t("apply_draft_t") : t("apply_4k_t");
     }
   }
+  $("step-btn").style.display = plan.can_step_back && !running ? "" : "none";
   $("undo-btn").style.display = plan.can_undo ? "" : "none";
   $("undo-btn").disabled = running; $("undo-btn").title = $("nb-undo").title = running ? t("busy") : "";
   const fb = $("final-btn"), noPlan = !plan.chapters.length;
@@ -2430,6 +2434,20 @@ $("apply-btn").addEventListener("click", doApply);
 $("nb-apply").addEventListener("click", doApply);
 $("cancel-btn").addEventListener("click", () => setConfirming(false));
 $("nb-cancel").addEventListener("click", () => setConfirming(false));
+async function stepBack() {
+  if (!plan.can_step_back || $("badge").classList.contains("running")) return;
+  try { await post("/api/step-back", {}); } catch (e) { errToast(e); return; }
+  pendingEdits = Math.max(1, pendingEdits - 1);
+  await loadPlan(true);
+  if (!plan.needs_render) pendingEdits = 0;
+  applyState(); toast(t("step_done"), true);
+}
+$("step-btn").addEventListener("click", stepBack);
+document.addEventListener("keydown", (e) => {
+  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
+  if (openDlg() || e.target.closest("input, textarea, select, [contenteditable]")) return;   // the field undoes its own text
+  if (plan.can_step_back) { e.preventDefault(); stepBack(); }
+});
 $("nb-undo").addEventListener("click", () => $("undo-btn").click());
 $("undo-btn").addEventListener("click", async () => {
   try { await startJob("/api/undo-plan", {}); } catch (e) { errToast(e); }

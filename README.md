@@ -10,6 +10,7 @@ complicated multi-track timeline.
 - **Zero blank page:** the first draft is built for you: intro, story, B-roll, music, outro.
 - **Lazy revisions:** remove or reorder scene cards, swap a shot by tag, or type a short request such as
   "delete scenes 3 to 5", "make scene 3 black and white" or "add title to scene 2: Night Market".
+  Ctrl+Z takes your changes back one by one.
 - **Local-first:** your footage never leaves your machine. Only small text summaries (and
   low-res previews for tagging) go to the AI. Raw files are read in place and never copied.
 - **Token-cheap:** each clip is tagged by AI once and cached. Cutting, beat sync, audio mixing,

@@ -119,6 +119,33 @@ def test_retrying_ai_twice_keeps_the_edit_made_by_hand(proj, monkeypatch):
     assert _backed_up() == 3
 
 
+def test_edits_are_taken_back_one_by_one(proj, monkeypatch):
+    back = lambda: client.post("/api/step-back", json={})
+    end = lambda: json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))["chapters"][0]["scenes"][0]["end"]
+    assert client.get("/api/edit-plan").json()["can_step_back"] is False and back().status_code == 400
+    _job(monkeypatch, "pass", "rerender")
+    for e in (9, 8, 7):
+        _edit(e)
+    assert client.get("/api/edit-plan").json()["can_step_back"] is True
+    for left in (8, 9):
+        r = back()
+        assert r.status_code == 200 and r.json()["needs_render"] is True and end() == left
+    r = back().json()
+    assert end() == 10 and r["needs_render"] is False and r["can_step_back"] is False  # the shown video again
+    _edit(6)
+    _save(5)                                     # a new draft: steps of the old one lead nowhere
+    assert client.get("/api/edit-plan").json()["can_step_back"] is False and back().status_code == 400
+    _edit(4)
+    assert back().status_code == 200 and end() == 5 and back().status_code == 400
+
+
+def test_a_step_back_after_a_render_can_be_undone_to_the_video(proj, monkeypatch):
+    _edit(9)
+    _job(monkeypatch, "pass", "rerender")
+    assert client.post("/api/step-back", json={}).json()["needs_render"] is True
+    assert _backed_up() == 9                     # what the video shows
+
+
 def test_archive_keeps_the_plan_of_the_shown_video(proj, monkeypatch):
     _job(monkeypatch, "pass", "rerender")
     _edit(9)
