@@ -1290,7 +1290,7 @@ const locale = () => (LANG === "en" ? "en-US" : "tr-TR");
 function applyStatic() {
   document.documentElement.lang = LANG;
   document.documentElement.dataset.fs = String(FS);
-  document.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.dataset.i); });
+  document.querySelectorAll("[data-i]").forEach(el => { if (el.dataset.i in L) el.textContent = t(el.dataset.i); });   // (lists use data-i for a row number)
   document.querySelectorAll("[data-ihtml]").forEach(el => { el.innerHTML = t(el.dataset.ihtml); });
   document.querySelectorAll("[data-i-title]").forEach(el => { el.title = t(el.dataset.iTitle); });
   document.querySelectorAll("[data-i-aria]").forEach(el => { el.setAttribute("aria-label", t(el.dataset.iAria)); });
