@@ -615,7 +615,7 @@
       <span class="elapsed" id="elapsed"></span>
       <button class="ghost cancel-job" id="cancel-job" data-i="job_cancel" data-i-title="job_cancel_t"></button>
       <span class="last-line" id="last-line"></span>
-      <button class="ghost toggle-log" id="toggle-log"><svg class="i"><use href="#i-term"/></svg>Log<svg class="i"><use href="#i-chev"/></svg></button>
+      <button class="ghost toggle-log" id="toggle-log"><svg class="i"><use href="#i-term"/></svg><span data-i="log_btn"></span><svg class="i"><use href="#i-chev"/></svg></button>
     </div>
     <div class="done-sum" id="done-sum"><span id="done-txt"></span><button class="ghost" id="done-open"><svg class="i"><use href="#i-folder"/></svg><span data-i="open_finder"></span></button></div>
     <div id="log"></div>
@@ -785,14 +785,6 @@
         </div>
         <div class="kstat" id="key-stat"></div>
       </div>
-      <div class="keybox">
-        <div class="klabel"><label class="f" data-i="cache_lbl"></label></div>
-        <div class="krow">
-          <button class="secondary" id="cache-proxies"></button>
-          <button class="secondary" id="cache-archive"></button>
-        </div>
-        <div class="kstat" data-i="cache_hint"></div>
-      </div>
       <div class="keybox" id="mkeybox" style="display:none">
         <div class="klabel"><label class="f" for="mapikey" data-i="mkey_lbl"></label><button type="button" class="kbadge" id="mkey-info" data-i="key_badge" data-i-title="key_badge_t"></button></div>
         <div class="krow">
@@ -800,6 +792,14 @@
           <button class="secondary" id="mkey-save" data-i="key_save"></button>
         </div>
         <div class="kstat" id="mkey-stat"></div>
+      </div>
+      <div class="keybox">
+        <div class="klabel"><label class="f" data-i="cache_lbl"></label></div>
+        <div class="krow">
+          <button class="secondary" id="cache-proxies"></button>
+          <button class="secondary" id="cache-archive"></button>
+        </div>
+        <div class="kstat" data-i="cache_hint"></div>
       </div>
   </div>
 </div>
@@ -895,6 +895,7 @@ const L = {
   ki_1: ["Anahtarın <b>yalnızca kendi bilgisayarındaki</b> yerel <code>.env</code> dosyasında saklanır (macOS ve Linux'ta <code>chmod 600</code>: sadece sen okuyabilirsin; Windows'ta kullanıcı klasörünün izinleri geçerlidir).", "Your key is stored <b>only on your own machine</b> in the local <code>.env</code> file (<code>chmod 600</code> on macOS and Linux: owner-only access; on Windows the permissions of your user folder apply)."],
   ki_2: ["<code>.env</code>, <code>.gitignore</code> ile hariç tutulur; hiçbir üçüncü taraf sunucuya yüklenmez veya gönderilmez.", "<code>.env</code> is excluded via <code>.gitignore</code> and is never uploaded or sent to any third-party server."],
   ki_3: ["Anahtar, bir iş çalıştırdığında doğrudan bilgisayarından yalnızca resmi API sağlayıcısına gönderilir. Açık kaynak kodu istediğin zaman inceleyebilirsin.", "The key is sent directly from your machine only to the official API provider when you run a job. You can inspect the open-source code anytime."],
+  t_scene_n: ["Sahne {0}", "Scene {0}"], log_btn: ["Kayıtlar", "Log"],
   keys_btn: ["Klavye kısayolları", "Keyboard shortcuts"], keys_title: ["Klavye kısayolları", "Keyboard shortcuts"],
   keys_play: ["Oynat / durdur", "Play / pause"], keys_5: ["5 saniye geri / ileri", "Back / forward 5 seconds"], keys_1: ["1 saniye geri / ileri", "Back / forward 1 second"],
   keys_np: ["Sonraki / önceki sahneye git", "Go to the next / previous scene"], keys_x: ["İzlediğin sahneyi çıkar ya da geri al", "Remove the scene you are watching, or bring it back"],
@@ -1020,7 +1021,7 @@ const L = {
   t_saved: ["Plana kaydedildi • Hazır olduğunda toplu render alabilirsin", "Saved to plan • Render everything together when ready"],
   t_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
   clip_fail: ["Klip oynatılamadı", "Could not play the clip"],
-  net_fail: ["Sunucuya ulaşılamadı: ", "Cannot reach the server: "], open_log: ["Log'u Aç", "Open Log"],
+  net_fail: ["Sunucuya ulaşılamadı: ", "Cannot reach the server: "], open_log: ["Kayıtları Aç", "Open Log"],
   job_cancel: ["✕ İptal Et", "✕ Cancel"], job_cancel_t: ["Çalışan işlemi durdur", "Stop the running job"],
   job_cancelled: ["İşlem iptal edildi", "Job cancelled"],
   job_cancel_none: ["Çalışan işlem yok / No job running", "No job running / Çalışan işlem yok"],
@@ -2306,10 +2307,15 @@ async function tSplit() {
   finally { splitBusy = false; applyState(); if (T) splitState(); }
 }
 $("t-split").addEventListener("click", tSplit);
+function tuneTitle() {   // "Scene 5 · what is said in it", not the internal id
+  const all = plan.chapters.flatMap(c => c.scenes), n = all.findIndex(s => s.scene_id === T.id);
+  $("ttitle").textContent = [t("t_title"), n < 0 ? "" : t("t_scene_n", n + 1), n < 0 ? "" : sceneText(all[n])].filter(Boolean).join(" · ");
+  $("ttitle").title = T.ctx.scene_id;
+}
 function openTune() {
   accReset();
   const v = $("tvideo");
-  $("ttitle").textContent = `${t("t_title")} · ${T.ctx.scene_id} · ${T.ctx.role || ""}`;
+  tuneTitle();
   updateTStar();
   $("tune").classList.add("open");
   T.ws = T.ctx.win_start; T.we = T.ctx.win_end; T.stopAt = null;
@@ -3143,7 +3149,7 @@ function refreshLang() {
   if (lastSt) renderStatus(lastSt); else { $("badge").textContent = t("st_idle"); $("run-label").textContent = t("gen"); renderProgress({ status: "idle" }); }
   if (outputs.length) showVideo(); else showVideo();
   npBtnState();
-  if (T) { renderTune(); $("ttitle").textContent = `${t("t_title")} · ${T.ctx.scene_id} · ${T.ctx.role || ""}`; updateTStar(); }
+  if (T) { renderTune(); tuneTitle(); updateTStar(); }
 }
 document.querySelectorAll("#lang-seg button").forEach(b => b.addEventListener("click", () => {
   LANG = b.dataset.lang; localStorage.setItem("avs.lang", LANG); refreshLang();
