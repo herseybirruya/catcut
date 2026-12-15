@@ -338,3 +338,20 @@ def test_successful_reel_render_replaces_the_sidecars(ws, monkeypatch):
                                   banner_text="Yeni başlık")
     assert res["ok"] and dst.with_suffix(".ass").read_bytes() != b"old subtitles"
     assert sorted(f.name for f in dst.parent.iterdir()) == ["reel_01.ass", "reel_01.mp4"]
+
+
+def test_burned_subtitles_come_from_the_temporary_file(ws, monkeypatch):
+    dst = _render_setup(ws, monkeypatch, rc=0)
+    monkeypatch.setattr(reels_maker, "subtitle_ffmpeg", lambda: "ffmpeg-full")
+    seen = []
+    real_run = reels_maker.subprocess.run
+
+    def run(cmd, **k):
+        graph = cmd[cmd.index("-filter_complex") + 1]
+        seen.append(("ass=reel_01.part.ass" in graph, (dst.parent / "reel_01.part.ass").is_file()))
+        return real_run(cmd, **k)
+    monkeypatch.setattr(reels_maker.subprocess, "run", run)
+    res = reels_maker.render_reel(ws, 0, 30, "reel_01", burn_subtitles=False, settings={},
+                                  banner_text="Yeni başlık")
+    assert res["ok"] and seen == [(True, True)]
+    assert sorted(f.name for f in dst.parent.iterdir()) == ["reel_01.ass", "reel_01.mp4"]

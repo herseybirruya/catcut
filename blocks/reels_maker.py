@@ -1199,19 +1199,21 @@ def render_reel(workspace_dir, start_sec, end_sec, output_name, framing=DEFAULT_
         warnings.append(f"subtitle burn-in failed ({err}); rendered without subtitles")
         ass_name = None
         ok, err = encode(None)
+    err = f"FFmpeg render failed: {err}"
     if ok:
         try:
             part.replace(dst)
-            for tmp, final in sidecars:
-                tmp.replace(final)
         except OSError as e:  # e.g. Windows: the old reel is open in the player
             ok, err = False, f"could not replace {dst.name}, the previous reel is kept ({e})"
-        else:
-            err = None
     if not ok:
         for tmp in (part, *(t for t, _ in sidecars)):
             tmp.unlink(missing_ok=True)
-        return fail(err if err.startswith("could not replace") else f"FFmpeg render failed: {err}")
+        return fail(err)
+    for tmp, final in sidecars:
+        try:
+            tmp.replace(final)
+        except OSError as e:
+            warnings.append(f"could not update {final.name} ({e})")
     subs["burned"] = bool(ass_name)
     info = _probe(dst)
     if info and (info["width"], info["height"]) != (ow, oh):
