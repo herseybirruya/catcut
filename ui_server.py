@@ -1562,7 +1562,7 @@ def cancel_run():
 
 
 @app.get("/api/status")
-def get_status():
+async def get_status():  # async: polled every second, never queues behind busy worker threads
     return {**RUN.info(), "root": str(ROOT)}  # root: lets start.py recognise its own server
 
 

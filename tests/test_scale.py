@@ -62,3 +62,37 @@ def test_project_list_does_not_parse_old_indexes_again(ws, reads):  # noqa: F811
     first = projects()
     reads.clear()
     assert projects() == first and reads == []
+
+
+def test_status_answers_while_every_worker_is_busy(ws, monkeypatch):  # noqa: F811
+    """One worker thread for all normal requests, stuck behind the plan lock."""
+    entered = threading.Event()
+    monkeypatch.setattr(ui_server, "_archived_projects", lambda: [])
+    real = ui_server.PLAN_LOCK
+
+    async def main():
+        anyio.to_thread.current_default_thread_limiter().total_tokens = 1
+        transport = httpx.ASGITransport(app=ui_server.app)
+        async with httpx.AsyncClient(transport=transport, base_url="http://localhost") as c, \
+                anyio.create_task_group() as tg:
+            tg.start_soon(c.get, "/api/projects")  # waits for PLAN_LOCK in the only worker
+            await anyio.sleep(0.2)
+            try:
+                with anyio.fail_after(3):
+                    assert (await c.get("/api/status")).status_code == 200
+            finally:
+                entered.set()
+
+    def hold():
+        with real:
+            held.set()
+            entered.wait(10)
+    held = threading.Event()
+    t = threading.Thread(target=hold)
+    t.start()
+    held.wait(5)
+    try:
+        anyio.run(main)
+    finally:
+        entered.set()
+        t.join()
