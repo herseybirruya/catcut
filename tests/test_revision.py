@@ -429,3 +429,11 @@ def test_a_chapter_sentence_that_is_not_certain_is_left_to_the_ai(text):
 def test_a_chapter_that_is_not_there_is_said():
     with pytest.raises(ra.EditError, match="2 bölüm"):
         ra.parse_request("4. bölümü sil", PLAN, ra.context({"clips": CLIPS}, {}))
+
+
+@pytest.mark.parametrize("text, want", [
+    ("en uzun sahneyi kısalt", {"t1"}), ("en kısa 2 sahneyi sil", {"boat", "sun1"}), ("remove the shortest scene", {"boat"}),
+    ("2. bölümdeki en uzun sahneyi sil", {"bye"}), ("en uzun iki sahneyi sil", {"t1", "bye"})])
+def test_the_longest_or_shortest_scenes(text, want):
+    patches, _ = ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {}))
+    assert {p["scene_id"] for p in patches} == want

@@ -666,6 +666,10 @@ def _scenes_by_kind(subject, story, ctx):
         return [x for i, x in enumerate(story) if any(
             o["clip_id"] == x["clip_id"] and min(o["end"], x["end"]) - max(o["start"], x["start"])
             > _length(x) / 2 for o in story[:i])], None
+    m = re.fullmatch(rf"(en uzun|en kisa|longest|shortest)(?: (\d{{1,3}}|{'|'.join(CARDINALS)}))? {SCENE}", subject)
+    if m:
+        by_length = sorted(story, key=_length, reverse=m[1] in ("en uzun", "longest"))
+        return by_length[:int(CARDINALS.get(m[2]) or m[2] or 1)], None
     for n, rx in enumerate(BY_LENGTH):
         m = re.fullmatch(rx, subject)
         if m:
