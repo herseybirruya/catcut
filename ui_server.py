@@ -717,6 +717,7 @@ def get_edit_plan():
                 "role": role,
                 "type": {"a_roll": "A-Roll", "b_roll": "B-Roll"}.get(role, role.capitalize()),
                 "duration": round(sc.get("end", 0) - sc.get("start", 0), 1),
+                "cutaways": len(sc.get("overlays") or []),
                 "tags": sc.get("tags", [])[:4],
                 "preview": _preview(clips.get(sc.get("clip_id"), {}), sc.get("start", 0), sc.get("end", 0))
                            if role == "a_roll" else "",
