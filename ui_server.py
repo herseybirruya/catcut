@@ -1962,14 +1962,18 @@ def open_outputs():
 
 
 # --------------------------------------------------------------------------
-# New Project: wipe per-project working files so nothing leaks into the next folder
+# New Project: put the finished project away so the next folder starts clean
 # --------------------------------------------------------------------------
-# Explicit allowlist, all inside workspace/. Library-level caches that are NOT tied to one
-# project are kept on purpose: memes_index.json (assets/memes labels) and music_analysis.json
-# (BPM cache of the music folder). Raw footage, settings.json, assets/, playbooks are never touched.
-RESET_FILES = ("media_index.json", "edit_plan.json", "edit_plan.bak.json", "key_shots.json",
-               "audio_plan.json", "last_run.log")
-RESET_DIRS = ("proxies", "outputs", "transcripts", "tmp_fx_preview")
+# Nothing the user paid for (encode time, API tokens, render time) is deleted:
+# - plan, index and renders MOVE to workspace/archive/<folder>_<time>/
+# - proxies stay where they are (their names are already unique per source file)
+# - per-clip analysis (tags, transcripts) goes to the cross-project clip cache, so a later
+#   run on the same footage finds it again (blocks/proxy_maker.py: load_clip_cache)
+# Library-level caches (memes_index.json, music_analysis.json), raw footage, settings.json,
+# assets/ and playbooks are never touched. Disk space is freed only by /api/cache/clear.
+ARCHIVE_ITEMS = ("media_index.json", "edit_plan.json", "edit_plan.bak.json", "key_shots.json",
+                 "audio_plan.json", "last_run.log", "outputs")
+TEMP_DIRS = ("tmp_fx_preview",)  # throwaway effect previews: safe to delete
 
 
 def _tree_size(p):
@@ -1985,12 +1989,25 @@ def _tree_size(p):
         return 0, 0
 
 
+def _new_archive_dir():
+    """workspace/archive/<project folder slug>_<timestamp>, never an existing folder."""
+    folder = _project_folder()
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    base = "_".join(x for x in (_slug(folder.name) if folder else "", stamp) if x)
+    path, n = WORKSPACE / "archive" / base, 1
+    while path.exists():
+        n += 1
+        path = WORKSPACE / "archive" / f"{base}_{n}"
+    return path
+
+
 @app.post("/api/project/reset")
 def reset_project(payload: dict = Body(default={})):
-    """Delete temporary project artifacts (proxies, draft/final renders, thumbnails, reels,
-    transcripts, plan/index JSONs). Body (optional): {"input_folder": str} - extra guard so the
-    user's raw folder is never inside anything we delete."""
+    """Archive the current project (plan, index, renders) and start clean. Proxies and the
+    per-clip analysis are kept. Body (optional): {"input_folder": str} - extra guard so the
+    user's raw folder is never inside anything we move."""
     global PENDING_BATCH
+    from blocks import proxy_maker
     _need_idle()
     locks = [lk for lk in (KIT_LOCK, REELS_LOCK, MEMES_LOCK) if lk.acquire(blocking=False)]
     try:
@@ -2004,26 +2021,32 @@ def reset_project(payload: dict = Body(default={})):
                 protected.append(Path(str(raw)).expanduser())
         protected = [p.resolve() for p in protected]
 
-        removed, freed, skipped = 0, 0, []
-        for name in (*RESET_FILES, *RESET_DIRS):
+        archive = _new_archive_dir()  # named after the project: resolve before the index moves
+        proxy_maker.stash_clips(WORKSPACE, _read_or(MEDIA_INDEX, {}).get("clips", {}))
+        moved, moved_bytes, skipped = 0, 0, []
+        for name in (*ARCHIVE_ITEMS, *TEMP_DIRS):
             target = WORKSPACE / name
             if not (target.exists() or target.is_symlink()):
                 continue
             real = target.resolve()
-            # never follow a symlink out of workspace/, never delete anything holding a protected path
+            # never follow a symlink out of workspace/, never move anything holding a protected path
             inside = target.is_symlink() or real == ws or ws in real.parents
             if not inside or real == ws or any(p == real or real in p.parents for p in protected):
                 skipped.append(name)
                 continue
-            n, b = _tree_size(target)
+            is_dir = target.is_dir() and not target.is_symlink()
             try:
-                if target.is_dir() and not target.is_symlink():
-                    shutil.rmtree(target)
-                else:
-                    target.unlink()
+                if name in TEMP_DIRS:
+                    shutil.rmtree(target) if is_dir else target.unlink()
+                    continue
+                if is_dir and not any(target.iterdir()):
+                    continue  # nothing rendered yet
+                n, b = _tree_size(target)
+                archive.mkdir(parents=True, exist_ok=True)
+                shutil.move(str(target), str(archive / name))
             except OSError as e:
-                raise HTTPException(500, f"Silinemedi / Could not delete {name}: {e}")
-            removed, freed = removed + n, freed + b
+                raise HTTPException(500, f"Arşivlenemedi / Could not archive {name}: {e}")
+            moved, moved_bytes = moved + n, moved_bytes + b
         OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
         PENDING_BATCH = False
         with RUN.lock:  # forget the previous run so the UI does not re-show its output/log
@@ -2037,7 +2060,8 @@ def reset_project(payload: dict = Body(default={})):
     finally:
         for lk in locks:
             lk.release()
-    return {"ok": True, "removed_files": removed, "freed_bytes": freed, "skipped": skipped}
+    return {"ok": True, "archived_to": str(archive) if moved else None,
+            "archived_files": moved, "archived_bytes": moved_bytes, "skipped": skipped}
 
 
 if __name__ == "__main__":

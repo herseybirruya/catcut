@@ -10,6 +10,7 @@ a file that fails on VideoToolbox is retried once with libx264.
 """
 import hashlib
 import json
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -110,6 +111,26 @@ def _make_proxy(src, dst, height, fps=DEFAULT_FPS):
     return False
 
 
+def load_clip_cache(workspace):
+    """Analysed clips of every project so far (clip_id -> index entry), so going back to an
+    old folder never re-encodes, re-transcribes or re-tags (Tag Once, Cache Forever)."""
+    try:
+        return json.loads((Path(workspace) / "clip_cache.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def stash_clips(workspace, clips):
+    """Add index entries to the cross-project clip cache (atomic write)."""
+    if not clips:
+        return
+    path = Path(workspace) / "clip_cache.json"
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps({**load_clip_cache(workspace), **clips}, indent=2,
+                              ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
 def run(settings, mode, input_dir, workspace, index):
     """Block entry point. Mutates and returns `index` (the media_index dict)."""
     cfg = _cfg(settings)
@@ -127,13 +148,15 @@ def run(settings, mode, input_dir, workspace, index):
           f"{_h264_encoder()}")
 
     total = len(files)
+    cache, seen = load_clip_cache(workspace), set()
     for i, src in enumerate(files, 1):
         src = src.resolve()
         step = f"({i}/{total})"  # parsed by the UI progress bar
         # Stable ID from the absolute path so re-runs hit the cache.
         clip_id = hashlib.sha1(str(src).encode()).hexdigest()[:10]
         proxy = proxy_dir / f"{clip_id}_{height}p{fps}.mp4"  # fps in the name: re-proxy on change
-        entry = index["clips"].setdefault(clip_id, {})
+        seen.add(clip_id)
+        entry = index["clips"].setdefault(clip_id, cache.get(clip_id, {}))
 
         if not proxy.exists():
             print(f"[proxy_maker] {step} encoding {src.name}")
@@ -160,6 +183,10 @@ def run(settings, mode, input_dir, workspace, index):
         if cfg["auto_flag_bad_clips"]:
             (flags.add if entry["duration"] < cfg["min_clip_seconds"] else flags.discard)("too_short")
         entry["flags"] = sorted(flags)
+    # clips of another folder (or deleted files) are not part of this project: out of the
+    # index so they never reach the draft, into the cache so their analysis is not lost
+    stash_clips(workspace, {cid: index["clips"].pop(cid)
+                            for cid in list(index["clips"]) if cid not in seen})
     return index
 
 

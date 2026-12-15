@@ -179,8 +179,10 @@ your folder ──► proxy_maker ─► transcriber ─► media_tagger ─► 
 - Proxies live in `workspace/proxies/` and can be removed with one click. Your 4K originals are
   never copied.
 
-**🧹 New Project:** the button in the UI clears cached proxies, index and plan so you can start
-a different folder from a clean state.
+**🧹 New Project:** the button in the UI starts a different folder from a clean state without
+deleting anything. The previous project's plan and renders move to `workspace/archive/`; proxies,
+AI tags and transcripts stay cached, so returning to the same footage costs no re-encode and no
+tokens.
 
 **Privacy Radar:** the `#child_visible` / `#plate_visible` tags are an AI-assisted helper warning, not a guarantee, so always review your footage before publishing.
 

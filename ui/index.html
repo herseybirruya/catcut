@@ -790,12 +790,13 @@ const L = {
   pick_busy: ["Seçim penceresi açık…", "Picker open…"], pick_ok: ["📁 Klasör seçildi: {0}", "📁 Folder selected: {0}"],
   pick_cancel: ["Klasör seçimi iptal edildi.", "Folder selection cancelled."], pick_fail: ["Klasör seçilemedi: ", "Could not pick folder: "],
   np_btn: ["🧹 Yeni Proje", "🧹 New Project"],
-  np_t: ["Önceki projenin taslak, kapak, transkript, Reels ve proxy dosyalarını temizle", "Clear the previous project's drafts, thumbnails, transcripts, Reels and proxies"],
+  np_t: ["Önceki projeyi arşive taşı ve temiz bir sayfa aç (hiçbir şey silinmez)", "Move the previous project to the archive and start clean (nothing is deleted)"],
   np_busy_t: ["Bir iş çalışıyor — bitmesini bekle veya iptal et", "A job is running — wait for it or cancel it"],
-  np_confirm: ["Yeni projeye geçilsin mi?\n\nSilinecek: proxy'ler, taslak/final videolar, kapaklar, Reels, transkript ve plan dosyaları (workspace/).\nDokunulmayacak: ham videoların, settings.json, assets/memes/ ve playbook dosyaları.\n\nBu işlem geri alınamaz.",
-    "Start a new project?\n\nWill delete: proxies, draft/final videos, thumbnails, Reels, transcript and plan files (workspace/).\nUntouched: your raw videos, settings.json, assets/memes/ and playbook files.\n\nThis cannot be undone."],
-  np_working: ["Temizleniyor…", "Cleaning…"], np_cancel: ["Yeni proje iptal edildi — hiçbir şey silinmedi", "New project cancelled — nothing was deleted"],
-  np_done: ["🧹 Temizlendi: {0} dosya, {1} boşaldı. Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Cleared {0} files, freed {1}. Pick the new folder and hit Generate Draft."],
+  np_confirm: ["Yeni projeye geçilsin mi?\n\nHiçbir şey silinmez.\nArşive taşınacak: taslak/final videolar, kapaklar, Reels ve plan dosyaları (workspace/archive/).\nYerinde kalacak: proxy'ler, AI etiketleri ve transkriptler (aynı klasöre dönersen yeniden üretilmez), ham videoların, ayarların.",
+    "Start a new project?\n\nNothing is deleted.\nMoved to the archive: draft/final videos, thumbnails, Reels and plan files (workspace/archive/).\nKept in place: proxies, AI tags and transcripts (not rebuilt if you return to the same folder), your raw videos, your settings."],
+  np_working: ["Arşivleniyor…", "Archiving…"], np_cancel: ["Yeni proje iptal edildi — hiçbir şey silinmedi", "New project cancelled — nothing was deleted"],
+  np_done: ["🧹 Eski proje arşive taşındı ({0} dosya, {1}): {2}. Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Previous project archived ({0} files, {1}): {2}. Pick the new folder and hit Generate Draft."],
+  np_done_empty: ["🧹 Temiz sayfa hazır (arşivlenecek bir şey yoktu). Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Clean slate ready (nothing to archive). Pick the new folder and hit Generate Draft."],
   np_fail: ["Yeni proje başlatılamadı: ", "Could not start a new project: "],
   gen: ["Taslak Oluştur", "Generate Draft"], running: ["Çalışıyor…", "Running…"],
   settings_btn: ["⚙️ Ayarlar", "⚙️ Settings"], settings_t: ["Ayarlar", "Settings"],
@@ -1422,7 +1423,7 @@ $("new-proj-btn").addEventListener("click", async () => {
   try {
     const r = await post("/api/project/reset", { input_folder: $("folder").value.trim() });
     await resetUiState();
-    toast(t("np_done", r.removed_files, fmtSize(r.freed_bytes || 0)), true, { ms: 8000 });
+    toast(r.archived_to ? t("np_done", r.archived_files, fmtSize(r.archived_bytes || 0), r.archived_to) : t("np_done_empty"), true, { ms: 10000 });
     const f = $("folder"); f.focus(); f.select();
   } catch (e) { toast(t("np_fail") + ((e && e.message) || e), false, { ms: 10000 }); }
   finally { npBusy = false; npBtnState(); }
