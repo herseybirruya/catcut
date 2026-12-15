@@ -127,3 +127,11 @@ def test_unreadable_source_is_skipped_not_fatal(project, monkeypatch):
     index = proxy_maker.run({}, {}, raw, ws, {"clips": {cid: {**TAGGED, "path": str(src)}}})
     assert cid not in index["clips"]
     assert proxy_maker.load_clip_cache(ws)[cid]["tags"] == ["#sunset"]
+
+
+def test_older_signature_format_does_not_force_a_new_analysis(project):
+    ws, raw, src, cid = project
+    (ws / "proxies" / f"{cid}_360p30.mp4").write_bytes(b"proxy")
+    old = {**TAGGED, "path": str(src), "sig": [src.stat().st_size, 1234567890]}
+    index = proxy_maker.run({}, {}, raw, ws, {"clips": {cid: old}})
+    assert index["clips"][cid]["tags"] == ["#sunset"]
