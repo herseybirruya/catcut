@@ -3306,12 +3306,23 @@ function setKit(k) {
   KIT = k && k.exists ? k : null;
   if (KIT) {
     kitDesc = KIT.description || "";
-    if (KIT.chapters_text && !kitDesc.includes(KIT.chapters_text.split("\n")[0])) kitDesc += "\n\n" + KIT.chapters_text;
+    if (!KIT.description_edited && KIT.chapters_text && !kitDesc.includes(KIT.chapters_text.split("\n")[0])) kitDesc += "\n\n" + KIT.chapters_text;
   }
 }
 async function loadKit() {
   try { setKit(await api("/api/publish-kit")); } catch (e) { KIT = null; pubErr("pub_gen_fail", e); }
   if (pubTab === "kit") renderKit();
+}
+let descTimer = 0;
+function saveDesc(ms) {  // what the user writes in the description box outlives a reload
+  clearTimeout(descTimer);
+  if (!KIT) return;
+  const text = kitDesc, kit = KIT;
+  descTimer = setTimeout(async () => {
+    if (kit !== KIT || text === kit.savedDesc) return;
+    try { await post("/api/publish-kit/description", { text, generated_at: kit.generated_at }); kit.savedDesc = text; }
+    catch (e) { errToast(e); }
+  }, ms);
 }
 let srtBusy = false;
 async function downloadSrt(en) {
@@ -3607,7 +3618,7 @@ $("pub-card").addEventListener("click", (ev) => {
 });
 $("pub-card").addEventListener("input", (ev) => {
   const el = ev.target, c = curCand();
-  if (el.id === "kit-desc") kitDesc = el.value;
+  if (el.id === "kit-desc") { kitDesc = el.value; saveDesc(800); }
   else if (el.id === "dsg-text") { dsgText = el.value; pubBtnState(); }
   else if (el.id === "hook-in" && c) ed(c).banner = el.value;
   else if (el.dataset && el.dataset.cue != null && c) ed(c).cues[+el.dataset.cue].text = el.value;
@@ -3615,6 +3626,7 @@ $("pub-card").addEventListener("input", (ev) => {
 $("pub-card").addEventListener("change", (ev) => {
   const c = curCand();
   if (ev.target.id === "burn-in" && c) ed(c).burn = ev.target.checked;
+  else if (ev.target.id === "kit-desc") saveDesc(0);
 });
 $("pub-card").addEventListener("toggle", (ev) => { if (ev.target.id === "rcues") cuesOpen = ev.target.open; }, true);
 $("imodal").addEventListener("click", () => $("imodal").classList.remove("open"));

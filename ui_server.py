@@ -2208,6 +2208,19 @@ def _captions(settings, lang, make):
     return {"filename": f"{slug or 'video'}_{lang}.srt", "text": text, "stale": stale}
 
 
+@app.post("/api/publish-kit/description")
+def save_description(payload: dict = Body(...)):
+    """Body: {text, generated_at}. Keeps the description as the user rewrote it in the box."""
+    from blocks import publish_kit
+    with KIT_LOCK:
+        if not KIT_FILE.is_file() or _read_or(KIT_FILE, {}).get("generated_at") != payload.get("generated_at"):
+            raise HTTPException(409, "Yayın paketi bu arada değişti; sayfayı yenile / "
+                                "The publish kit has changed meanwhile; reload the page")
+        publish_kit._update_kit(WORKSPACE, lambda kit: kit.update(
+            description=str(payload.get("text") or "")[:20000], description_edited=True))
+    return {"ok": True}
+
+
 @app.post("/api/publish-kit/generate")
 def generate_publish_kit_route():
     """Runs blocks.publish_kit in the worker threadpool (event loop stays free)."""

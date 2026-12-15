@@ -731,3 +731,18 @@ def test_a_new_design_moves_the_paid_one_to_the_archive(ws):
     for _ in range(2):  # the free design made next needs no copy
         assert publish_kit.design_thumbnail(ws, "thumb_01.jpg", "x", "raw", SETTINGS)["ok"]
     assert [p.read_bytes() for p in (th / "archive").rglob("*.jpg")] == [b"paid AI design"]
+
+
+def test_a_rewritten_description_is_kept_but_never_written_over_a_newer_kit(ws, monkeypatch):
+    import ui_server
+    from fastapi.testclient import TestClient
+    client = TestClient(ui_server.app)
+    kit = ws / "outputs" / "publish_kit.json"
+    monkeypatch.setattr(ui_server, "WORKSPACE", ws)
+    monkeypatch.setattr(ui_server, "KIT_FILE", kit)
+    assert client.post("/api/publish-kit/description", json={"text": "x"}).status_code == 409
+    kit.write_text(json.dumps({"generated_at": "t1", "description": "AI", "titles": [1]}), encoding="utf-8")
+    assert client.post("/api/publish-kit/description", json={"text": "benim", "generated_at": "t0"}).status_code == 409
+    assert client.post("/api/publish-kit/description", json={"text": "benim", "generated_at": "t1"}).json() == {"ok": True}
+    assert json.loads(kit.read_text(encoding="utf-8")) == {
+        "generated_at": "t1", "description": "benim", "description_edited": True, "titles": [1]}
