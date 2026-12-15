@@ -209,6 +209,7 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
   (`baht 1,3`) and the tag also shows the price in Turkish lira: "250 baht (325 TL)".
 - **Music credits:** the YouTube description in the publish kit ends with the songs that play in the video.
 - **Reel caption:** **Copy Caption** copies the Reel's title and hashtags for Instagram or Shorts.
+- **All Reels at once:** **Render All in 1080p** renders every suggested Reel that has no final file yet, one after another. Press it again to stop after the current one.
 - **Colour looks:** pick a look from real sample frames of your own footage. The default changes nothing.
 - **Cat walk:** an optional scene effect. CatCut's black cat walks across the bottom of the picture.
 - **Like paw:** another optional effect. The cat's paw presses a like button in the corner. The scene

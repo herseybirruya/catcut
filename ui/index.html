@@ -1274,6 +1274,11 @@ const L = {
   rl_copy: ["Paylaşım Metnini Kopyala", "Copy Caption"],
   rl_copy_t: ["Başlığı ve etiketleri Instagram ya da Shorts'a yapıştırmak için kopyalar.", "Copies the title and hashtags, ready to paste into Instagram or Shorts."],
   rl_final: ["🎬 1080p Final Render", "🎬 1080p Final Render"],
+  rl_all: ["🎬 Hepsini 1080p Hazırla ({0})", "🎬 Render All in 1080p ({0})"],
+  rl_all_t: ["1080p'si olmayan bütün adayları sırayla hazırlar; başlık, kadraj ve altyazı düzenlemelerin kullanılır.", "Renders every candidate that has no 1080p file yet, one after another, with your title, framing and subtitle edits."],
+  rl_all_busy: ["{0}/{1} hazırlanıyor · Durdur", "Rendering {0}/{1} · Stop"],
+  rl_all_stop: ["Bu reel bitince duracak", "Stops after this reel"],
+  rl_all_done: ["{0} reel hazır", "{0} reels ready"], rl_all_bad: [" · {0} tanesi hazırlanamadı: ", " · {0} could not be rendered: "],
   rl_rendering: ["Render ediliyor…", "Rendering…"],
   rl_no_sel_t: ["Önce bir aday seç", "Select a candidate first"],
   rl_busy_t: ["Bir reels işi sürüyor", "A reel job is in progress"],
@@ -3276,6 +3281,8 @@ function pubBtnState() {
   const why2 = noSel ? t("rl_no_sel_t") : !idle ? t("pub_busy_t") : t("rl_busy_t");
   setDisabled("dsg-go", dsgBusy || !selFrame || (((dsgMode || thumbMode) !== "raw") && !(dsgText || "").trim()),
     dsgBusy ? t("dsg_busy") : !selFrame ? t("dsg_no_frame_t") : t("dsg_no_text_t"));
+  setDisabled("r-all", !idle || busyAny, why2);
+  if ($("r-all") && !$("r-all").title) $("r-all").title = t("rl_all_t");
   setDisabled("r-prev", noSel || !idle || busyAny, why2);
   setDisabled("r-final", noSel || !idle || busyAny, why2);
   updateMarkBtn();
@@ -3413,7 +3420,9 @@ function renderReels() {
   const body = $("pub-body"); if (!body) return;
   dropVideo(body);
   const list = (REELS && REELS.candidates) || [];
-  let h = `<div class="phead"><button class="secondary sm" id="reels-suggest" data-act="suggest">${reelBusy === "suggest" ? spin() + " " + esc(t("rl_suggest_busy")) : esc(t("rl_suggest"))}</button></div>`;
+  let h = `<div class="phead"><button class="secondary sm" id="reels-suggest" data-act="suggest">${reelBusy === "suggest" ? spin() + " " + esc(t("rl_suggest_busy")) : esc(t("rl_suggest"))}</button>${reelAll
+    ? `<button class="secondary sm" data-act="r-all-stop"${reelAll.stop ? " disabled" : ""}>${spin()} ${esc(reelAll.stop ? t("rl_all_stop") : t("rl_all_busy", reelAll.at, reelAll.of))}</button>`
+    : noFinal().length > 1 ? `<button class="secondary sm" id="r-all" data-act="r-all" title="${esc(t("rl_all_t"))}">${esc(t("rl_all", noFinal().length))}</button>` : ""}</div>`;
   if (!list.length) { body.innerHTML = h + `<div class="pempty">${esc(t("rl_none"))}</div>`; pubBtnState(); return; }
   const delBtn = (c) => `<span class="rdel${reelBusy ? " off" : ""}" role="button" aria-label="${esc(t("rl_del_t"))}" data-act="del-reel" data-id="${esc(c.id)}" title="${esc(reelBusy ? t("rl_busy_t") : t("rl_del_t"))}">✕</span>`;
   const manTag = (c) => `<b class="mbadge">${esc(t("rl_manual"))}</b>` + delBtn(c);
@@ -3511,13 +3520,31 @@ async function saveCues() {
     e.cues = r.subtitle_cues.map(x => ({ ...x })); toast(t("rl_saved"), true); await loadReels(true);
   } catch (err) { pubErr("rl_save_fail", err); }
 }
+function postReel(c, quality) {
+  const e = ed(c);
+  return post("/api/reels/render", { candidate_id: c.id, quality, framing: e.framing, burn_subtitles: e.burn, banner_text: e.banner, banner_duration: e.bdur === "intro" ? "intro" : "full", custom_cues: e.cues });
+}
+const noFinal = () => ((REELS && REELS.candidates) || []).filter(c => !c.final_url);
+let reelAll = null;   // {at, of, stop} while every candidate is being rendered
+async function renderAllReels() {
+  if (reelBusy) return;
+  const todo = noFinal(), bad = []; let done = 0;
+  reelBusy = "all"; rWarn = ""; reelAll = { at: 0, of: todo.length, stop: false };
+  for (const c of todo) {
+    if (reelAll.stop) break;
+    reelAll.at++; renderReels();
+    try { await postReel(c, "final"); done++; } catch (e) { bad.push(e); }
+    rStamp = Date.now(); await loadReels(true);
+  }
+  reelBusy = reelAll = null; rview = "final"; renderReels();
+  toast(t("rl_all_done", done) + (bad.length ? t("rl_all_bad", bad.length) + bad[0].message : ""), !bad.length);
+}
 async function renderReel(quality) {
   const c = curCand(); if (!c || reelBusy) return;
-  const e = ed(c);
   reelBusy = quality; rWarn = ""; renderReels();
   toast(t(quality === "final" ? "rl_start_final" : "rl_start_preview"), "info");
   try {
-    const r = await post("/api/reels/render", { candidate_id: c.id, quality, framing: e.framing, burn_subtitles: e.burn, banner_text: e.banner, banner_duration: e.bdur === "intro" ? "intro" : "full", custom_cues: e.cues });
+    const r = await postReel(c, quality);
     rWarn = r.warning || ""; rview = r.quality === "final" ? "final" : "preview"; rStamp = Date.now();
     await loadReels(true);
     toast(t(quality === "final" ? "rl_done_final" : "rl_done_preview"), true);
@@ -3549,6 +3576,8 @@ $("pub-card").addEventListener("click", (ev) => {
   else if (a === "pick") { selReel = el.dataset.id; renderReels(); }
   else if (a === "r-prev") renderReel("preview");
   else if (a === "r-final") renderReel("final");
+  else if (a === "r-all") renderAllReels();
+  else if (a === "r-all-stop") { reelAll.stop = true; renderReels(); }
   else if (a === "r-copy") { const c = curCand(); copyText([c.title, (c.vibe_tags || []).filter(x => x !== "#manuel").join(" ")].filter(Boolean).join("\n\n"), t("pub_copied")); }
   else if (a === "save-cues") saveCues();
   else if (a === "rview") { rview = el.dataset.v; const c = curCand(); if (c) mountReelPlayer(c); }
