@@ -1639,7 +1639,7 @@ FRAME_SLOTS = threading.Semaphore(3)  # a long plan asks for dozens of frames at
 
 def _grab_frame(src, t, dst, look=""):
     """One small JPEG at `t` seconds, through the `look` filter. False when ffmpeg is missing or fails."""
-    cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.1f}", "-i", str(src), "-frames:v", "1",
+    cmd = ["ffmpeg", "-nostdin", "-y", "-v", "error", "-ss", f"{t:.1f}", "-i", str(src), "-frames:v", "1",
            "-vf", "scale=320:180:force_original_aspect_ratio=increase,crop=320:180" + (look and "," + look),
            "-q:v", "5", "-f", "image2", str(dst)]
     try:
@@ -1668,7 +1668,7 @@ def clip_frame(clip_id: str, t: float = 0.0, look: str = "none"):
             tmp.unlink(missing_ok=True)
             raise HTTPException(404, "No frame at this time")
         os.replace(tmp, dst)
-    return FileResponse(dst, media_type="image/jpeg", headers={"Cache-Control": "private, max-age=86400"})
+    return FileResponse(dst, media_type="image/jpeg", headers={"Cache-Control": "no-cache"})
 
 
 def _iter_file(path, start, end, chunk=1024 * 512):

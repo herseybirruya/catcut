@@ -305,8 +305,8 @@
     #scenes-drawer .dhint { display: none; }
   }
   #scenes-drawer[open] .dhint { display: none; }
-  .strip { display: flex; gap: 2px; height: 22px; }
-  .strip i { flex: 1 1 0; min-width: 2px; border-radius: 3px; cursor: pointer; background: #4b3d58; opacity: .75; transition: opacity .12s, transform .12s; }
+  .strip { display: flex; height: 22px; }
+  .strip i { flex: 1 1 0; min-width: 0; border-radius: 3px; box-shadow: inset -1px 0 var(--field); cursor: pointer; background: #4b3d58; opacity: .75; transition: opacity .12s, transform .12s; }
   .strip i.a_roll { background: var(--cherry); } .strip i.b_roll { background: #e9a15f; }
   .strip i.newch { margin-left: 8px; }
   .strip i:hover { opacity: 1; transform: scaleY(1.15); }
@@ -1439,6 +1439,9 @@ function renderKeyStatus() {
 }
 // Pipeline notes are English (they are also log lines); the Turkish page shows them in Turkish.
 const NOTE_TR = [
+  [/^final_4k\.mp4 not found.*/, "4K video henüz yok; taslak videodan kesildi (taslak kalitesinde). Net bir reel için önce 4K Final Render al."],
+  [/^final_draft\.mp4 not found.*/, "Taslak video yok; önizleme 4K videodan kesildi (biraz yavaş)."],
+  [/^final_4k\.mp4 \(([\d.]+)s\) and final_draft\.mp4 \(([\d.]+)s\) differ.*/, "4K video $1 sn, taslak $2 sn: reel zamanlarının tutması için eski olanı yeniden renderla."],
   [/^only (\d+) chapter\(s\): YouTube needs >= (\d+).*/, "YouTube bölümleri göstermek için en az $2 zaman damgası ister; bu videoda $1 bölüm var."],
   [/^\S+ is ([\d.]+)s but edit_plan\.json adds up to ([\d.]+)s.*/, "Video $1 sn, kurgu $2 sn: zamanların tutması için değişiklikleri renderla."],
   [/^edit_plan\.json is newer than.*/, "Kurgu videodan daha yeni: yayınlamadan önce değişiklikleri renderla."],
@@ -1481,8 +1484,8 @@ const sayRun = (n) => LANG === "en" ? n : RUN_TR.reduce((s, [re, tr]) => s.repla
 function sayNote(note) {
   if (LANG === "en") return note;
   return String(note).split(" · ").map(n => {
-    const ai = n.match(/^AI (metadata|design|.+?) unavailable \((.*)\)\. /);
-    if (ai) return t(awReasonKey(ai[2])).replace("“Tekrar Dene”ye bas", "yeniden dene") + (ai[1] === "design" ? " Kapak yerel tasarımla hazırlandı." : ai[1] === "metadata" ? " Başlıklar boş; bölümler, etiketler ve kapak kareleri hazır." : "");
+    const ai = n.match(/^AI (metadata|design|.+?) unavailable \((.*)\)\. /s);
+    if (ai) return t(awReasonKey(ai[2])).replace("“Tekrar Dene”ye bas", "yeniden dene").replace("Ayrıntı aşağıda;", `Ayrıntı: ${ai[2].split("\n")[0].slice(0, 160)}.`) + (ai[1] === "design" ? " Kapak yerel tasarımla hazırlandı." : ai[1] === "metadata" ? " Başlıklar boş; bölümler, etiketler ve kapak kareleri hazır." : "");
     const hit = NOTE_TR.find(([re]) => re.test(n));
     return hit ? n.replace(hit[0], hit[1]) : n;
   }).join(" · ");
