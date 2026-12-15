@@ -424,3 +424,19 @@ def test_a_project_with_only_a_4k_video_is_up_to_date_after_its_4k_render(proj, 
     assert _needs()
     _job(monkeypatch, "pass", "render_final")
     assert not _needs()
+
+
+def test_hand_edit_survives_a_computer_that_went_off_during_a_new_cut(proj, monkeypatch):
+    mine = json.loads((proj / "edit_plan.json").read_text(encoding="utf-8"))
+
+    def power_cut(*job):  # ai_director wrote its plan, then everything stopped: nobody saw that cut
+        (proj / "edit_plan.json").write_text(json.dumps({"chapters": [], "by": "ai"}), encoding="utf-8")
+        future = time.time() + 60
+        os.utime(proj / "edit_plan.json", (future, future))
+    monkeypatch.setattr(ui_server, "_start_process", power_cut)
+    ui_server._start_new_cut()
+    ui_server._start_new_cut()  # after the restart
+    monkeypatch.setattr(ui_server, "_start_process", lambda *job: None)  # off again, before a new plan came
+    ui_server._start_new_cut()
+    ui_server._start_new_cut()
+    assert json.loads((proj / "edit_plan.bak.json").read_text(encoding="utf-8")) == mine

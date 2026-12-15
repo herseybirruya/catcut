@@ -316,7 +316,7 @@ def _pump(proc, mode, look, sound):
     finally:
         # before the status changes: the UI reads the plan as soon as the job is over
         if code == 0 and not RUN.cancelled:
-            _set_state(unseen_plan=None)
+            _set_state(unseen_plan=None, cut_from=None)
             # the shown video now is this plan: the draft, or the 4K video when there is no draft
             if mode != "render_final" or not (OUTPUTS_DIR / "final_draft.mp4").is_file():
                 _keep_plan(EDIT_PLAN, WORKSPACE / RENDERED_PLAN)
@@ -327,6 +327,8 @@ def _pump(proc, mode, look, sound):
             _restore_backup()
         elif mode not in ("rerender", "render_final") and _pending():
             _set_state(unseen_plan=_plan_mark())
+        if mode not in ("rerender", "render_final"):
+            _set_state(cut_from=None)
         with RUN.lock:
             cancelled = RUN.cancelled
             RUN.exit_code = code
@@ -427,6 +429,7 @@ def update_settings(patch: dict = Body(...)):
 # rendered_look  colour look of the shown draft
 # rendered_sound sound settings of the shown draft
 # unseen_plan    _plan_mark() of a new AI cut whose render did not finish
+# cut_from       _plan_mark() at the start of a new AI cut; left behind when the computer went off
 PROJECT_META = "project.json"
 RENDERED_PLAN = "rendered_plan.json"  # copy of the plan the shown draft was rendered from
 
@@ -492,9 +495,11 @@ def _start_new_cut(*job):
     if not EDIT_PLAN.is_file():
         return _start_process(*job)
     _back_up_for_new_cut()
+    _set_state(cut_from=_read_dict(WORKSPACE / PROJECT_META).get("cut_from") or _plan_mark())
     try:
         _start_process(*job)
     except Exception:
+        _set_state(cut_from=None)
         _restore_backup()
         raise
 
@@ -504,7 +509,8 @@ def _back_up_for_new_cut():
     global OLDER_BAK
     OLDER_BAK = EDIT_PLAN_BAK.read_bytes() if EDIT_PLAN_BAK.is_file() else None
     _back_up_plan()
-    if _read_dict(WORKSPACE / PROJECT_META).get("unseen_plan") != _plan_mark():
+    state, mark = _read_dict(WORKSPACE / PROJECT_META), _plan_mark()
+    if state.get("unseen_plan") != mark and state.get("cut_from") in (None, mark):
         shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
 
 
@@ -534,6 +540,7 @@ def _write_edit(plan):
     if STEPS and STEPS[-1][1] != before:  # another plan since then (new draft, opened project)
         STEPS.clear()
     _write_json(EDIT_PLAN, plan)
+    _set_state(cut_from=None)
     STEPS.append((before, EDIT_PLAN.read_bytes()))
     del STEPS[:-STEPS_MAX]
 
