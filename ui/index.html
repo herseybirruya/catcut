@@ -1551,6 +1551,7 @@ const RUN_TR = [
   [/could not read (\d+) file\(s\): (.*?)(?= · |$)/, "$1 dosya okunamadı, taslağa girmedi: $2. Dosya yarım kopyalanmış olabilir; karttan yeniden kopyala"],
   [/no speech text for (\d+) file\(s\): (.*?)(?= · |$)/, "$1 dosyanın konuşması yazıya dökülemedi: $2. Taslağı yeniden çalıştırınca bir daha denenir"],
   [/the cut is (\d+) min, you chose (\d+)-(\d+) min\. .*? edit box/, "Kurgu $1 dakika oldu, $2-$3 dakika seçmiştin. Kısaltmak için sahnelerin üstündeki kutuya “Videoyu $3 dakikaya indir” yaz"],
+  [/(\d+) song\(s\) may not be used in a video that earns money: (.*?)(?= · |$)/, "$1 şarkının lisansı para kazanan videoda kullanıma izin vermiyor: $2. YouTube'da reklam açacaksan music klasörüne başka şarkı koy"],
   [/no music was found, .*? in Settings/, "Müzik bulunamadı; manzara sahnelerinde kendi sesleri kaldı. music klasörüne şarkı koy ya da Ayarlar'a Jamendo anahtarı gir, sonra taslağı yeniden oluştur"],
   [/(?<=^| · )Speech-to-text failed on every clip: /, "Konuşma tanıma hiçbir klipte çalışmadı, konuşmasız video üretmemek için duruldu. Neden: "],
   [/(?:^|(?<= · ))WARNING: rendered without: /, "Video hazır ama şunlar eksik: "], [/(?:^|(?<= · ))FAILED: /, "Şunlar hazırlanamadı: "],

@@ -316,3 +316,24 @@ def test_a_draft_without_music_says_so(tmp_path, capsys):
     run.status = "done"
     run.append(line)
     assert "no music was found" in run.info()["notice"]
+
+
+def test_unplayable_songs_are_left_out_and_licences_are_said(tmp_path, monkeypatch, capsys):
+    from blocks import beat_detector
+    page, good = tmp_path / "jamendo_1.mp3", tmp_path / "jamendo_2.mp3"
+    for f in (page, good):
+        f.write_bytes(b"x")
+    attribution = {"credit": "Music: B", "commercial_safe": False}
+    settings = {"audio": {"music_source": "api", "music_folder": str(tmp_path / "none")}}
+    monkeypatch.setattr(beat_detector, "_jamendo_pick", lambda *a: [(page, attribution), (good, attribution)])
+    monkeypatch.setattr(beat_detector, "_analyze_all", lambda tracks, ws: {good: {"bpm": 100.0, "energy": 0.5}})
+    monkeypatch.setattr(beat_detector, "_detect", lambda t: (100.0, [0.6], 30.0, True))
+    monkeypatch.setattr(beat_detector, "_ffprobe_duration", lambda t: 0.0)
+    beat_detector.run(settings, {}, None, tmp_path, {"clips": {}})
+    tracks = json.loads((tmp_path / "audio_plan.json").read_text(encoding="utf-8"))["tracks"]
+    assert [t["track"] for t in tracks] == [str(good)]
+    assert not page.exists()      # an error page saved as a song: downloaded again next time
+    assert "NOTICE: 1 song(s) may not be used in a video that earns money: jamendo_2.mp3\n" in capsys.readouterr().out
+    monkeypatch.setattr(beat_detector, "_analyze_all", lambda tracks, ws: {})
+    beat_detector.run(settings, {}, None, tmp_path, {"clips": {}})
+    assert "NOTICE: no music was found" in capsys.readouterr().out and not (tmp_path / "audio_plan.json").exists()

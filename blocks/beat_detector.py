@@ -346,12 +346,15 @@ def run(settings, mode, input_dir, workspace, index):
                        and not p.name.startswith(".")) if folder.is_dir() else []
         for p in local:
             candidates[p] = ("local", _local_attribution(p))
+    feats = _analyze_all(list(candidates), workspace)
+    for p in [p for p in candidates if p not in feats and not _ffprobe_duration(p)]:
+        print(f"[beat_detector] {p.name} cannot be played, left out")
+        if candidates.pop(p)[0] == "jamendo":
+            p.unlink(missing_ok=True)  # e.g. an error page: download it again next time
     if not candidates:
         print("[beat_detector] NOTICE: no music was found, scenery keeps its own sound. Put songs into the "
               "music folder or save a Jamendo key in Settings")
         return index
-
-    feats = _analyze_all(list(candidates), workspace)
     rank = lambda p: (_score(feats[p], vibe) - (API_BONUS if candidates[p][0] == "jamendo" else 0)
                       if p in feats else 99)
     ranked = sorted(candidates, key=lambda p: (rank(p), p.name))
@@ -376,6 +379,10 @@ def run(settings, mode, input_dir, workspace, index):
         print(f"[beat_detector] chapter track {len(tracks)}: '{p.name}' ({origin}): "
               f"{len(beats)} beats @ ~{tempo:.0f} BPM")
         print(f"[beat_detector] {attribution['credit']}")
+    limited = [p.name for p in playlist if candidates[p][1].get("commercial_safe") is False]
+    if limited:
+        print(f"[beat_detector] NOTICE: {len(limited)} song(s) may not be used in a video that earns money: "
+              f"{', '.join(limited)}")
     plan_path.write_text(json.dumps({**tracks[0], "vibe": vibe, "vibe_votes": votes,
                                      "tracks": tracks}, indent=2, ensure_ascii=False), encoding="utf-8")
     return index
