@@ -781,6 +781,38 @@ def _price_said(text):
     return m.group(1)
 
 
+_CURRENCY = {"$": "dolar", "€": "euro", "avro": "euro", "£": "sterlin", "฿": "baht"}
+
+
+def _with_lira(price, rates):
+    """"250 baht" -> "250 baht (325 TL)" with the rates the user typed in Settings ("baht 1,3 dolar 42").
+    Unchanged without a rate for that currency."""
+    rates = {k.lower(): float(v.replace(",", "."))
+             for k, v in re.findall(r"([^\W\d_]+)[\s:=]*(\d+(?:[.,]\d+)?)", str(rates or ""))}
+    m = re.search(r"(\d[\d.,]*)(?:\s(bin|milyon)(?:\s(\d{1,3}))?)?", price, re.I)
+    word = re.search(r"[$€£฿]|[^\W\d_]+$", price)
+    if not m or not word:
+        return price
+    word = word.group(0).lower()
+    rate = rates.get(_CURRENCY.get(word, word))
+    if not rate:
+        return price
+    num = m.group(1).strip(".,")
+    num = re.sub(r"[.,]", "", num) if re.fullmatch(r"\d{1,3}([.,]\d{3})+", num) else num.replace(",", ".")
+    try:
+        lira = float(num) * {"bin": 1e3, "milyon": 1e6}.get((m.group(2) or "").lower(), 1) + int(m.group(3) or 0)
+    except ValueError:  # "1.200.50"
+        return price
+    lira *= rate
+    text = f"{lira:,.0f}" if lira >= 10 else f"{lira:.1f}"
+    return f"{price} ({text.translate({44: '.', 46: ','})} TL)"
+
+
+def _price_tag(clip, start, end):
+    price = _price_said(_said(clip, start, end))
+    return price and _with_lira(price, (_read_dict(SETTINGS_FILE).get("visuals") or {}).get("lira_rates"))
+
+
 def _clean_meme(raw):
     """Validate a `meme_after` payload -> {"file", "max_sec"} (file confined to assets/memes/)."""
     if not isinstance(raw, dict):
@@ -899,7 +931,7 @@ def get_edit_plan(shown: bool = False):
                 "clip_end": sc.get("end", 0),
                 "effects": _clean_effects(sc.get("effects")),
                 "caption": sc.get("caption"),
-                "price": _price_said(_said(clips.get(sc.get("clip_id"), {}), sc.get("start", 0), sc.get("end", 0)))
+                "price": _price_tag(clips.get(sc.get("clip_id"), {}), sc.get("start", 0), sc.get("end", 0))
                          if role == "a_roll" else "",
                 "meme_after": sc.get("meme_after") if isinstance(sc.get("meme_after"), dict) else None,
                 "suggested_effects": suggestions.get(sc.get("scene_id"), []),
@@ -985,7 +1017,7 @@ def scene_context(chapter_idx: int, scene_idx: int):
         "prev_used_end": prev_used_end, "next_used_start": next_used_start, "used_ranges": used,
         "before_segments": before, "after_segments": after, "overlays": overlays,
         "effects": _clean_effects(sc.get("effects")),
-        "caption": sc.get("caption"), "price": _price_said(_said(clip, start, end)),
+        "caption": sc.get("caption"), "price": _price_tag(clip, start, end),
         "meme_after": sc.get("meme_after") if isinstance(sc.get("meme_after"), dict) else None,
         "suggested_effects": _plan_suggestions(plan, clips).get(sc.get("scene_id"), []),
     }

@@ -65,6 +65,31 @@ def test_a_spoken_price_is_offered(plan):
     assert client.get("/api/scene-context/0/0").json()["price"] == "250 baht"
 
 
+@pytest.mark.parametrize("price, rates, want", [
+    ("250 baht", "baht 1,3", "250 baht (325 TL)"),
+    ("1.200 baht", "dolar=42, baht=1.3", "1.200 baht (1.560 TL)"),
+    ("2 bin 500 baht", "baht: 1,3", "2 bin 500 baht (3.250 TL)"),
+    ("$20", "dolar 42,5", "$20 (850 TL)"),
+    ("1,5 avro", "euro 49", "1,5 avro (74 TL)"),
+    ("3 milyon dong", "dong 0,0016", "3 milyon dong (4.800 TL)"),
+    ("2 baht", "baht 1,3", "2 baht (2,6 TL)"),
+    ("250 lira", "baht 1,3", "250 lira"),
+    ("250 baht", "dolar 42", "250 baht"),
+    ("250 baht", "", "250 baht"),
+    ("250 baht", "baht yaz", "250 baht"),
+    ("", "baht 1,3", ""),
+])
+def test_price_in_lira(price, rates, want):
+    assert ui_server._with_lira(price, rates) == want
+
+
+def test_offered_price_uses_the_rate_in_the_settings(plan, tmp_path, monkeypatch):
+    monkeypatch.setattr(ui_server, "SETTINGS_FILE", tmp_path / "settings.json")
+    (tmp_path / "settings.json").write_text('{"visuals": {"lira_rates": "baht 1,3"}}', encoding="utf-8")
+    assert client.get("/api/edit-plan").json()["chapters"][0]["scenes"][0]["price"] == "250 baht (325 TL)"
+    assert client.get("/api/scene-context/0/0").json()["price"] == "250 baht (325 TL)"
+
+
 @pytest.mark.parametrize("said, price", [
     ("Gecesi 1.500 liraya geldi", "1.500 lira"), ("3 bin dolar verdik", "3 bin dolar"),
     ("sadece 12,5 euro", "12,5 euro"), ("$20 ödedik", "$20"), ("20₺ tuttu", "20₺"),

@@ -200,7 +200,8 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
   requests are understood locally. Anything else is sent to Gemini with scene and tag summaries only.
 - **Swap a shot:** replace a scene with another shot that has the same tag.
 - **On-screen text and price tags:** add a title or a price in the fine-tune window. When someone says
-  a price, the scene card offers it as a one-click tag.
+  a price, the scene card offers it as a one-click tag. Type your exchange rate once in Settings
+  (`baht 1,3`) and the tag also shows the price in Turkish lira: "250 baht (325 TL)".
 - **Colour looks:** pick a look from real sample frames of your own footage. The default changes nothing.
 - **Cat walk:** an optional scene effect. CatCut's black cat walks across the bottom of the picture.
 - **Like paw:** another optional effect. The cat's paw presses a like button in the corner. The scene
