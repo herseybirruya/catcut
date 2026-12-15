@@ -5,6 +5,7 @@ modes/*.json and workspace/outputs/. Contains no pipeline logic.
 Run: python start.py   (or: python ui_server.py)   (http://127.0.0.1:8000)
 """
 import asyncio
+import contextlib
 import functools
 import json
 import os
@@ -18,6 +19,7 @@ import time
 import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
+from urllib.parse import quote
 
 import uvicorn
 from fastapi import Body, FastAPI, HTTPException, Request
@@ -385,10 +387,14 @@ def run_pipeline(payload: dict = Body(...)):
         # leave the index)
         if last and last != new and new not in last.parents:
             # another folder: its clips leave the index, so its plan must not come back via
-            # Undo. The cut itself is kept in the archive.
+            # Undo. The cut and the files it needs are kept in the archive (not the renders).
             kept = _new_archive_dir()
             kept.mkdir(parents=True)
-            shutil.copy2(EDIT_PLAN, kept / EDIT_PLAN.name)
+            for name in ARCHIVE_ITEMS:
+                if (WORKSPACE / name).is_file():
+                    shutil.copy2(WORKSPACE / name, kept / name)
+            _write_project_meta(kept, _project_folder(), PENDING_BATCH)
+            (WORKSPACE / PROJECT_META).unlink(missing_ok=True)  # its name belongs to the old project
             EDIT_PLAN_BAK.unlink(missing_ok=True)
         else:
             shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # ai_director overwrites the plan: Undo -> this cut
@@ -1413,7 +1419,11 @@ def _project_folder():
     folder = RUN.info().get("input_folder")
     if folder:
         return Path(folder)
-    paths = [c.get("path") for c in _read_or(MEDIA_INDEX, {}).get("clips", {}).values() if c.get("path")]
+    return _common_folder(_read_or(MEDIA_INDEX, {}).get("clips", {}))
+
+
+def _common_folder(clips):
+    paths = [c.get("path") for c in clips.values() if c.get("path")]
     try:
         common = Path(os.path.commonpath(paths)) if paths else None
     except ValueError:  # mixed drives (Windows)
@@ -2095,8 +2105,9 @@ def open_outputs():
 #   run on the same footage finds it again (blocks/proxy_maker.py: load_clip_cache)
 # Library-level caches (memes_index.json, music_analysis.json), raw footage, settings.json,
 # assets/ and playbooks are never touched. Disk space is freed only by /api/cache/clear.
+PROJECT_META = "project.json"  # {name?, input_folder, pending_edits}
 ARCHIVE_ITEMS = ("media_index.json", "edit_plan.json", "edit_plan.bak.json", "key_shots.json",
-                 "audio_plan.json", "last_run.log", "outputs")
+                 "audio_plan.json", "last_run.log", "outputs", PROJECT_META)
 TEMP_DIRS = ("tmp_fx_preview",)  # throwaway effect previews: safe to delete
 
 
@@ -2125,6 +2136,109 @@ def _new_archive_dir():
     return path
 
 
+def _read_dict(path):
+    try:
+        data = read_json(path)
+    except (OSError, ValueError):
+        return {}
+    return data if isinstance(data, dict) else {}
+
+
+def _write_project_meta(archive, folder, pending):
+    """project.json travels with the project: a rename (`name`) is already in it."""
+    meta = _read_dict(archive / PROJECT_META)
+    if RUN.input_folder or not meta.get("input_folder"):  # after a restart `folder` is only a guess
+        meta["input_folder"] = str(folder) if folder else None
+    meta["pending_edits"] = pending
+    try:
+        _write_json(archive / PROJECT_META, meta)
+    except OSError as e:  # optional data: the project itself is already safe
+        print(f"[ui] {PROJECT_META} not written: {e}")
+
+
+@contextlib.contextmanager
+def _project_locks():
+    """Idle and no kit / reels / memes job: workspace/ may be swapped."""
+    _need_idle()
+    locks = [lk for lk in (KIT_LOCK, REELS_LOCK, MEMES_LOCK, REELS_FILE_LOCK) if lk.acquire(blocking=False)]
+    try:
+        if len(locks) != 4:
+            raise HTTPException(409, "Başka bir iş çalışıyor, bitmesini bekle / Another job is running, wait for it")
+        yield
+    finally:
+        for lk in locks:
+            lk.release()
+
+
+def _current_items(input_folder=None):
+    """(items of the current project, temp dirs, skipped names) in workspace/."""
+    ws = WORKSPACE.resolve()
+    protected = [SETTINGS_FILE, ROOT / "assets", ROOT / "music", ROOT / "modes", ROOT / "blocks",
+                 ROOT / "providers", ROOT / "ui", ENV_FILE, *ROOT.glob("*.md"), *ROOT.glob("*.mp4")]
+    for raw in (input_folder, RUN.info().get("input_folder")):
+        if raw:
+            protected.append(Path(str(raw)).expanduser())
+    protected = [p.resolve() for p in protected]
+    items, temps, skipped = [], [], []
+    for name in (*ARCHIVE_ITEMS, *TEMP_DIRS):
+        target = WORKSPACE / name
+        if not (target.exists() or target.is_symlink()):
+            continue
+        real = target.resolve()
+        # never follow a symlink out of workspace/, never move anything holding a protected path
+        inside = target.is_symlink() or real == ws or ws in real.parents
+        if not inside or real == ws or any(p == real or real in p.parents for p in protected):
+            skipped.append(name)
+        elif name in TEMP_DIRS:
+            temps.append(name)
+        elif target.is_symlink() or not target.is_dir() or any(target.iterdir()):  # else: nothing rendered yet
+            items.append(name)
+    return ([] if items == [PROJECT_META] else items), temps, skipped
+
+
+def _move_items(names, src, dst):
+    """Move all of `names` from src/ to dst/, or none. Never overwrites."""
+    done = []
+    try:
+        for name in names:
+            if os.path.lexists(dst / name):  # os.rename would replace a file silently on macOS
+                raise FileExistsError(f"{name} already exists in {dst}")
+            # rename, not shutil.move: no copy+delete fallback that could stop half-way
+            os.rename(src / name, dst / name)
+            done.append(name)
+    except OSError:
+        for name in reversed(done):  # a file is in use (Windows: the player): put everything back
+            os.rename(dst / name, src / name)
+        raise
+
+
+def _put_away(items):
+    """Move the current project into a new archive folder and return it. All or nothing."""
+    from blocks import proxy_maker
+    archive = _new_archive_dir()  # named after the project: resolve before the index moves
+    proxy_maker.stash_clips(WORKSPACE, _read_or(MEDIA_INDEX, {}).get("clips", {}))
+    archive.mkdir(parents=True)
+    try:
+        _move_items(items, WORKSPACE, archive)
+    except OSError as e:
+        archive.rmdir()
+        raise HTTPException(409, f"Arşivlenemedi, hiçbir şey değişmedi (bir dosya kullanımda olabilir) / "
+                                 f"Could not archive, nothing was changed (a file may be in use): {e}")
+    return archive
+
+
+def _forget_run():
+    """Forget the previous run so the UI does not re-show its output/log."""
+    with RUN.lock:
+        RUN.status, RUN.mode, RUN.input_folder = "idle", None, None
+        RUN.started_at = RUN.finished_at = RUN.exit_code = None
+        RUN.reset_progress()
+        RUN.cancelled = False
+        RUN.stats = RUN.notice = None
+        RUN.base += len(RUN.lines)
+        RUN.lines = []
+
+
 @app.post("/api/project/reset")
 @_locked  # the plan is moved: no scene edit may write it meanwhile
 def reset_project(payload: dict = Body(default={})):
@@ -2132,68 +2246,225 @@ def reset_project(payload: dict = Body(default={})):
     per-clip analysis are kept. Body (optional): {"input_folder": str} - extra guard so the
     user's raw folder is never inside anything we move."""
     global PENDING_BATCH
-    from blocks import proxy_maker
-    _need_idle()
-    locks = [lk for lk in (KIT_LOCK, REELS_LOCK, MEMES_LOCK) if lk.acquire(blocking=False)]
-    try:
-        if len(locks) != 3:
-            raise HTTPException(409, "Başka bir iş çalışıyor, bitmesini bekle / Another job is running, wait for it")
-        ws = WORKSPACE.resolve()
-        protected = [SETTINGS_FILE, ROOT / "assets", ROOT / "music", ROOT / "modes", ROOT / "blocks",
-                     ROOT / "providers", ROOT / "ui", ENV_FILE, *ROOT.glob("*.md"), *ROOT.glob("*.mp4")]
-        for raw in (payload.get("input_folder"), RUN.info().get("input_folder")):
-            if raw:
-                protected.append(Path(str(raw)).expanduser())
-        protected = [p.resolve() for p in protected]
-
-        archive = _new_archive_dir()  # named after the project: resolve before the index moves
-        proxy_maker.stash_clips(WORKSPACE, _read_or(MEDIA_INDEX, {}).get("clips", {}))
-        moved, moved_bytes, skipped, done = 0, 0, [], []
-        for name in (*ARCHIVE_ITEMS, *TEMP_DIRS):
-            target = WORKSPACE / name
-            if not (target.exists() or target.is_symlink()):
-                continue
-            real = target.resolve()
-            # never follow a symlink out of workspace/, never move anything holding a protected path
-            inside = target.is_symlink() or real == ws or ws in real.parents
-            if not inside or real == ws or any(p == real or real in p.parents for p in protected):
-                skipped.append(name)
-                continue
-            is_dir = target.is_dir() and not target.is_symlink()
-            try:
-                if name in TEMP_DIRS:
-                    shutil.rmtree(target) if is_dir else target.unlink()
-                    continue
-                if is_dir and not any(target.iterdir()):
-                    continue  # nothing rendered yet
-                n, b = _tree_size(target)
-                archive.mkdir(parents=True, exist_ok=True)
-                # rename, not shutil.move: no copy+delete fallback that could stop half-way
-                os.rename(target, archive / name)
-                done.append(name)
-            except OSError as e:
-                for back in done:  # a file is in use (Windows: the player): put everything back
-                    os.rename(archive / back, WORKSPACE / back)
-                shutil.rmtree(archive, ignore_errors=True)
-                raise HTTPException(409, f"Arşivlenemedi, hiçbir şey değişmedi (bir dosya kullanımda "
-                                         f"olabilir) / Could not archive {name}, nothing was changed "
-                                         f"(a file may be in use): {e}")
-            moved, moved_bytes = moved + n, moved_bytes + b
+    with _project_locks():
+        items, temps, skipped = _current_items(payload.get("input_folder"))
+        sizes = [_tree_size(WORKSPACE / name) for name in items]
+        folder, archive = _project_folder(), None
+        if items:
+            archive = _put_away(items)
+            _write_project_meta(archive, folder, PENDING_BATCH)
+        for name in temps:
+            shutil.rmtree(WORKSPACE / name, ignore_errors=True)
         OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
         PENDING_BATCH = False
-        with RUN.lock:  # forget the previous run so the UI does not re-show its output/log
-            RUN.status, RUN.mode, RUN.input_folder = "idle", None, None
-            RUN.started_at = RUN.finished_at = RUN.exit_code = None
-            RUN.reset_progress()
-            RUN.cancelled = False
-            RUN.stats = RUN.notice = None
-            RUN.base += len(RUN.lines)
-            RUN.lines = []
-    finally:
-        for lk in locks:
-            lk.release()
-    return {"ok": True, "archived_to": str(archive) if moved else None,
-            "archived_files": moved, "archived_bytes": moved_bytes, "skipped": skipped}
+        _forget_run()
+    return {"ok": True, "archived_to": str(archive) if archive else None,
+            "archived_files": sum(n for n, _ in sizes), "archived_bytes": sum(b for _, b in sizes),
+            "skipped": skipped}
+
+
+# --------------------------------------------------------------------------
+# Archived projects: list, rename, go back to one
+# --------------------------------------------------------------------------
+BUMPER_IDS = ("intro", "outro")  # files from settings.json, never in the media index
+
+
+def _archived_projects():
+    """Real folders in workspace/archive/ that hold a cut or a video (no links, no strays)."""
+    root = WORKSPACE / "archive"
+    if not root.is_dir():
+        return []
+    return [d for d in root.iterdir() if not d.is_symlink() and d.is_dir()
+            and d.resolve().parent == root.resolve()  # a Windows junction is not a symlink
+            and ((d / "edit_plan.json").is_file() or any((d / "outputs").glob("*.mp4")))]
+
+
+def _archived_project(pid):
+    """Archive id -> folder. Compared with the real folder names, so no path can be smuggled in."""
+    if not isinstance(pid, str) or not pid.strip():
+        raise HTTPException(400, "Proje seçilmedi / No project id given")
+    d = next((d for d in _archived_projects() if d.name == pid), None)
+    if d is None:
+        raise HTTPException(404, "Proje arşivde bulunamadı / Project not found in the archive")
+    return d
+
+
+def _plan_clip_scenes(plan):
+    """{clip_id: [scene ids]} of every raw clip the plan shows, B-roll overlays included."""
+    out = {}
+    for sc in _plan_scenes(plan):
+        for c in (sc, *(o for o in sc.get("overlays") or [] if isinstance(o, dict))):
+            cid = c.get("clip_id")
+            if isinstance(cid, str) and cid not in BUMPER_IDS:
+                ids = out.setdefault(cid, [])
+                if sc.get("scene_id") not in ids:
+                    ids.append(sc.get("scene_id"))
+    return out
+
+
+def _plan_scenes(plan):
+    return [s for ch in plan.get("chapters") or [] if isinstance(ch, dict)
+            for s in ch.get("scenes") or [] if isinstance(s, dict)]
+
+
+def _archived_clips(d, plan, pool):
+    """Index of an archived project: its own media_index.json, completed for the clips of the
+    plan from `pool` (the cross-project clip cache), proxies re-linked by clip id."""
+    clips = dict(_read_dict(d / "media_index.json").get("clips") or {})
+    for cid in _plan_clip_scenes(plan):
+        if cid not in clips and cid in pool:
+            clips[cid] = pool[cid]
+    for cid, c in clips.items():
+        if not Path(c.get("proxy_path") or "?").is_file():  # re-encoded at another size, or moved
+            proxy = next((p for p in (WORKSPACE / "proxies").glob(f"{cid}_*.mp4")
+                          if not p.name.endswith(".part.mp4")), None)
+            if proxy:
+                clips[cid] = {**c, "proxy_path": str(proxy)}
+    return clips
+
+
+def _archived_folder(d, clips):
+    """Raw folder of an archived project; older archives have no project.json: guess from the clips."""
+    folder = _read_dict(d / PROJECT_META).get("input_folder")
+    return Path(folder) if isinstance(folder, str) and folder else _common_folder(clips)
+
+
+def _cover_file(d):
+    """Cover of an archived project: the latest designed thumbnail, else a captured / picked frame."""
+    from blocks.publish_kit import thumb_name
+    kit, thumbs = _read_dict(d / "outputs" / "publish_kit.json"), d / "outputs" / "thumbnails"
+    entries = [*reversed(kit.get("designed_thumbnails") or []), *(kit.get("thumbnails") or [])]
+    names = [thumb_name(e) for e in entries if isinstance(e, dict)]
+    names += sorted(f.name for f in thumbs.glob("*.jpg"))
+    return next((thumbs / n for n in names if n and (thumbs / n).is_file()), None)
+
+
+def _project_info(d, cache):
+    plan = _read_dict(d / "edit_plan.json")
+    scenes = _plan_scenes(plan)
+    clips = _read_dict(d / "media_index.json").get("clips") or {
+        cid: cache[cid] for cid in _plan_clip_scenes(plan) if cid in cache}
+    folder, cover = _archived_folder(d, clips), _cover_file(d)
+    stamp = re.search(r"_?(\d{8}_\d{6})(_\d+)?$", d.name)
+    try:
+        archived = datetime.strptime(stamp.group(1), "%Y%m%d_%H%M%S").timestamp()
+    except (AttributeError, ValueError):  # renamed by hand in the file manager
+        archived = d.stat().st_mtime
+    try:
+        duration = sum(max(0.0, float(s.get("end", 0)) - float(s.get("start", 0))) for s in scenes)
+    except (TypeError, ValueError):
+        duration = 0.0
+    return {
+        "id": d.name,
+        "name": _read_dict(d / PROJECT_META).get("name") or (folder.name if folder else "")
+                or (stamp and d.name[:stamp.start()]) or d.name,
+        "archived_at": int(archived),
+        "size": _tree_size(d)[1],
+        "chapters": len(plan.get("chapters") or []), "scenes": len(scenes), "duration": round(duration, 1),
+        "has_draft": (d / "outputs" / "final_draft.mp4").is_file(),
+        "has_final": (d / "outputs" / "final_4k.mp4").is_file(),
+        "cover_url": f"/api/projects/{quote(d.name)}/cover?t={int(cover.stat().st_mtime)}" if cover else None,
+        "input_folder": str(folder) if folder else None,
+        "input_folder_exists": bool(folder and folder.is_dir()),
+    }
+
+
+@app.get("/api/projects")
+@_locked  # never lists a project that is being moved
+def list_projects():
+    from blocks import proxy_maker
+    cache = proxy_maker.load_clip_cache(WORKSPACE)
+    out = [_project_info(d, cache) for d in _archived_projects()]
+    return {"projects": sorted(out, key=lambda p: p["archived_at"], reverse=True)}
+
+
+@app.get("/api/projects/{pid}/cover")
+def project_cover(pid: str):
+    cover = _cover_file(_archived_project(pid))
+    if cover is None:
+        raise HTTPException(404, "File not found")
+    path = _safe_media(cover.parent, cover.name, (".jpg", ".jpeg", ".png"))
+    return FileResponse(path, media_type=MEDIA_TYPES[path.suffix.lower()], headers={"Cache-Control": "no-cache"})
+
+
+@app.post("/api/projects/rename")
+@_locked
+def rename_project(payload: dict = Body(...)):
+    """Body: {id, name}. Only the shown name changes (project.json); the folder keeps its name."""
+    d, name = _archived_project(payload.get("id")), payload.get("name")
+    name = " ".join(name.split()) if isinstance(name, str) else ""
+    if not 1 <= len(name) <= 100:
+        raise HTTPException(400, "Proje adı 1-100 karakter olmalı / The project name must be 1-100 characters")
+    _write_json(d / PROJECT_META, {**_read_dict(d / PROJECT_META), "name": name})
+    return {"ok": True, "id": d.name, "name": name}
+
+
+@app.post("/api/projects/open")
+@_locked
+def open_project(payload: dict = Body(...)):
+    """Body: {id}. Archives the current project (if any), then moves the archived one back into
+    workspace/. Everything is read and prepared first, so what can fail afterwards is a rename,
+    and renames are undone: neither project is ever lost."""
+    global PENDING_BATCH
+    from blocks import proxy_maker
+    with _project_locks():
+        d = _archived_project(payload.get("id"))
+        plan = _read_dict(d / "edit_plan.json")
+        if (d / "edit_plan.json").is_file() and not isinstance(plan.get("chapters"), list):
+            raise HTTPException(409, "Bu projenin kurgu planı okunamıyor, açılmadı / This project's edit "
+                                     "plan is unreadable, not opened")
+        meta = _read_dict(d / PROJECT_META)
+        info = _project_info(d, {})
+        own = _read_dict(d / "media_index.json").get("clips") or {}
+        clips = _archived_clips(d, plan, {**proxy_maker.load_clip_cache(WORKSPACE),
+                                          **(_read_or(MEDIA_INDEX, {}).get("clips") or {})})
+        folder = _archived_folder(d, clips)
+        if clips != own:
+            _write_json(d / "media_index.json", {**_read_dict(d / "media_index.json"), "clips": clips})
+
+        items, temps, skipped = _current_items()
+        if skipped:
+            raise HTTPException(409, f"Şu anki proje arşivlenemiyor, proje açılmadı / The current project "
+                                     f"cannot be archived, nothing was opened: {', '.join(skipped)}")
+        current_folder, put = _project_folder(), _put_away(items) if items else None
+        try:
+            if OUTPUTS_DIR.is_dir():  # empty by now; Windows cannot rename onto an existing folder
+                OUTPUTS_DIR.rmdir()
+            _move_items([n for n in ARCHIVE_ITEMS if os.path.lexists(d / n)], d, WORKSPACE)
+        except OSError as e:
+            if put:
+                _move_items(items, put, WORKSPACE)
+                put.rmdir()
+            OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+            raise HTTPException(409, f"Proje açılamadı, hiçbir şey değişmedi (bir dosya kullanımda olabilir) / "
+                                     f"Could not open the project, nothing was changed (a file may be in use): {e}")
+        if put:
+            _write_project_meta(put, current_folder, PENDING_BATCH)
+        for name in temps:
+            shutil.rmtree(WORKSPACE / name, ignore_errors=True)
+        try:
+            d.rmdir()
+        except OSError:
+            pass  # holds a file that is not ours: leave it
+        OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+        PENDING_BATCH = bool(meta.get("pending_edits"))  # Undo still reaches the last rendered cut
+        _forget_run()
+        if folder and folder.is_dir():
+            RUN.input_folder = str(folder)
+
+    missing = []
+    for cid, scenes in _plan_clip_scenes(plan).items():
+        c = clips.get(cid, {})
+        has = {k: bool(c.get(key) and Path(c[key]).is_file()) for k, key in (("source", "path"), ("proxy", "proxy_path"))}
+        if not all(has.values()):
+            missing.append({"clip_id": cid, "name": Path(c.get("path") or cid).name, "path": c.get("path"),
+                            "known": cid in clips, **has, "scenes": scenes})
+    videos = [f.stat().st_mtime for f in OUTPUTS_DIR.glob("final_*.mp4")]
+    return {"ok": True, "id": d.name, "name": info["name"], "archived_id": put.name if put else None,
+            "input_folder": str(folder) if folder else None,
+            "input_folder_exists": bool(folder and folder.is_dir()),
+            "needs_render": EDIT_PLAN.is_file() and EDIT_PLAN.stat().st_mtime > max(videos, default=0) + 1,
+            "missing_clips": missing}
 
 
 # Disk space. The ONLY code path that deletes cached proxies or archived projects; tags and
@@ -2211,6 +2482,7 @@ def cache_info():
 
 
 @app.post("/api/cache/clear")
+@_locked  # a project may be on its way into or out of the archive
 def cache_clear(payload: dict = Body(...)):
     kind = payload.get("what")
     if kind not in CACHE_KINDS:

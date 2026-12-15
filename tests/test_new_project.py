@@ -123,7 +123,7 @@ def test_cache_info_reports_sizes(ws):
     reset()
     info = TestClient(ui_server.app).get("/api/cache").json()
     assert info["proxies"] == {"files": 1, "bytes": 5}
-    assert info["archive"]["files"] == 4  # index + plan + final render + reel
+    assert info["archive"]["files"] == 5  # index + plan + final render + reel + project.json
 
 
 def test_clearing_proxies_keeps_tags_and_archive(ws):
