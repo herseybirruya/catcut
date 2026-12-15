@@ -2227,7 +2227,7 @@ $("looks").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-look]"); if (!b || b.dataset.look === lookNow) return;
   if ($("badge").classList.contains("running")) { toast(t("np_busy_t"), "info"); return; }
   try { await post("/api/settings", { visuals: { lut_preset: b.dataset.look } }); } catch (err) { errToast(err); return; }
-  lookNow = b.dataset.look; pendingEdits++; renderLooks(); applyState(); updateNow();
+  lookNow = b.dataset.look; pendingEdits++; renderLooks(); $("looks").querySelector(".on").focus(); applyState(); updateNow();
   toast(t("look_done", b.textContent.trim()), true);
 });
 // ---- plain-sentence edits: proposal first, nothing changes until "Apply" ---
@@ -2278,9 +2278,10 @@ async function openSwap(ci, si, sc) { SW = { ci, si, sc, ov: 0, tag: "", d: null
 async function loadSwap() {
   const s = SW, q = new URLSearchParams({ tag: s.tag, overlay_idx: s.ov });
   $("sw-list").innerHTML = `<span class="spin"></span>`;
-  try { s.d = await api(`/api/scene-swap-options/${s.ci}/${s.si}?${q}`); }
+  let d;
+  try { d = await api(`/api/scene-swap-options/${s.ci}/${s.si}?${q}`); }
   catch (e) { errToast(e); if (SW === s) closeSwap(); return; }
-  if (SW === s) renderSwap();
+  if (SW === s && q.get("tag") === s.tag && q.get("overlay_idx") === String(s.ov)) { s.d = d; renderSwap(); }   // a slow older answer never wins
 }
 function renderSwap() {
   const d = SW.d, L1 = LANG === "en" ? 1 : 0;
