@@ -607,3 +607,17 @@ def test_turkish_capital_i_in_tags_and_hooks(ws, monkeypatch):
     assert reels_maker._strip_lead({**seg, "lang": "tr"})[1]["text"] == "İlk gün böyle geçti."
     _kit_setup(ws, monkeypatch)
     assert all(s["lang"] == "tr" for s in reels_maker._context(ws, SETTINGS)[1])
+
+
+def test_meme_files_with_turkish_names_keep_their_name_and_mood():
+    import unicodedata
+    from pathlib import Path
+    from blocks import meme_library as m
+    for form in ("NFC", "NFD"):  # a Mac hands file names over decomposed
+        name = lambda s: Path(unicodedata.normalize(form, s))
+        assert m._filename_label(name("Şok_Yüz İfadesi.mp4")) == "şok yüz ifadesi"
+        assert m._filename_tags(name("Şok_Yüz.mp4"), 5)[0] == "shock"
+        assert m._filename_tags(name("ağlayan-kedi.gif"), 5)[0] == "sad"
+        assert m._filename_tags(name("ALKIŞ.mp3"), 5)[0] == "applause"
+        assert m._filename_tags(name("gülme krizi.mp4"), 5)[0] == "laugh"
+    assert m._filename_tags(Path("awkward_blink.mp4"), 5) == ["awkward", "reaction", "funny"]

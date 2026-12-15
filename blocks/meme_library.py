@@ -27,6 +27,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from pathlib import Path
 
 # Auto-rendered by the UI settings drawer. Read from settings["meme_library"].
@@ -73,7 +74,14 @@ WORD_MOODS = {"awkward": "awkward", "blink": "awkward", "stare": "awkward", "cri
               "buzzer": "fail", "wrong": "fail", "scratch": "awkward", "rimshot": "laugh",
               "badum": "laugh", "airhorn": "celebrate", "horn": "celebrate", "tada": "win",
               "ding": "win", "correct": "win", "whoosh": "dramatic", "drum": "suspense",
-              "tension": "suspense", "silence": "silence", "sitcom": "laugh", "boo": "nope"}
+              "tension": "suspense", "silence": "silence", "sitcom": "laugh", "boo": "nope",
+              # Turkish names, without their dots and tails
+              "sok": "shock", "saskin": "shock", "kahkaha": "laugh", "gulme": "laugh", "gulen": "laugh",
+              "gulus": "laugh", "komik": "laugh", "aglama": "sad", "aglayan": "sad", "uzgun": "sad",
+              "huzun": "sad", "kizgin": "angry", "sinirli": "angry", "alkis": "applause", "panik": "panic",
+              "zafer": "win", "basari": "win", "kazan": "win", "kutlama": "celebrate", "dans": "celebrate",
+              "garip": "awkward", "tuhaf": "awkward", "sessiz": "silence", "gerilim": "suspense",
+              "davul": "suspense", "hayir": "nope", "hata": "fail"}
 PROMPT = ("This is a frame from a short meme / reaction clip a video editor drops in as a "
           "comedic cutaway. Return JSON with 'label': a short lowercase English label (2-5 "
           "words, e.g. 'awkward side blink') and 'tags': {n} lowercase single-word mood tags "
@@ -208,7 +216,8 @@ def meme_catalog(project_root=ROOT, workspace_dir=None, n=5):
 
 # ---------------------------------------------------------------- tagging ------------------
 def _words(path):
-    return [w for w in re.split(r"[^a-z0-9]+", path.stem.lower()) if w]
+    name = unicodedata.normalize("NFC", path.stem).replace("İ", "i").lower()
+    return [w for w in re.split(r"[\W_]+", name) if w]
 
 
 def _filename_label(path):
@@ -216,10 +225,11 @@ def _filename_label(path):
 
 
 def _filename_tags(path, n):
-    stem = "_".join(_words(path))
-    tags = []
+    plain = unicodedata.normalize("NFD", "_".join(_words(path)).replace("ı", "i"))
+    stem = "".join(c for c in plain if not unicodedata.combining(c))
+    words, tags = stem.split("_"), []
     for word, mood in WORD_MOODS.items():
-        hit = word in _words(path) if len(word) <= 3 else word in stem
+        hit = word in words if len(word) <= 3 else word in stem
         if hit and mood not in tags:
             tags.append(mood)
     fillers = ("sfx", "reaction", "funny") if is_audio(path) else ("reaction", "funny", "cutaway")
