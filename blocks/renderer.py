@@ -1360,7 +1360,7 @@ def run(settings, mode, input_dir, workspace, index):
                 if dur is not None:
                     lost = " and ".join({"cat": "cat_walk", "like": "cat_like"}.get(k, k) for k in above)
                     print(f"[renderer] {lost} failed on {j['scene_id']}, rendered without")
-                    warns.append(f"{lost} on {j['scene_id']}")
+                    warns += [f"{x} on {j['scene_id']}" for x in lost.split(" and ")]
             if dur is None and src and sfx:
                 print(f"[renderer] WARNING: sound effect {meme[0].name} failed on "
                       f"{j['scene_id']}, rendering the scene without it")

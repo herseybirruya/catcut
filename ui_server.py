@@ -746,17 +746,24 @@ def _digits(m):
     total = part = 0
     for w in _NUM_WORD_RE.findall(m.group(0).replace("İ", "i").replace("I", "ı").lower()):
         if w == "bin":
+            if total:
+                return m.group(0)  # two numbers in a row ("beş altı yüz"): which one is the price?
             total, part = total + int((part or 1) * 1000), 0
         elif w == "buçuk":
             part += 0.5
         elif w == "yüz":
+            if part >= 10:
+                return m.group(0)
             part = (part or 1) * 100
         else:
-            part += _WORD_NUM.get(w, 0)
+            n = _WORD_NUM.get(w, 0)
+            if part % (10 if n < 10 else 100):
+                return m.group(0)
+            part += n
     return f"{total + part:,} ".translate({44: ".", 46: ","})
 
 
-_NUM = r"\d[\d.,]*(?:\s(?:bin|milyon))?"
+_NUM = r"\d[\d.,]*(?:\s(?:bin|milyon)(?:\s\d{1,3})?)?"
 _PRICE_RE = re.compile(rf"([$€₺£฿]\s?\d[\d.,]*\d|[$€₺£฿]\s?\d|{_NUM}\s?[$€₺£฿]|{_NUM}\s"
                        r"(?:baht(?!iyar)|dolar|euro(?!p)|avro|lira|tl\b|sterlin|rupi|dong|yen\b|won\b))", re.I)
 
@@ -765,7 +772,9 @@ def _price_said(text):
     """First price in a spoken text ("250 baht"), number words as digits; "" when there is none."""
     text = text or ""
     m = _PRICE_RE.search(text) or _PRICE_RE.search(_NUM_WORDS_RE.sub(_digits, text))
-    return m.group(1) if m else ""
+    if not m or re.search(r"(?:\d|yüz|bin)\s$", text[:m.start()], re.I):  # "iki bin 500 baht" is not 500
+        return ""
+    return m.group(1)
 
 
 def _clean_meme(raw):

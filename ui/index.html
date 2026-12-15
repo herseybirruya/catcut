@@ -795,7 +795,7 @@
       </div>
     </div>
     <div class="tctl">
-      <button class="ghost" id="t-pp">▶</button>
+      <button class="ghost" id="t-pp" data-i-aria="keys_play">▶</button>
       <button class="ghost" id="t-main" data-i="t_main"></button>
       <span class="zpill" id="t-zone"></span><span class="hint" id="t-time"></span>
       <span class="tkeys" style="margin-left:auto"><kbd>Space</kbd> <span data-i="t_keys1"></span> · <kbd>←</kbd><kbd>→</kbd> ±1s</span>
@@ -1507,7 +1507,7 @@ const NOTE_TR = [
 // What a render lost or why a job stopped (renderer / block errors, English in the log).
 const RUN_TR = [
   [/the plan has no scene to render, the previous video is kept/, "planda sahne kalmadı; önceki video yerinde duruyor"],
-  [/^No speech-to-text engine found.*/, "Konuşmayı yazıya çeviren program kurulu değil. Uygulamayı kapat, README'deki kurulum adımını (requirements.txt) yeniden çalıştır."],
+  [/No speech-to-text engine found.*/, "Konuşmayı yazıya çeviren program kurulu değil. Uygulamayı kapat, README'deki kurulum adımını (requirements.txt) yeniden çalıştır."],
   [/.*(No space left on device|not enough space on the disk|Diskte yeterli yer yok).*/i, "Diskte yer kalmadı. Yer açıp yeniden dene; Ayarlar'daki disk bölümü eski dosyaları siler."],
   [/.*FFmpeg\/ffprobe not found.*/i, "FFmpeg bulunamadı. Kurup yeniden dene."],
   [/.*no edit_plan\.json.*/, "Henüz kurgu yok: önce Taslak Oluştur'a bas."],
@@ -2069,16 +2069,21 @@ $("final-btn").addEventListener("click", async () => {
 // ---- scene cards --------------------------------------------------------
 // `plan` = current edit_plan.json (may hold un-rendered edits); `playPlan` = plan the
 // currently shown video was rendered from (used for "now playing" timeline mapping).
-let plan = { chapters: [] }, playPlan = { chapters: [] }, excluded = new Set(), pendingEdits = 0;
+let plan = { chapters: [] }, playPlan = { chapters: [] }, excluded = new Set(), pendingEdits = 0, lookFrom = null;
 const pendingCount = () => excluded.size + pendingEdits;
+let planLoad = 0, planReset = false;
 async function loadPlan(keepPending = false) {
-  try { plan = await api("/api/edit-plan"); } catch { plan = { chapters: [] }; }
-  if (keepPending) {
+  const mine = ++planLoad;
+  if (!keepPending) planReset = true;
+  let got; try { got = await api("/api/edit-plan"); } catch { got = { chapters: [] }; }
+  if (mine !== planLoad) return;  // a newer load does the rest
+  plan = got;
+  if (!planReset) {
     const ids = new Set(plan.chapters.flatMap(c => c.scenes.map(s => s.scene_id)));
     excluded = new Set([...excluded].filter(id => ids.has(id)));
   } else {
-    excluded = new Set(); pendingEdits = plan.needs_render ? 1 : 0; playPlan = plan; movedIds.clear();
-    if (plan.needs_render) try { playPlan = await api("/api/edit-plan?shown=1"); } catch {}
+    planReset = false; excluded = new Set(); pendingEdits = plan.needs_render ? 1 : 0; playPlan = plan; lookFrom = null; movedIds.clear();
+    if (plan.needs_render) try { got = await api("/api/edit-plan?shown=1"); if (mine === planLoad) playPlan = got; } catch {}
   }
   confirming = false;
   rev = null; renderRev();   // a proposal belongs to the plan it was made for
@@ -2231,7 +2236,9 @@ $("looks").addEventListener("click", async (e) => {
   const b = e.target.closest("[data-look]"); if (!b || b.dataset.look === lookNow) return;
   if ($("badge").classList.contains("running")) { toast(t("np_busy_t"), "info"); return; }
   try { await post("/api/settings", { visuals: { lut_preset: b.dataset.look } }); } catch (err) { errToast(err); return; }
-  lookNow = b.dataset.look; pendingEdits++; renderLooks(); $("looks").querySelector(".on").focus(); applyState(); updateNow();
+  if (lookFrom === null) { lookFrom = lookNow; pendingEdits++; }
+  else if (lookFrom === b.dataset.look) { lookFrom = null; pendingEdits--; }  // chosen back
+  lookNow = b.dataset.look; renderLooks(); $("looks").querySelector(".on").focus(); applyState(); updateNow();
   toast(t("look_done", b.textContent.trim()), true);
 });
 // ---- plain-sentence edits: proposal first, nothing changes until "Apply" ---
@@ -2392,7 +2399,7 @@ async function doApply() {
   if (excluded.size && !confirming) { setConfirming(true); return; }
   setConfirming(false);
   applying = true; applyState();
-  try { await startJob("/api/rerender", { excluded: [...excluded], final: false }); pendingEdits = 0; }
+  try { await startJob("/api/rerender", { excluded: [...excluded], final: false }); pendingEdits = 0; lookFrom = null; }
   catch (e) { errToast(e); }
   finally { applying = false; applyState(); }
 }
@@ -2900,7 +2907,8 @@ function renderFx() {
       const on = !T.effects.includes(k);
       T.effects = FX.filter(x => x === k ? on : T.effects.includes(x));
       toast(t(on ? "fx_on" : "fx_off", t("fx_" + k)), "info");
-      renderFx(); accBadges();
+      const at = [...box.children].indexOf(b);
+      renderFx(); accBadges(); box.children[at].focus();
     });
     box.appendChild(b);
     if (k === "voice_distort") {
@@ -3042,7 +3050,7 @@ async function tSave(renderNow) {
     plan = res; pendingEdits++;
     closeTune();
     await loadPlan(true);
-    if (renderNow) { await startJob("/api/rerender", { excluded: [...excluded], final: false }); pendingEdits = 0; }
+    if (renderNow) { await startJob("/api/rerender", { excluded: [...excluded], final: false }); pendingEdits = 0; lookFrom = null; }
     else toast(t("t_saved"), "good");
   } catch (e) { errToast(e); }
   finally { btns.forEach(b => b.disabled = false); applyState(); }
