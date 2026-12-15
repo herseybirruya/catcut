@@ -96,3 +96,12 @@ def test_status_answers_while_every_worker_is_busy(ws, monkeypatch):  # noqa: F8
     finally:
         entered.set()
         t.join()
+
+
+def test_folder_size_counts_files_below_subfolders(tmp_path):
+    (tmp_path / "a" / "b").mkdir(parents=True)
+    (tmp_path / "x.bin").write_bytes(b"12345")
+    (tmp_path / "a" / "b" / "y.bin").write_bytes(b"123")
+    assert ui_server._tree_size(tmp_path) == (2, 8)
+    assert ui_server._tree_size(tmp_path / "x.bin") == (1, 5)
+    assert ui_server._tree_size(tmp_path / "missing") == (0, 0)

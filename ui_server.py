@@ -2379,10 +2379,15 @@ def _tree_size(p):
     try:
         if p.is_symlink() or p.is_file():
             return 1, p.lstat().st_size
-        n = b = 0
-        for f in p.rglob("*"):
-            if f.is_file() and not f.is_symlink():
-                n, b = n + 1, b + f.stat().st_size
+        n, b, todo = 0, 0, [p]
+        while todo:
+            with os.scandir(todo.pop()) as entries:  # fast with thousands of files; links not followed
+                for e in entries:
+                    if e.is_dir(follow_symlinks=False):
+                        if not getattr(e, "is_junction", bool)():  # Python 3.12+, Windows
+                            todo.append(e.path)
+                    elif e.is_file(follow_symlinks=False):
+                        n, b = n + 1, b + e.stat(follow_symlinks=False).st_size
         return n, b
     except OSError:
         return 0, 0
