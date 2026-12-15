@@ -34,7 +34,7 @@ Talk to the owner in Turkish. Code, comments and commit messages follow what the
 ## Commands
 
 - Run: `python start.py`
-- Test: `python -m pytest tests -q`
+- Test: `python -m pytest tests -q` (once: `pip install -r requirements-dev.txt`)
 
 ## Invariants (the tests enforce most of them)
 
