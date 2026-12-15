@@ -812,6 +812,32 @@ def test_cat_walks_through_the_middle_of_the_scene_above_everything(monkeypatch)
         assert f"between(t,{off:.3f},{off + dur:.3f})" in g[i]
 
 
+def test_paw_presses_the_like_button_in_the_corner(monkeypatch):
+    like = renderer._like_file()
+    assert like  # shipped in assets/mascot
+    for length, off, speed in ((10.0, 3.75, 1), (2.0, 0.0, 0.8)):  # a short scene: played faster
+        g = _graph(monkeypatch, length, cat=renderer._cat_frames(), like=like).split(";")
+        i = next(n for n, f in enumerate(g) if "[paw]overlay=x=W-w:y=H-h" in f)
+        assert g[i].startswith("[cat]") and g[i + 1].startswith("[like]tpad")
+        assert f"*{speed:.4f}+{off:.3f}/TB" in g[i - 1]
+
+
+def test_missing_paw_is_said_and_the_scene_stays(project, tmp_path, monkeypatch, capsys):
+    ws, out, index = project
+    calls = []
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        calls.append(k.get("like")) or _write(dst) and length)
+    monkeypatch.setattr(renderer, "MASCOT_DIR", tmp_path / "mascot")
+    _many(ws, 1, effects=["cat_like"])
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert calls == [None] and "rendered without: cat_like on s0" in capsys.readouterr().out
+    (tmp_path / "mascot").mkdir()
+    (tmp_path / "mascot" / "like.apng").write_bytes(b"paw")
+    renderer.run(SETTINGS, {}, None, ws, index)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert calls == [None, tmp_path / "mascot" / "like.apng"]
+
+
 def test_cat_walk_is_cached_and_follows_its_drawings(project, tmp_path, monkeypatch, capsys):
     ws, out, index = project
     calls = []

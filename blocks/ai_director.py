@@ -213,8 +213,11 @@ SUGGEST_LAUGH_RE = re.compile(r"(?<!\w)(h?a?(ha){2,}h?|(he){2,}|(hi){2,}|lol|lma
                               r"gül\w*|laugh\w*)(?!\w)")
 SUGGEST_MISHAP_RE = re.compile(r"(?<!\w)(eyvah\w*|olamaz|hay aksi|ups+|oops+|rezil\w*|fail|bruh|"
                                r"of ya|tüh|yazık|no way|oh no)(?!\w)")
-SUGGEST_SCORE = {"laugh": 3, "wow": 3, "mishap": 2, "emphasis": 1}
-SUGGEST_FX = {"laugh": "punch_in", "wow": "punch_in", "mishap": "bw_dramatic",
+SUGGEST_LIKE_RE = re.compile(r"(?<!\w)(beğenmeyi|beğenin|beğenirseniz|beğeni\w* (?:at|bırak|unut)\w*|"
+                             r"like (?:at|bırak)\w*|abone ol\w*|(?:hit|smash|press) (?:the )?like|"
+                             r"subscribe)(?!\w)")
+SUGGEST_SCORE = {"like": 4, "laugh": 3, "wow": 3, "mishap": 2, "emphasis": 1}
+SUGGEST_FX = {"like": "cat_like", "laugh": "punch_in", "wow": "punch_in", "mishap": "bw_dramatic",
               "emphasis": "punch_in"}
 SUGGEST_MOODS = {"laugh": ("laugh", "celebrate", "win", "funny", "applause", "sarcastic"),
                  "wow": ("shock", "wow", "dramatic", "suspense", "panic", "confused"),
@@ -1873,8 +1876,10 @@ def validate_edit_plan(plan, index, cfg, speech=None, vlog=False):
 
 # ---------------------------------------------------------------- effect suggestions -------
 def _moment_kind(text):
-    """Comic / emphatic kind of a transcript line: laugh | wow | mishap | emphasis | None."""
+    """Comic / emphatic kind of a transcript line: like | laugh | wow | mishap | emphasis | None."""
     raw = str(text)
+    if SUGGEST_LIKE_RE.search(_norm(raw)):
+        return "like"
     tag = REACTION_TAG_RE.search(raw.casefold())
     if tag:
         return "laugh" if SUGGEST_LAUGH_RE.search(tag.group(0)) else "wow"
@@ -1910,7 +1915,7 @@ def _pick_meme(kind, memes, used):
 
 def suggest_effects(chapters, index, memes=()):
     """0-token effect suggestions: a_roll scenes with a comic or emphatic transcript moment
-    (laugh, reaction burst, mishap, "!") get a light `suggested_effects` list - one effect
+    (like / subscribe request, laugh, reaction burst, mishap, "!") get a light `suggested_effects` list - one effect
     (punch_in / bw_dramatic) plus, when assets/memes/ has a fitting one, a meme (video, image
     or sound effect; a plain "!" emphasis only ever gets a sound effect). Nothing is
     applied: the UI shows a "Suggestion" badge the user can apply with one click or ignore.

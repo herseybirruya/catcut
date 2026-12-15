@@ -2,6 +2,8 @@
 import sys
 from pathlib import Path
 
+import pytest
+
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 from blocks import ai_director as d  # noqa: E402
 
@@ -59,3 +61,10 @@ def test_whispers_subtitle_credit_over_music_is_not_speech():
     for text in ("Altyazı M.K.", " altyazı m.k", "Altyazı M.K"):
         assert transcriber.CREDIT_RE.match(text) and _usable([(0, 2, text)], 4.0) == []
     assert not transcriber.CREDIT_RE.match("Altyazı ekledim, M.K. istedi.")
+
+
+@pytest.mark.parametrize("said, kind", [
+    ("Videoyu beğenmeyi unutmayın", "like"), ("Kanala abone olun!", "like"), ("like atmayı unutma", "like"),
+    ("Don't forget to subscribe", "like"), ("Bu yemeği çok beğendik", None), ("Beğenmedim ben bunu", None)])
+def test_asking_for_a_like_suggests_the_paw(said, kind):
+    assert d._moment_kind(said) == kind

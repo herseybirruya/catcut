@@ -674,7 +674,7 @@ def _preview(clip, start, end):
     return text[:110] + ("…" if len(text) > 110 else "")
 
 
-COMEDY_EFFECTS = ("punch_in", "bw_dramatic", "voice_distort", "cat_walk")
+COMEDY_EFFECTS = ("punch_in", "bw_dramatic", "voice_distort", "cat_walk", "cat_like")
 MEME_MIN_S, MEME_MAX_S = 0.5, 10.0
 MEME_REL = "assets/memes"
 
@@ -1846,6 +1846,12 @@ def _safe_media(folder, filename, exts):
     if path.parent != base or not path.is_file():
         raise HTTPException(404, "File not found")
     return path
+
+
+@app.get("/api/like-paw")
+def like_paw():
+    """The animation of the cat_like effect, for the preview in Fine-Tune."""
+    return FileResponse(_safe_media(ROOT / "assets" / "mascot", "like.apng", (".apng",)), media_type="image/apng")
 
 
 @app.get("/api/outputs/thumbnails/{filename}")

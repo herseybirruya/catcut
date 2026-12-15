@@ -32,7 +32,8 @@ SETTINGS_SCHEMA = {}        # nothing to configure: floors and topic_keywords co
 LOCKED_ROLES = ("intro", "outro")
 PRIVACY_TAGS = ("child_visible", "plate_visible")  # warnings, not subjects: never offered as tags
 EFFECTS = {"punch_in": ("yakınlaştırma", "zoom"), "bw_dramatic": ("siyah beyaz", "black & white"),
-           "voice_distort": ("bozuk ses", "distorted voice"), "cat_walk": ("kedi geçişi", "cat walking by")}
+           "voice_distort": ("bozuk ses", "distorted voice"), "cat_walk": ("kedi geçişi", "cat walking by"),
+           "cat_like": ("beğen düğmesine pati", "cat pressing like")}
 MAX_OPTIONS = 24            # swap candidates returned per request
 SHORTEN_TO = 0.6            # "shorten scene 3" without a number keeps this share
 LENGTH_SLACK = 1.1          # a target length counts as reached up to this much over it

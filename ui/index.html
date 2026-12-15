@@ -420,6 +420,7 @@
   .tcap.price { right: 3%; top: 5%; max-width: 60%; padding: .3em .7em; border-radius: .5em; background: #ffcd28; color: #141414; font-size: clamp(.8rem, 2.6cqw, 1.4rem); }
   .tcat { position: absolute; margin: 0; bottom: 0; left: 0; width: 16%; height: auto; animation: cat-cross 5s linear infinite; } .fx-cat .tcat { display: block; }
   .tcat.pcat svg { width: 100%; height: auto; transform: none; }
+  .tpaw { position: absolute; right: 0; bottom: 0; width: 20%; display: none; pointer-events: none; } .fx-like .tpaw { display: block; }
   @keyframes cat-cross { from { left: -17%; } to { left: 101%; } }
   .tvwrap { container-type: inline-size; }
   .tvwrap #tvideo { transition: transform .15s ease, filter .15s ease; transform-origin: center center; border-radius: 0; }
@@ -786,7 +787,7 @@
   <div class="mbox">
     <div class="mhead"><b id="ttitle"></b><button class="star-btn" id="t-star"></button><button class="ghost" id="tclose" data-i="close"></button></div>
     <div class="ttop">
-    <div class="tvwrap" id="tvwrap"><video id="tvideo" playsinline preload="metadata"></video><div class="tcap" id="t-cap-prev" aria-hidden="true"></div><div class="pcat walk tcat" aria-hidden="true"></div></div>
+    <div class="tvwrap" id="tvwrap"><video id="tvideo" playsinline preload="metadata"></video><div class="tcap" id="t-cap-prev" aria-hidden="true"></div><div class="pcat walk tcat" aria-hidden="true"></div><img class="tpaw" id="tpaw" alt="" aria-hidden="true"></div>
     <div id="tbarwrap">
       <div id="tbar" data-i-title="t_bar_t">
         <div class="z z1"><span></span></div><div class="z z2"><span id="t-zmain"></span><i class="cutband"></i></div><div class="z z3"><span></span></div>
@@ -1085,7 +1086,8 @@ const L = {
   t_rm: ["Kaldır", "Remove"], t_rm_all: ["Tüm B-Roll'leri Kaldır", "Remove All B-Rolls"], t_ov_none: ["Tüm B-Roll'ler kaldırılacak.", "All B-rolls will be removed."],
   ov_title: ["B-Roll Önizleme", "B-Roll Preview"],
   fx_h: ["D) 🎭 Komedi Efektleri", "D) 🎭 Comedy Effects"],
-  fx_punch_in: ["🔍 1.2× Punch-in", "🔍 1.2× Punch-in"], fx_bw_dramatic: ["🎬 Siyah-Beyaz", "🎬 Black & White"], fx_voice_distort: ["🎙️ Komik Ses", "🎙️ Funny Voice"], fx_cat_walk: ["🐈‍⬛ Kedi Geçişi", "🐈‍⬛ Cat Walks By"],
+  fx_punch_in: ["🔍 1.2× Punch-in", "🔍 1.2× Punch-in"], fx_bw_dramatic: ["🎬 Siyah-Beyaz", "🎬 Black & White"], fx_voice_distort: ["🎙️ Komik Ses", "🎙️ Funny Voice"], fx_cat_walk: ["🐈‍⬛ Kedi Geçişi", "🐈‍⬛ Cat Walks By"], fx_cat_like: ["🐾 Beğen Patisi", "🐾 Paw on Like"],
+  fx_cat_like_t: ["Sağ altta beğen düğmesi çıkar, kara kedi ona patisiyle basar", "A like button pops up bottom right and the black cat presses it with her paw"],
   fx_cat_walk_t: ["CatCut'ın kara kedisi ekranın altından yürüyüp geçer", "CatCut's black cat walks across the bottom of the picture"],
   fx_punch_in_t: ["Sahneyi ortadan %20 yakınlaştırır", "Zooms the scene 20% into the centre"], fx_bw_dramatic_t: ["Siyah-beyaz, yüksek kontrast", "High-contrast black & white"], fx_voice_distort_t: ["Sesi komik şekilde bozar", "Distorts the voice comically"],
   priv_badge: ["🛡️ Gizlilik", "🛡️ Privacy"],
@@ -1111,7 +1113,7 @@ const L = {
   sg_badge: ["💡 Öneri", "💡 Suggestion"], sg_t: ["Öneri ({0}): {1}\nTek tıkla İnce Ayar efektlerine ekler; istemezsen görmezden gel.", "Suggestion ({0}): {1}\nOne click adds it to the Fine-Tune effects; or just ignore it."],
   sg_busy_t: ["Bir render sürüyor; bitince uygulayabilirsin", "A render is running; apply it when it finishes"],
   sg_applied: ["Öneri uygulandı: {0} • Değişiklikleri renderlamayı unutma", "Suggestion applied: {0} • Remember to render the changes"],
-  sg_kind_laugh: ["kahkaha", "laugh"], sg_kind_wow: ["tepki", "reaction"], sg_kind_mishap: ["aksilik", "mishap"], sg_kind_emphasis: ["vurgu", "emphasis"],
+  sg_kind_like: ["beğeni isteği", "like request"], sg_kind_laugh: ["kahkaha", "laugh"], sg_kind_wow: ["tepki", "reaction"], sg_kind_mishap: ["aksilik", "mishap"], sg_kind_emphasis: ["vurgu", "emphasis"],
   sg_meme: ["Meme: {0}", "Meme: {0}"], sg_tune: ["💡 Öneri: {0}", "💡 Suggestion: {0}"], sg_tune_btn: ["Uygula", "Apply"],
   sg_tune_ok: ["Öneri efektlere eklendi • Kaydetmeyi unutma", "Suggestion added to the effects • Remember to save"],
   f4_title: ["🎬 4K Final Hazır", "🎬 4K Final Ready"], f4_meta: ["{0} · {1} · İndirme adı: {2} · Oynatıcı hızlı 360p taslakta kalır", "{0} · {1} · Download name: {2} · The player stays on the fast 360p draft"],
@@ -1513,7 +1515,7 @@ const RUN_TR = [
   [/(?<=^| · )Speech-to-text failed on every clip: /, "Konuşma tanıma hiçbir klipte çalışmadı, konuşmasız video üretmemek için duruldu. Neden: "],
   [/(?:^|(?<= · ))WARNING: rendered without: /, "Video hazır ama şunlar eksik: "], [/(?:^|(?<= · ))FAILED: /, "Şunlar hazırlanamadı: "],
   [/meme after (\S+)/g, "$1 sonrası meme"], [/sound effect on (\S+?)(?=;|$)/g, "$1 ses efekti"], [/image meme on (\S+?)(?=;|$)/g, "$1 resimli meme"],
-  [/caption on (\S+?)(?=;|$)/g, "$1 ekran yazısı"], [/cat_walk on (\S+?)(?=;|$)/g, "$1 kedi geçişi"],
+  [/caption on (\S+?)(?=;|$)/g, "$1 ekran yazısı"], [/cat_walk on (\S+?)(?=;|$)/g, "$1 kedi geçişi"], [/cat_like on (\S+?)(?=;|$)/g, "$1 beğen patisi"],
   [/B-roll overlays on (\S+?)(?=;|$)/g, "$1 üstündeki görüntüler"], [/effects on (\S+?)(?=;|$)/g, "$1 efektleri"],
   [/music in chapter (\d+)/g, "Bölüm $1 müziği"], [/loudness normalization of chapter (\d+)/g, "Bölüm $1 ses seviyesi ayarı"],
   [/(\S+) assembly \(the previous \S+ is kept\)/, "$1 birleştirilemedi (önceki duruyor)"], [/(\S+) not updated \((\d+)\/(\d+) chapter\(s\).*/, "$1 yenilenmedi ($3 bölümden $2 tanesi hazır; önceki duruyor)"],
@@ -2690,7 +2692,7 @@ function closeTune() {
   v.pause(); v.muted = false; v.removeAttribute("src"); v.load(); T = null;
   if (fxAudio) { fxAudio.pause(); fxAudio = null; }
   stopMemeAudio();
-  $("tvwrap").classList.remove("fx-punch", "fx-bw", "fx-cat");
+  $("tvwrap").classList.remove("fx-punch", "fx-bw", "fx-cat", "fx-like");
   $("tune").classList.remove("open");
 }
 function tClamp() {
@@ -2787,7 +2789,7 @@ async function addPrice(ci, si, sc, btn) {
   } catch (e) { errToast(e); btn.disabled = false; }
 }
 // ---- comedy effects & meme cutaway (Fine-Tune) ----
-const FX = ["punch_in", "bw_dramatic", "voice_distort", "cat_walk"], FX_ICON = { cat_walk: "🐈‍⬛", punch_in: "🔍", bw_dramatic: "🎬", voice_distort: "🎙️" };
+const FX = ["punch_in", "bw_dramatic", "voice_distort", "cat_walk", "cat_like"], FX_ICON = { cat_like: "🐾", cat_walk: "🐈‍⬛", punch_in: "🔍", bw_dramatic: "🎬", voice_distort: "🎙️" };
 let memeList = null, memeErr = "", memeBusy = false, memeCap = 3, imageMemeSec = 2.5;
 const PRIV_TAGS = ["child_visible", "plate_visible"];
 function privBadge(tags) {
@@ -2864,6 +2866,8 @@ function applyFxPreview() {
   w.classList.toggle("fx-punch", T.effects.includes("punch_in"));
   w.classList.toggle("fx-bw", T.effects.includes("bw_dramatic"));
   w.classList.toggle("fx-cat", T.effects.includes("cat_walk"));
+  w.classList.toggle("fx-like", T.effects.includes("cat_like"));
+  if (T.effects.includes("cat_like")) $("tpaw").src = "/api/like-paw";   // loaded only when it is used
 }
 document.querySelector(".tcat").append($("pcat").firstElementChild.cloneNode(true));   // same drawing as on the progress bar
 let fxAudio = null, fxPrevBusy = false;

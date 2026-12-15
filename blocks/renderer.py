@@ -66,12 +66,13 @@ them. Every chapter has one file per mode, replaced in place; a chapter that lef
 is removed by the next render of that mode.
 
 Comedy effects (optional, per scene): `"effects": ["punch_in", "bw_dramatic", "voice_distort",
-"cat_walk"]`
+"cat_walk", "cat_like"]`
 (or a dict {name: true}), freely combinable. punch_in = 1.2x centre zoom cropped back to the
 output size; bw_dramatic = high-contrast black & white; voice_distort = pitch-down + light
 vibrato/bass on the original audio, tempo restored and sample-trimmed so A/V sync is exact;
 cat_walk = the mascot (assets/mascot/walk_00..11.png) crosses the bottom of the picture once, in
-the middle of the scene and above everything else, untouched by the other effects.
+the middle of the scene and above everything else, untouched by the other effects; cat_like =
+a like button pops up in the bottom right corner and her paw presses it (assets/mascot/like.apng).
 Meme cutaways (optional, per scene): `"meme_after": {"file": "assets/memes/x.mp4",
 "max_sec": 3.0}` (alias `meme_insert`, or a bare path) plays the clip right after the scene,
 normalized like every scene (resolution, fps, 48 kHz PCM, loudness matched to target_lufs) and
@@ -215,9 +216,10 @@ VOICE_DISTORT = (f"asetrate={round(SR * VOICE_PITCH)},aresample={SR},atempo={1 /
                  # AAC encode): let it warm up on 20 ms of silence that is cut off again
                  "adelay=20:all=1,vibrato=f=6:d=0.12,atrim=start=0.02,asetpts=PTS-STARTPTS,"
                  "bass=g=5:f=110,highpass=f=70,lowpass=f=6500")
-EFFECTS = ("punch_in", "bw_dramatic", "voice_distort", "cat_walk")
+EFFECTS = ("punch_in", "bw_dramatic", "voice_distort", "cat_walk", "cat_like")
 MASCOT_DIR = ROOT / "assets" / "mascot"
 CAT_WALK = (12, 12, 5.0, 0.16)  # drawings, drawings per second, seconds, width (of the frame's)
+CAT_LIKE = (2.5, 0.2)  # seconds, width (of the frame's)
 # On-screen text. Sizes are fractions of the frame's short side: same look in 360p, 4K, vertical.
 CAPTION_STYLES = ("title", "price")
 CAPTION_MAX_CHARS = 80
@@ -484,6 +486,12 @@ def _scene_meme(scene, max_cap=MEME_MAX_S, image_sec=IMAGE_MEME_S):
     return p, round(max(0.1, min(cap, image_sec if _is_image(p) else max_cap)), 3)
 
 
+def _like_file():
+    """The animated paw on the like button, None when it is missing."""
+    f = MASCOT_DIR / "like.apng"
+    return f if f.is_file() else None
+
+
 def _cat_frames():
     """The drawings of the walking mascot, () when one is missing."""
     frames = tuple(MASCOT_DIR / f"walk_{i:02d}.png" for i in range(CAT_WALK[0]))
@@ -583,7 +591,7 @@ def _sticker_chain(k, path, off, dur, w, h, fps):
 
 def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_out=0.0,
                   clean_speech=False, overlays=(), eq="", draft=True, effects=(), gain_db=0.0,
-                  stickers=(), afade_out=0.0, sfx=None, caption=None, cat=()):
+                  stickers=(), afade_out=0.0, sfx=None, caption=None, cat=(), like=None):
     """Cut + normalize one scene into H.264 + PCM .mov, exactly round(length*fps) frames long
     with the same duration of audio. mute=True replaces the original audio with silence;
     fade_out>0 fades video and audio at the end; overlays = [(src, clip_start, offset, dur,
@@ -595,7 +603,8 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
     gain_db): a sound-effect meme mixed (amix, normalize=0 + peak limiter) over the last
     `seconds` of the scene audio with a SFX_FADE_S fade-out; the sample count stays exact.
     caption = (text, style, font file): on-screen text above the whole picture.
-    cat = drawings of the mascot that walks by above all that (effect cat_walk).
+    cat = drawings of the mascot that walks by above all that (effect cat_walk);
+    like = animation of her paw on a like button (effect cat_like), faster in a shorter scene.
     Returns the exact duration, or None on failure."""
     frames = max(1, round(length * fps))
     exact = frames / fps
@@ -661,6 +670,17 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
                f"[{last}][kitty]overlay=x='-w+(W+w)*(t-{off:.3f})/{cdur:.3f}':y=H-h:"
                f"eof_action=pass:enable='between(t,{off:.3f},{off + cdur:.3f})'[cat]"]
         last = "cat"
+    if like:
+        full, width = CAT_LIKE
+        cdur = min(full, exact)
+        off = (exact - cdur) / 2
+        k = sum(1 for a in inputs if a == "-i")
+        inputs += ["-i", like]
+        fc += [f"[{k}:v]format=rgba,scale={round(w * width / 2) * 2}:-2,setsar=1,{RGBA_709},"
+               f"setpts=(PTS-STARTPTS)*{cdur / full:.4f}+{off:.3f}/TB[paw]",
+               f"[{last}][paw]overlay=x=W-w:y=H-h:eof_action=pass:"
+               f"enable='between(t,{off:.3f},{off + cdur:.3f})'[like]"]
+        last = "like"
     vfade = afade = ""
     if fade_out > 0:
         st = max(0.0, exact - fade_out)
@@ -713,7 +733,7 @@ def _cached_scene(scene_dir, used, src, start, length, dst, w, h, fps, *args, **
          PCM, SPEECH_CLEAN, PUNCH_IN_ZOOM, BW_DRAMATIC, VOICE_DISTORT, STICKER_BOX, STICKER_MARGIN,
          STICKER_FADE_S, SFX_FADE_S, SFX_LIMIT,
          *([CAPTION_S, CAPTION_SIZE, CAPTION_TOP] if kw.get("caption") else []),
-         *([CAT_WALK] if kw.get("cat") else [])],
+         *([CAT_WALK] if kw.get("cat") else []), *([CAT_LIKE] if kw.get("like") else [])],
         sort_keys=True, default=_file_sig).encode()).hexdigest()[:20]
     keep = scene_dir / f"{key}.mov" if scene_dir else None
     if keep and keep.is_file():
@@ -1058,6 +1078,8 @@ def _chapter_hash(jobs, track, render_key):
                     **({"cap": [CAPTION_S, CAPTION_SIZE, CAPTION_TOP]} if j.get("caption") else {}),
                     **({"cat": [CAT_WALK, [_file_sig(f) for f in _cat_frames()]]}
                        if "cat_walk" in j.get("effects", ()) else {}),
+                    **({"like": [CAT_LIKE, _file_sig(_like_file())]}
+                       if "cat_like" in j.get("effects", ()) and _like_file() else {}),
                     **({"meme": [_file_sig(j["meme"][0]), j["meme"][1], MEME_GAIN_DB,
                                  [STICKER_BOX, STICKER_MARGIN, STICKER_FADE_S]
                                  if _is_image(j["meme"][0]) else
@@ -1305,21 +1327,22 @@ def run(settings, mode, input_dir, workspace, index):
                 warns.append(f"meme after {j['scene_id']}")
             fade = 0.0 if meme_dur else j["fade"]  # a closing meme carries the final fade
             args = (w, h, fps, bitrate, j["mute"], fade, j["clean"])
-            fx = [e for e in j.get("effects", ()) if e != "cat_walk"]
+            fx = [e for e in j.get("effects", ()) if e not in ("cat_walk", "cat_like")]
             above = {"caption": j["caption"]} if j.get("caption") else {}
             if above and not j["caption"][2]:
                 print(f"[renderer] WARNING: no Pillow or no usable font, {j['scene_id']} is "
                       f"rendered without its on-screen text")
                 warns.append(f"caption on {j['scene_id']}")
                 above = {}
-            if "cat_walk" in j.get("effects", ()):
-                cat = _cat_frames()
-                if cat:
-                    above["cat"] = cat
+            for name, kw, art in (("cat_walk", "cat", _cat_frames), ("cat_like", "like", _like_file)):
+                if name not in j.get("effects", ()):
+                    continue
+                if art():
+                    above[kw] = art()
                 else:
                     print(f"[renderer] WARNING: drawings missing in {MASCOT_DIR}, "
                           f"{j['scene_id']} is rendered without the cat")
-                    warns.append(f"cat_walk on {j['scene_id']}")
+                    warns.append(f"{name} on {j['scene_id']}")
             dur = None
             if src:
                 part, dur = _cached_scene(scene_dir, used, src, j["start"], j["length"], part, *args,
@@ -1330,7 +1353,7 @@ def run(settings, mode, input_dir, workspace, index):
                 dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
                                     j["eq"], draft, fx, stickers=stickers, sfx=sfx)
                 if dur is not None:
-                    lost = " and ".join("cat_walk" if k == "cat" else k for k in above)
+                    lost = " and ".join({"cat": "cat_walk", "like": "cat_like"}.get(k, k) for k in above)
                     print(f"[renderer] {lost} failed on {j['scene_id']}, rendered without")
                     warns.append(f"{lost} on {j['scene_id']}")
             if dur is None and src and sfx:
