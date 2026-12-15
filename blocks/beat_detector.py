@@ -347,7 +347,8 @@ def run(settings, mode, input_dir, workspace, index):
         for p in local:
             candidates[p] = ("local", _local_attribution(p))
     if not candidates:
-        print("[beat_detector] no music available (API + local folder), skipping")
+        print("[beat_detector] NOTICE: no music was found, scenery keeps its own sound. Put songs into the "
+              "music folder or save a Jamendo key in Settings")
         return index
 
     feats = _analyze_all(list(candidates), workspace)

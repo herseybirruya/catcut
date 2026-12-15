@@ -1549,6 +1549,7 @@ const RUN_TR = [
   [/only the first part of (\d+) file\(s\) is readable: (.*?)(?= · |$)/, "$1 dosya yarım kalmış, yalnız okunabilen kısmı kullanıldı: $2. Tamamı için karttan yeniden kopyala"],
   [/could not read (\d+) file\(s\): (.*?)(?= · |$)/, "$1 dosya okunamadı, taslağa girmedi: $2. Dosya yarım kopyalanmış olabilir; karttan yeniden kopyala"],
   [/no speech text for (\d+) file\(s\): (.*?)(?= · |$)/, "$1 dosyanın konuşması yazıya dökülemedi: $2. Taslağı yeniden çalıştırınca bir daha denenir"],
+  [/no music was found, .*? in Settings/, "Müzik bulunamadı; manzara sahnelerinde kendi sesleri kaldı. music klasörüne şarkı koy ya da Ayarlar'a Jamendo anahtarı gir, sonra taslağı yeniden oluştur"],
   [/(?<=^| · )Speech-to-text failed on every clip: /, "Konuşma tanıma hiçbir klipte çalışmadı, konuşmasız video üretmemek için duruldu. Neden: "],
   [/(?:^|(?<= · ))WARNING: rendered without: /, "Video hazır ama şunlar eksik: "], [/(?:^|(?<= · ))FAILED: /, "Şunlar hazırlanamadı: "],
   [/meme after (\S+)/g, "$1 sonrası meme"], [/sound effect on (\S+?)(?=;|$)/g, "$1 ses efekti"], [/image meme on (\S+?)(?=;|$)/g, "$1 resimli meme"],

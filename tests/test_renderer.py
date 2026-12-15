@@ -596,7 +596,7 @@ def test_edit_only_renders_the_changed_scene(project, rendered, monkeypatch):
 @pytest.mark.parametrize("change", [
     {"start": 0.5}, {"effects": ["punch_in"]}, {"role": "b_roll", "mute_original_audio": True},
     {"overlays": [{"clip_id": "b", "clip_start": 0.0, "offset_sec": 0.5, "duration": 1.0}]}])
-def test_every_scene_input_is_part_of_its_key(project, rendered, change):
+def test_every_scene_input_is_part_of_its_key(project, music, rendered, change):
     ws, out, index = project
     _many(ws)
     renderer.run(SETTINGS, {}, None, ws, index)
@@ -996,3 +996,15 @@ def test_a_chapter_with_loud_knocks_is_not_left_too_quiet(tmp_path):
                     "-c:a", "pcm_s16le", str(src)], check=True)
     assert renderer._master(src, -14.0, dst)
     assert abs(renderer._loudness(["-i", dst]) + 14) < 1
+
+
+def test_scenery_is_only_muted_when_music_takes_its_place(project, music, monkeypatch):
+    ws, _, index = project
+    muted = []
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, w, h, fps, rate, mute, *a, **k:
+                        muted.append(mute) or _write(dst) and length)
+    _plan(ws, 1, mute_original_audio=True, role="b_roll")
+    renderer.run(SETTINGS, {}, None, ws, index)
+    (ws / "audio_plan.json").unlink()  # no song: a silent video helps nobody
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert muted == [True, False]

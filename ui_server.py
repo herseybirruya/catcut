@@ -202,7 +202,7 @@ class RunState:
             m = re.match(r"\[media_tagger\] RESUME: (.+)$", line)
             if m:
                 self.notice = m.group(1).strip()
-            m = re.match(r"\[(?:proxy_maker|transcriber)\] NOTICE: (.+)$", line)
+            m = re.match(r"\[(?:proxy_maker|transcriber|beat_detector)\] NOTICE: (.+)$", line)
             if m:
                 self.unread = " · ".join(filter(None, (self.unread, m.group(1).strip())))
             m = re.match(r"\[renderer\] ((?:WARNING: rendered without|FAILED): .+)$", line)

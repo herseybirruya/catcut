@@ -1307,7 +1307,8 @@ def run(settings, mode, input_dir, workspace, index):
                 "scene_id": s["scene_id"], "clip_id": s["clip_id"], "role": s.get("role"),
                 "src": _source(s["clip_id"], index, settings, draft),
                 "start": s["start"], "length": length,
-                "mute": bool(s.get("mute_original_audio")) and s.get("role") == "b_roll",
+                # no song in this chapter: the scenery keeps its own sound, not silence
+                "mute": bool(s.get("mute_original_audio")) and s.get("role") == "b_roll" and track is not None,
                 "fade": (min(OUTRO_FADE_S, length / 2)
                          if s is final_scene and s.get("role") != "outro" else 0.0),
                 "clean": bool(cfg["mastering_enabled"] and s.get("role") == "a_roll"),

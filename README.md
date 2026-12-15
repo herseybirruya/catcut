@@ -78,6 +78,8 @@ Paste your Gemini key in **⚙️ Settings** (see below), choose your footage fo
 1. Open **⚙️ Settings** in the top bar.
 2. Paste your key into **Gemini API Key** and click **Save Key**.
 3. Optional: paste a **Jamendo Client ID** to enable royalty-free music from the Jamendo API.
+   To use your own songs, put them into the `music/` folder (create it next to `start.py`). Without any
+   music, scenery shots keep their own sound.
 
 The keys are written to a local `.env` file in the project folder (file permissions are set to
 owner-only). The UI only ever shows a masked version (`AIza…x9Qk`). `.env` is listed in

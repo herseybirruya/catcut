@@ -303,3 +303,16 @@ def test_a_big_file_says_how_far_it_is(tmp_path, monkeypatch, capsys):
     assert said and said == sorted(set(said)) and said[-1] <= 99
     (tmp_path / "bad.mp4").write_bytes(b"no video")
     assert not proxy_maker._make_proxy(tmp_path / "bad.mp4", dst.with_name("b.mp4"), 360)
+
+
+def test_a_draft_without_music_says_so(tmp_path, capsys):
+    import ui_server
+    from blocks import beat_detector
+    (tmp_path / "empty").mkdir()
+    beat_detector.run({"audio": {"music_source": "local", "music_folder": str(tmp_path / "empty")}}, {}, None, tmp_path,
+                      {"clips": {}})
+    line = next(x for x in capsys.readouterr().out.splitlines() if "NOTICE" in x)
+    run = ui_server.RunState()
+    run.status = "done"
+    run.append(line)
+    assert "no music was found" in run.info()["notice"]
