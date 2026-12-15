@@ -58,3 +58,6 @@ desktop.ini
 assets/memes/*
 !assets/memes/README.txt
 !assets/memes/.gitkeep
+
+FUTURE_IDEAS.md
+PORTFOLIO.md
