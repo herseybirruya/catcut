@@ -1807,7 +1807,7 @@ async function resetUiState() {
   $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
   lastStatus = "idle"; lastMode = null; lastElapsed = null; jobStart = null;
   current = null; outputs = []; final4k = null; markIn = null; nowId = null;
-  KIT = null; kitDesc = ""; REELS = null; selReel = null; EDIT = {}; rWarn = ""; cuesOpen = false;
+  KIT = null; kitDesc = ""; descNew = null; REELS = null; selReel = null; EDIT = {}; rWarn = ""; cuesOpen = false;
   selTitle = 0; tagsOpen = false; selFrame = null; dsgText = null; dsgMode = null; dsgResults = {};
   clearTimeout($("fresh").t); $("fresh").classList.remove("on");
   await Promise.allSettled([loadOutputs(), loadPlan(), loadClips(), loadKit(), loadReels(false)]);
@@ -3303,24 +3303,27 @@ $("pub-tabs").addEventListener("click", (e) => {
 
 // ---- tab 1: YouTube publish kit
 function setKit(k) {
+  if (!(k && KIT && k.generated_at === KIT.generated_at)) descNew = null;  // another kit: not its text
   KIT = k && k.exists ? k : null;
   if (KIT) {
     kitDesc = KIT.description || "";
     if (!KIT.description_edited && KIT.chapters_text && !kitDesc.includes(KIT.chapters_text.split("\n")[0])) kitDesc += "\n\n" + KIT.chapters_text;
+    if (descNew !== null) kitDesc = descNew;
   }
 }
 async function loadKit() {
   try { setKit(await api("/api/publish-kit")); } catch (e) { KIT = null; pubErr("pub_gen_fail", e); }
   if (pubTab === "kit") renderKit();
 }
-let descTimer = 0;
+let descTimer = 0, descNew = null;  // descNew: written but not saved yet
 function saveDesc(ms) {  // what the user writes in the description box outlives a reload
   clearTimeout(descTimer);
   if (!KIT) return;
-  const text = kitDesc, kit = KIT;
+  const generated_at = KIT.generated_at;
   descTimer = setTimeout(async () => {
-    if (kit !== KIT || text === kit.savedDesc) return;
-    try { await post("/api/publish-kit/description", { text, generated_at: kit.generated_at }); kit.savedDesc = text; }
+    const text = descNew;
+    if (text === null) return;
+    try { await post("/api/publish-kit/description", { text, generated_at }); if (descNew === text) descNew = null; }
     catch (e) { errToast(e); }
   }, ms);
 }
@@ -3618,7 +3621,7 @@ $("pub-card").addEventListener("click", (ev) => {
 });
 $("pub-card").addEventListener("input", (ev) => {
   const el = ev.target, c = curCand();
-  if (el.id === "kit-desc") { kitDesc = el.value; saveDesc(800); }
+  if (el.id === "kit-desc") { kitDesc = descNew = el.value; saveDesc(800); }
   else if (el.id === "dsg-text") { dsgText = el.value; pubBtnState(); }
   else if (el.id === "hook-in" && c) ed(c).banner = el.value;
   else if (el.dataset && el.dataset.cue != null && c) ed(c).cues[+el.dataset.cue].text = el.value;
