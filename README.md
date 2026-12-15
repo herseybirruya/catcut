@@ -215,6 +215,11 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
 - **Faster edits:** a draft renders only the scenes you changed. While large files are converted, the
   progress bar shows the percentage.
 - **Subtitles for YouTube:** the publish kit offers an `.srt` file that matches the final cut.
+- **Misheard words:** speech recognition gets place names wrong. Correct the sentence in the **Fine-Tune**
+  window, section G. The subtitle file and the scene cards use the new text at once.
+- **Find a scene:** with 12 or more scenes, a search box above the cards looks through the spoken words,
+  tags, file names and on-screen text.
+- **Time left:** long steps show about how many minutes they still need.
 - **Earlier projects:** reopen an archived project with its plan and renders.
 - **Native folder picker:** click **📁 Browse** (`📁 Seç` in Turkish) to choose your footage folder with the system dialog instead of typing a path.
 - **Multiple Gemini keys:** set `GEMINI_API_KEYS` in `.env` as comma-separated backup keys. On a 429 (quota) error CatCut switches to the next key automatically.
