@@ -232,3 +232,19 @@ def test_missing_music_file_is_logged(tmp_path, capsys):
         json.dumps({"tracks": [{"track": str(tmp_path / "moved.mp3")}]}), encoding="utf-8")
     assert renderer._load_tracks(tmp_path) == []
     assert any("moved.mp3" in ln for ln in _lines(capsys, "[renderer] WARNING"))
+
+
+# first render: nothing to protect, so one lost scene costs a warning, not the whole draft
+def test_first_render_with_a_lost_scene_still_writes_a_draft(project, monkeypatch, capsys):
+    ws, out, index = project
+    _plan(ws, 2)
+    plan = json.loads((ws / "edit_plan.json").read_text(encoding="utf-8"))
+    plan["chapters"][0]["scenes"].append({"scene_id": "s1b", "clip_id": "b", "start": 0.0,
+                                         "end": 2.0, "role": "a_roll"})
+    (ws / "edit_plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        None if "s1b" in str(dst) else _write(dst) and length)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"final"
+    assert "chapter_01" not in _manifest(out)["chapters"]  # redone on the next run
+    assert any("s1b" in ln for ln in _lines(capsys, "[renderer] WARNING: rendered without"))

@@ -1038,7 +1038,9 @@ def run(settings, mode, input_dir, workspace, index):
                                     draft)
             if dur is None:
                 print(f"[renderer] FAILED scene {j['scene_id']} ({j['clip_id']}), skipping")
-                fails.append(f"scene {j['scene_id']} ({j['clip_id']})")
+                # an older good chapter is kept instead; with none to protect (first render)
+                # the scene is only missed, so a draft is still produced
+                (fails if dst.is_file() else warns).append(f"scene {j['scene_id']} ({j['clip_id']})")
                 continue
             parts.append(part)
             if j["role"] == "a_roll":
