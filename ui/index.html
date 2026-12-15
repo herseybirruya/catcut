@@ -40,7 +40,7 @@
 
   .card { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 24px; transition: box-shadow .4s, border-color .4s; }
   .card h2 { margin: 0 0 16px; font-size: 0.75rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
-  .card.pulse { animation: glow 1.8s ease-out; }
+  .card.pulse, .final4k.pulse { animation: glow 1.8s ease-out; }
   @keyframes glow { 0% { box-shadow: 0 0 0 0 var(--glow); border-color: var(--coral); } 40% { box-shadow: 0 0 32px 4px var(--glow); border-color: var(--coral); } 100% { box-shadow: 0 0 0 0 transparent; } }
 
   label.f { display: block; font-size: 0.8125rem; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
@@ -338,6 +338,15 @@
   .fxrow { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 8px; }
   .fxrow .pill { padding: 5px 12px; }
   .fxb { font-size: .72rem; margin-left: 4px; opacity: .9; cursor: help; }
+  .sugb { font: inherit; font-size: .68rem; font-weight: 600; padding: 1px 8px; border-radius: 999px; border: 1px solid rgba(240,176,74,.45); background: rgba(240,176,74,.08); color: #f3c26b; cursor: pointer; white-space: nowrap; }
+  .sugb:hover:not(:disabled) { background: rgba(240,176,74,.18); border-color: #f0b04a; }
+  .sugb:disabled { opacity: .45; cursor: not-allowed; }
+  .sugrow { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: .78rem; color: #f3c26b; padding: 6px 10px; margin-bottom: 8px; border: 1px dashed rgba(240,176,74,.4); border-radius: 10px; background: rgba(240,176,74,.05); }
+  .sugrow span { flex: 1; min-width: 0; }
+  .final4k { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 12px; padding: 12px 14px; border: 1px solid rgba(232,93,74,.45); border-radius: 12px; background: linear-gradient(135deg, rgba(181,29,76,.12), rgba(232,93,74,.08)); }
+  .final4k .f4txt { flex: 1; min-width: 200px; display: flex; flex-direction: column; gap: 2px; }
+  .final4k .f4txt b { font-size: .9rem; }
+  .final4k .f4txt small { color: var(--muted); font-size: .72rem; overflow-wrap: anywhere; }
   .memegrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 6px; max-height: 190px; overflow: auto; margin-bottom: 8px; }
   .memecard { text-align: left; background: #221b2b; border: 1px solid var(--line); border-radius: 10px; padding: 6px 8px; color: var(--ink); font-size: .75rem; display: flex; flex-direction: column; gap: 2px; cursor: pointer; position: relative; }
   .memecard:hover { border-color: var(--coral); }
@@ -595,6 +604,11 @@
       <button class="secondary" id="cap-btn" data-i="cap_btn"></button>
       <span class="markgrp"><button class="secondary" id="mark-btn"></button><button class="ghost" id="mark-x" style="display:none" data-i-title="mk_cancel_t">✕</button></span>
     </div>
+    <div class="final4k" id="final4k" style="display:none">
+      <div class="f4txt"><b data-i="f4_title"></b><small id="f4-meta"></small></div>
+      <button class="secondary" id="f4-reveal" data-i="f4_reveal" data-i-title="f4_reveal_t"></button>
+      <a class="ghost" id="f4-dl" download></a>
+    </div>
   </section>
 
   <!-- 4. Scene cards -->
@@ -676,7 +690,7 @@
     <div class="acc" data-acc="c" id="t-ov-sec"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="t_c"></span><span class="accbd" id="acc-bd-c"></span></button>
       <div class="accb"><div class="accin"><div id="t-ov"></div></div></div></div>
     <div class="acc" data-acc="d" id="t-fx-sec"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="fx_h"></span><span class="accbd" id="acc-bd-d"></span></button>
-      <div class="accb"><div class="accin"><div class="fxrow" id="t-fx"></div></div></div></div>
+      <div class="accb"><div class="accin"><div id="t-sugg"></div><div class="fxrow" id="t-fx"></div></div></div></div>
     <div class="acc" data-acc="e" id="t-meme-sec"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="meme_h"></span><span class="accbd" id="acc-bd-e"></span></button>
       <div class="accb"><div class="accin"><div id="t-meme"></div></div></div></div>
     </div>
@@ -793,7 +807,7 @@ const L = {
   t_ov_min: ["Overlay zaten sahnenin başında", "Overlay is already at the scene start"], t_ov_max: ["Overlay zaten sahnenin sonunda", "Overlay is already at the scene end"],
   mv_busy: ["Render sürerken sahne taşınamaz", "Can't move scenes while a job is running"],
   mv_nosc: ["Şu an oynayan sahne bulunamadı", "No current scene found"],
-  q_draft: ["Draft modu", "Draft mode"], q_intro: ["Intro", "Intro"], q_outro: ["Outro", "Outro"], q_master: ["Ses mastering", "Audio mastering"],
+  q_draft: ["Draft modu", "Draft mode"], q_master: ["Ses mastering", "Audio mastering"],
   q_mds: ["Konuşmada müzik", "Music during speech"], q_msrc: ["Müzik kaynağı", "Music source"],
   set_fail: ["Ayar kaydedilemedi: ", "Could not save setting: "],
   progress_h: ["İlerleme", "Progress"],
@@ -851,9 +865,19 @@ const L = {
   fx_prev_busy: ["Ses önizlemesi hazırlanıyor…", "Preparing audio preview…"], fx_prev_fail: ["Ses önizlemesi başarısız: ", "Audio preview failed: "], fx_prev_play: ["Komik Ses önizlemesi çalıyor (3 sn)", "Playing Funny Voice preview (3 s)"],
   fx_on: ["Efekt eklendi: {0} • Kaydetmeyi unutma", "Effect on: {0} • Remember to save"], fx_off: ["Efekt kapatıldı: {0}", "Effect off: {0}"],
   meme_h: ["E) 😹 Sahne Sonrası Meme", "E) 😹 Meme Cutaway"], meme_none: ["Yok", "None"], meme_none_t: ["Sahneden sonra meme koyma", "No meme after this scene"],
-  meme_max: ["Maks. süre (sn)", "Max. length (s)"], meme_max_off: ["Önce bir meme seç", "Pick a meme first"],
+  meme_max: ["Maks. süre (sn)", "Max. length (s)"], meme_cap_t: ["Klipler en fazla {0} sn oynar (daha uzunsa kısa fade-out ile kesilir); görseller ~{1} sn köşede görünür. Üst sınır: Ayarlar › renderer.meme_max_sec", "Clips play at most {0} s (longer ones are cut with a short fade-out); images show ~{1} s in the corner. Cap: settings › renderer.meme_max_sec"], meme_max_off: ["Önce bir meme seç", "Pick a meme first"],
   meme_prev: ["Önizle", "Preview"], meme_sel: ["Meme seçildi: {0}", "Meme selected: {0}"], meme_cleared: ["Meme kaldırıldı", "Meme removed"],
-  meme_empty: ["Henüz meme yok.", "No memes yet."], meme_empty_n: ["Kısa .mp4/.gif meme kliplerini bu klasöre atıp 'Tara'ya bas.", "Drop short .mp4/.gif meme clips into this folder, then press 'Scan'."],
+  meme_empty: ["Henüz meme yok.", "No memes yet."], meme_empty_n: ["Kısa .mp4/.gif klipleri (3 sn'den uzunsa ilk 3 sn kullanılır) veya .png/.jpg/.webp görselleri bu klasöre atıp 'Tara'ya bas.", "Drop short .mp4/.gif clips (longer than 3 s are cut to the first 3 s) or .png/.jpg/.webp images into this folder, then press 'Scan'."],
+  meme_img: ["🖼️ görsel · ~2.5 sn köşede", "🖼️ image · ~2.5 s in the corner"],
+  sg_badge: ["💡 Öneri", "💡 Suggestion"], sg_t: ["Öneri ({0}): {1}\nTek tıkla İnce Ayar efektlerine ekler; istemezsen görmezden gel.", "Suggestion ({0}): {1}\nOne click adds it to the Fine-Tune effects; or just ignore it."],
+  sg_busy_t: ["Bir render sürüyor; bitince uygulayabilirsin", "A render is running; apply it when it finishes"],
+  sg_applied: ["Öneri uygulandı: {0} • Değişiklikleri renderlamayı unutma", "Suggestion applied: {0} • Remember to render the changes"],
+  sg_kind_laugh: ["kahkaha", "laugh"], sg_kind_wow: ["tepki", "reaction"], sg_kind_mishap: ["aksilik", "mishap"], sg_kind_emphasis: ["vurgu", "emphasis"],
+  sg_meme: ["Meme: {0}", "Meme: {0}"], sg_tune: ["💡 Öneri: {0}", "💡 Suggestion: {0}"], sg_tune_btn: ["Uygula", "Apply"],
+  sg_tune_ok: ["Öneri efektlere eklendi • Kaydetmeyi unutma", "Suggestion added to the effects • Remember to save"],
+  f4_title: ["🎬 4K Final Hazır", "🎬 4K Final Ready"], f4_meta: ["{0} · {1} · İndirme adı: {2} · Oynatıcı hızlı 360p taslakta kalır", "{0} · {1} · Download name: {2} · The player stays on the fast 360p draft"],
+  f4_reveal: ["📂 Klasörde Göster", "📂 Show in Folder"], f4_reveal_t: ["Dosyayı kopyalamadan kendi çıktı klasöründe seçili olarak açar", "Opens the output folder with the file selected (nothing is copied)"],
+  f4_revealed: ["Klasör açıldı, dosya seçili: {0}", "Folder opened with the file selected: {0}"], f4_see: ["4K Kartına Git", "Go to 4K Card"],
   meme_open: ["📂 Meme Klasörünü Aç", "📂 Open Meme Folder"], meme_scan: ["✨ Memeleri Tara", "✨ Scan Memes"], meme_scanning: ["Taranıyor…", "Scanning…"],
   meme_opened: ["Meme klasörü açıldı", "Meme folder opened"], meme_scanned: ["{0} meme bulundu", "{0} meme(s) found"], meme_load_fail: ["Memeler yüklenemedi: ", "Could not load memes: "],
   meme_missing: ["(dosya bulunamadı)", "(file not found)"], meme_badge_t: ["Sahne sonrası meme: {0}", "Meme after scene: {0}"], fx_badge_t: ["Efektler: {0}", "Effects: {0}"],
@@ -1115,8 +1139,6 @@ renderTlen();
 // ---- quick settings -----------------------------------------------------
 const QUICK = [
   { path: "renderer.draft_mode", label: "q_draft", type: "bool" },
-  { path: "intro.enabled", label: "q_intro", type: "bool" },
-  { path: "outro.enabled", label: "q_outro", type: "bool" },
   { path: "audio.mastering_enabled", label: "q_master", type: "bool" },
   { path: "audio.music_during_speech", label: "q_mds", type: "choice", options: ["off", "duck"] },
   { path: "audio.music_source", label: "q_msrc", type: "choice", options: ["api", "local", "hybrid"] },
@@ -1130,6 +1152,7 @@ async function loadSettings() {
   const s = await api("/api/settings");
   musicSource = getPath(s, "audio.music_source") || "local"; updateMusicKeyBox();
   const dm = getPath(s, "renderer.draft_mode"); draftMode = dm == null ? true : !!dm; applyState();
+  memeCap = Number(getPath(s, "renderer.meme_max_sec")) || 3; imageMemeSec = Number(getPath(s, "renderer.image_meme_sec")) || 2.5;
   targetLength = getPath(s, "ai_director.target_length") || "short"; renderTlen();
   $("qs").innerHTML = "";
   for (const q of QUICK) {
@@ -1335,7 +1358,7 @@ async function resetUiState() {
   if (es) { es.close(); es = null; }
   $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
   lastStatus = "idle"; lastMode = null; lastElapsed = null; jobStart = null;
-  current = null; outputs = []; markIn = null; nowId = null;
+  current = null; outputs = []; final4k = null; markIn = null; nowId = null;
   KIT = null; kitDesc = ""; REELS = null; selReel = null; EDIT = {}; rWarn = ""; cuesOpen = false;
   selTitle = 0; tagsOpen = false; selFrame = null; dsgText = null; dsgMode = null; dsgResults = {};
   clearTimeout($("fresh").t); $("fresh").classList.remove("on");
@@ -1371,16 +1394,25 @@ $("new-proj-btn").addEventListener("click", async () => {
 async function onJobDone(mode) {
   loadClips();
   await loadPlan();   // refreshes /api/edit-plan + can_undo, resets marks
-  if (mode === "rerender" || mode === "render_final") {
-    await loadOutputs(true, "quiet", mode === "render_final" ? "final_4k.mp4" : "final_draft.mp4");
-    toast(mode === "render_final" ? t("done_4k") : t("done_render"), true, { action: watchLatest, label: t("watch") });
+  if (mode === "render_final") {   // player stays on the 360p draft; the 4K card appears below it
+    await loadOutputs(false, false);
+    toast(t("done_4k"), true, { action: showFinal4k, label: t("f4_see") });
+    showFinal4k();
+  } else if (mode === "rerender") {
+    await loadOutputs(true, "quiet", "final_draft.mp4");
+    toast(t("done_render"), true, { action: watchLatest, label: t("watch") });
   } else {
     await loadOutputs(true, true, "final_draft.mp4");
     toast(t("fresh"), true);
   }
 }
+function showFinal4k() {
+  const box = $("final4k"); if (!box || box.style.display === "none") return;
+  box.scrollIntoView({ behavior: "smooth", block: "center" });
+  box.classList.remove("pulse"); void box.offsetWidth; box.classList.add("pulse");
+}
 async function watchLatest() {
-  await loadOutputs(true, true, lastMode === "render_final" ? "final_4k.mp4" : "final_draft.mp4");
+  await loadOutputs(true, true, "final_draft.mp4");
   const v = $("player-wrap").querySelector("video");
   if (v) { v.src = v.dataset.src + "&r=" + Date.now(); v.load(); v.play().catch(() => {}); }
   $("preview-card").scrollIntoView({ behavior: "smooth", block: "start" });
@@ -1390,9 +1422,14 @@ function setLog(open) { $("log").classList.toggle("open", open); $("toggle-log")
 $("toggle-log").addEventListener("click", () => setLog(!$("log").classList.contains("open")));
 
 // ---- preview ------------------------------------------------------------
-let current = null, outputs = [];
+let current = null, outputs = [], final4k = null;
 async function loadOutputs(newest = false, announce = false, prefer = null) {
-  outputs = await api("/api/outputs");   // newest first
+  const all = await api("/api/outputs");   // newest first
+  // the main player is pinned to the fast 360p draft: 4K files (final_4k.mp4 and the 4K
+  // chapter files of a final render) never load into it, they get their own card instead
+  outputs = all.filter(f => !f.final);
+  final4k = all.find(f => f.name === "final_4k.mp4") || null;
+  renderFinal4k();
   const names = outputs.map(f => f.name);
   if (newest) current = (prefer && names.includes(prefer)) ? prefer : (names[0] || null);
   else if (!current || !names.includes(current)) current = PREFERRED.find(n => names.includes(n)) || names[0] || null;
@@ -1415,6 +1452,28 @@ function renderPills() {
     $("pills").appendChild(b);
   }
 }
+function renderFinal4k() {
+  const box = $("final4k"); if (!box) return;
+  if (!final4k) { box.style.display = "none"; return; }
+  box.style.display = "";
+  const f = final4k;
+  $("f4-meta").textContent = t("f4_meta", fmtSize(f.size), `${relTime(f.mtime)} (${new Date(f.mtime * 1000).toLocaleString(locale())})`, f.download_name || f.name);
+  const a = $("f4-dl");
+  a.href = "/api/download/" + encodeURIComponent(f.name);
+  a.setAttribute("download", f.download_name || f.name);
+  a.textContent = t("dl_btn"); a.title = t("dl_t", f.download_name || f.name);
+}
+let revealBusy = false;
+async function revealFinal4k() {
+  if (!final4k) { toast(t("no_output")); return; }
+  if (revealBusy) return;
+  revealBusy = true; $("f4-reveal").disabled = true; $("f4-reveal").title = "…";
+  try { await post("/api/reveal-output", { name: final4k.name }); toast(t("f4_revealed", final4k.name), true); }
+  catch (e) { errToast(e); }
+  finally { revealBusy = false; $("f4-reveal").disabled = false; $("f4-reveal").title = t("f4_reveal_t"); }
+}
+$("f4-reveal").addEventListener("click", revealFinal4k);
+$("f4-dl").addEventListener("click", () => toast(t("dl_t", final4k ? (final4k.download_name || final4k.name) : ""), "info"));
 function updateDownload() {
   const a = $("dl-btn"); if (!a) return;
   if (!current) { a.style.display = "none"; a.setAttribute("aria-disabled", "true"); a.removeAttribute("href"); a.removeAttribute("download"); return; }
@@ -1458,7 +1517,7 @@ function showVideo() {
   updateNow(); updateCapBtn();
   $("video-meta").textContent = `${f.name} · ${fmtSize(f.size)} · ${relTime(f.mtime)} (${new Date(f.mtime * 1000).toLocaleString(locale())})`;
 }
-setInterval(() => { if (outputs.length) { renderPills(); const f = outputs.find(x => x.name === current); if (f) $("video-meta").textContent = $("video-meta").textContent.replace(/· [^·]*? \(/, `· ${relTime(f.mtime)} (`); } }, 30000);
+setInterval(() => { renderFinal4k(); if (outputs.length) { renderPills(); const f = outputs.find(x => x.name === current); if (f) $("video-meta").textContent = $("video-meta").textContent.replace(/· [^·]*? \(/, `· ${relTime(f.mtime)} (`); } }, 30000);
 
 function updateCapBtn() {
   updateMarkBtn();
@@ -1631,11 +1690,13 @@ function renderScenes() {
       const locked = sc.role === "intro" || sc.role === "outro";
       el.dataset.ci = ci; el.dataset.si = si;
       const text = sc.preview || sc.tags.map(t => "#" + t).join(" ") || "—";
-      el.innerHTML = `<div class="top">${locked ? "" : `<span class="grip" title="${esc(t("dd_handle"))}">⋮⋮</span>`}<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span><span>${sc.duration}s</span><span style="margin-left:auto">${fxBadges(sc)}${sc.muted ? "🔇" : "🔊"}</span><button class="pbtn" title="${esc(t("preview_t"))}">▶</button></div>
+      el.innerHTML = `<div class="top">${locked ? "" : `<span class="grip" title="${esc(t("dd_handle"))}">⋮⋮</span>`}<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span><span>${sc.duration}s</span><span style="margin-left:auto">${sugBadge(sc)}${fxBadges(sc)}${sc.muted ? "🔇" : "🔊"}</span><button class="pbtn" title="${esc(t("preview_t"))}">▶</button></div>
         <div class="txt">${esc(text)}</div>
         <button class="rm">${excluded.has(sc.scene_id) ? t("undo_back") : t("remove")}</button>`;
       const label = `${t("chapter")} ${ch.chapter_id} · ${sc.type} · ${sc.clip_start.toFixed(1)}–${sc.clip_end.toFixed(1)}s`;
       el.querySelector(".pbtn").addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
+      const sb = el.querySelector(".sugb");
+      if (sb) sb.addEventListener("click", (e) => { e.stopPropagation(); applySuggestion(ci, si, sc, sb); });
       el.querySelector(".txt").style.cursor = "pointer";
       el.querySelector(".txt").addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
       el.querySelector(".rm").addEventListener("click", () => {
@@ -2109,7 +2170,7 @@ function renderTune() {
 }
 // ---- comedy effects & meme cutaway (Fine-Tune) ----
 const FX = ["punch_in", "bw_dramatic", "voice_distort"], FX_ICON = { punch_in: "🔍", bw_dramatic: "🎬", voice_distort: "🎙️" };
-let memeList = null, memeErr = "", memeBusy = false;
+let memeList = null, memeErr = "", memeBusy = false, memeCap = 3, imageMemeSec = 2.5;
 const PRIV_TAGS = ["child_visible", "plate_visible"];
 function privBadge(tags) {
   const hit = PRIV_TAGS.filter(x => (tags || []).map(y => String(y).replace(/^#/, "")).includes(x));
@@ -2121,6 +2182,55 @@ function fxBadges(sc) {
   if (fx.length) h += `<span class="fxb" title="${esc(t("fx_badge_t", fx.map(e => t("fx_" + e).replace(/^\S+\s/, "")).join(", ")))}">${fx.map(e => FX_ICON[e]).join("")}</span>`;
   if (sc.meme_after && sc.meme_after.file) h += `<span class="fxb" title="${esc(t("meme_badge_t", sc.meme_after.file.split("/").pop()))}">😹</span>`;
   return h + privBadge(sc.tags);
+}
+// ---- 💡 effect suggestions (optional, never auto-applied) ----
+// pending part of a scene's suggestion against the given effects / meme (applied items drop out)
+function sugPending(sugg, effects, meme) {
+  return (sugg || []).filter(x => x.type === "effect" ? !(effects || []).includes(x.effect) : x.type === "meme" && !(meme && meme.file));
+}
+const sugKind = (sugg) => { const k = ((sugg || [])[0] || {}).kind; return k ? t("sg_kind_" + k) : ""; };
+const sugText = (items) => items.map(x => x.type === "effect" ? t("fx_" + x.effect) : t("sg_meme", x.label || x.file.split("/").pop())).join(" + ");
+function sugBadge(sc) {
+  const p = sugPending(sc.suggested_effects, sc.effects, sc.meme_after);
+  if (!p.length) return "";
+  const running = $("badge").classList.contains("running");
+  const q = (sc.suggested_effects.find(x => x.quote) || {}).quote;
+  const tip = running ? t("sg_busy_t") : t("sg_t", sugKind(sc.suggested_effects), sugText(p)) + (q ? `\n“${q}”` : "");
+  return `<button type="button" class="sugb"${running ? " disabled" : ""} title="${esc(tip)}">${esc(t("sg_badge"))}</button>`;
+}
+let sugBusy = false;
+async function applySuggestion(ci, si, sc, btn) {
+  if ($("badge").classList.contains("running")) { toast(t("sg_busy_t"), "info"); return; }
+  if (sugBusy) return;
+  const p = sugPending(sc.suggested_effects, sc.effects, sc.meme_after);
+  if (!p.length) { toast(t("sg_applied", "—"), "info"); return; }
+  const body = { chapter_idx: ci, scene_idx: si, scene_id: sc.scene_id, render_now: false };
+  const fx = p.filter(x => x.type === "effect").map(x => x.effect);
+  if (fx.length) body.effects = FX.filter(k => (sc.effects || []).includes(k) || fx.includes(k));
+  const m = p.find(x => x.type === "meme");
+  if (m) body.meme_after = { file: m.file, max_sec: 3 };
+  sugBusy = true; btn.disabled = true; btn.textContent = "…";
+  try {
+    const res = await post("/api/scene-edit", body);
+    plan = res; pendingEdits++;
+    await loadPlan(true);
+    toast(t("sg_applied", sugText(p)), true);
+  } catch (e) { errToast(e); btn.disabled = false; btn.textContent = t("sg_badge"); }
+  finally { sugBusy = false; applyState(); }
+}
+function renderSugg() {
+  const box = $("t-sugg"); if (!box) return;
+  const p = T ? sugPending(T.ctx.suggested_effects, T.effects, T.meme) : [];
+  if (!p.length) { box.innerHTML = ""; return; }
+  box.innerHTML = `<div class="sugrow"><span>${esc(t("sg_tune", sugText(p)))} <small>(${esc(sugKind(T.ctx.suggested_effects))})</small></span><button type="button" class="sugb">${esc(t("sg_tune_btn"))}</button></div>`;
+  box.querySelector(".sugb").addEventListener("click", () => {
+    const fx = p.filter(x => x.type === "effect").map(x => x.effect);
+    T.effects = FX.filter(k => T.effects.includes(k) || fx.includes(k));
+    const m = p.find(x => x.type === "meme");
+    if (m && !(T.meme && T.meme.file)) T.meme = { file: m.file, max_sec: 3 };
+    toast(t("sg_tune_ok"), "info");
+    renderFx(); renderMeme(); accBadges();
+  });
 }
 async function loadMemes() {
   try { memeList = (await api("/api/memes")).memes; memeErr = ""; }
@@ -2151,7 +2261,7 @@ async function fxPreviewVoice() {
 }
 function renderFx() {
   const box = $("t-fx"); box.innerHTML = "";
-  applyFxPreview();
+  applyFxPreview(); renderSugg();
   for (const k of FX) {
     const b = document.createElement("button");
     b.type = "button"; b.className = "pill" + (T.effects.includes(k) ? " active" : "");
@@ -2174,7 +2284,7 @@ function renderFx() {
 }
 function memePreview(m) {
   const box = $("t-meme-prev"); if (!box) return;
-  box.innerHTML = /\.gif$/i.test(m.name) ? `<img class="memeprev" src="${esc(m.url)}" alt="">` : `<video class="memeprev" src="${esc(m.url)}" controls autoplay loop playsinline></video>`;
+  box.innerHTML = /\.(gif|png|jpe?g|webp)$/i.test(m.name) ? `<img class="memeprev" src="${esc(m.url)}" alt="">` : `<video class="memeprev" src="${esc(m.url)}" controls autoplay loop playsinline></video>`;
 }
 function renderMeme() {
   const box = $("t-meme"); box.innerHTML = "";
@@ -2207,14 +2317,14 @@ function renderMeme() {
   };
   grid.appendChild(card(null, t("meme_none"), t("meme_none_t")));
   for (const m of memeList) {
-    const dur = m.duration ? m.duration.toFixed(1) + "s" : "?s";
+    const dur = m.kind === "image" ? t("meme_img") : m.duration ? m.duration.toFixed(1) + "s" : "?s";
     grid.appendChild(card(m.file, m.label || m.name, `${dur}${m.tags.length ? " · " + m.tags.slice(0, 3).map(x => "#" + x).join(" ") : ""}`, m));
   }
   if (cur && !memeList.some(m => m.file === cur)) grid.appendChild(card(cur, cur.split("/").pop(), t("meme_missing")));
   box.appendChild(grid);
   const pv = document.createElement("div"); pv.id = "t-meme-prev"; box.appendChild(pv);
   const row = document.createElement("div"); row.className = "trow";
-  row.innerHTML = `<b style="min-width:auto">${esc(t("meme_max"))}</b><input type="number" id="t-meme-max" min="0.5" max="10" step="0.5" value="${T.meme ? T.meme.max_sec : 3.0}"${T.meme ? "" : ` disabled title="${esc(t("meme_max_off"))}"`}>
+  row.innerHTML = `<b style="min-width:auto" title="${esc(t("meme_cap_t", memeCap, imageMemeSec))}">${esc(t("meme_max"))} ⓘ</b><input type="number" id="t-meme-max" min="0.5" max="10" step="0.5" value="${T.meme ? T.meme.max_sec : 3.0}"${T.meme ? ` title="${esc(t("meme_cap_t", memeCap, imageMemeSec))}"` : ` disabled title="${esc(t("meme_max_off"))}"`}>
     <button type="button" class="ghost" id="meme-open">${esc(t("meme_open"))}</button><button type="button" class="ghost" id="meme-scan"${memeBusy ? " disabled" : ""}>${esc(memeBusy ? t("meme_scanning") : t("meme_scan"))}</button>`;
   box.appendChild(row);
   if (T.meme) $("t-meme-max").addEventListener("change", () => {
@@ -2687,7 +2797,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("imodal"
 function refreshLang() {
   applyStatic();
   renderModeOptions(); showModeDesc();
-  loadSettings(); renderKeyStatus(); renderScenes(); renderClips(); renderPills(); applyState(); updateNow(); renderPublish();
+  loadSettings(); renderKeyStatus(); renderScenes(); renderClips(); renderPills(); renderFinal4k(); applyState(); updateNow(); renderPublish();
   if (lastSt) renderStatus(lastSt); else { $("badge").textContent = t("st_idle"); $("run-label").textContent = t("gen"); renderProgress({ status: "idle" }); }
   if (outputs.length) showVideo(); else showVideo();
   npBtnState();

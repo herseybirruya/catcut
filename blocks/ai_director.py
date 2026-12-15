@@ -198,6 +198,19 @@ FINAL_TRIM_MAX_S = 15.0   # final-beat repair drops at most this much tangent ta
 FINAL_PIECE_GAP_S = 3.0   # final-beat pieces (split by dead-air trimming) stay together
 FINAL_BEAT_MAX_S = 20.0
 FINAL_DROP_MAX = 2        # lone trailing tangent scenes dropped at most this many times
+# Effect suggestions (0 tokens, never applied automatically; see suggest_effects).
+SUGGEST_LAUGH_RE = re.compile(r"(?<!\w)(h?a?(ha){2,}h?|(he){2,}|(hi){2,}|lol|lmao|kahkaha\w*|"
+                              r"gül\w*|laugh\w*)(?!\w)")
+SUGGEST_MISHAP_RE = re.compile(r"(?<!\w)(eyvah\w*|olamaz|hay aksi|ups+|oops+|rezil\w*|fail|bruh|"
+                               r"of ya|tüh|yazık|no way|oh no)(?!\w)")
+SUGGEST_SCORE = {"laugh": 3, "wow": 3, "mishap": 2, "emphasis": 1}
+SUGGEST_FX = {"laugh": "punch_in", "wow": "punch_in", "mishap": "bw_dramatic",
+              "emphasis": "punch_in"}
+SUGGEST_MOODS = {"laugh": ("laugh", "celebrate", "win", "funny", "applause", "sarcastic"),
+                 "wow": ("shock", "wow", "dramatic", "suspense", "panic", "confused"),
+                 "mishap": ("fail", "facepalm", "awkward", "cringe", "sad", "nope", "deadpan")}
+SUGGEST_EVERY_S = 45.0    # at most one suggested moment per this much plan time
+SUGGEST_MIN = 2
 
 
 def _cfg(settings):
@@ -1733,6 +1746,93 @@ def validate_edit_plan(plan, index, cfg, speech=None, vlog=False):
     return plan
 
 
+# ---------------------------------------------------------------- effect suggestions -------
+def _moment_kind(text):
+    """Comic / emphatic kind of a transcript line: laugh | wow | mishap | emphasis | None."""
+    raw = str(text)
+    tag = REACTION_TAG_RE.search(raw.casefold())
+    if tag:
+        return "laugh" if SUGGEST_LAUGH_RE.search(tag.group(0)) else "wow"
+    norm = _norm(raw)
+    if SUGGEST_LAUGH_RE.search(norm):
+        return "laugh"
+    if SUGGEST_MISHAP_RE.search(norm):
+        return "mishap"
+    if REACTION_RE.search(norm):
+        return "wow"
+    return "emphasis" if "!" in raw else None
+
+
+def _pick_meme(kind, memes, used):
+    """Best-matching meme for a moment kind (mood tag overlap), least-suggested first; None
+    when nothing in the library fits."""
+    moods = SUGGEST_MOODS.get(kind, ())
+    best, best_key = None, None
+    for m in memes:
+        tags = {str(t).lower() for t in m.get("tags", [])}
+        hit = sum(len(moods) - i for i, mood in enumerate(moods) if mood in tags)
+        if not hit:
+            continue
+        key = (-hit, used.get(m["file"], 0), m["file"])
+        if best_key is None or key < best_key:
+            best, best_key = m, key
+    return best
+
+
+def suggest_effects(chapters, index, memes=()):
+    """0-token effect suggestions: a_roll scenes with a comic or emphatic transcript moment
+    (laugh, reaction burst, mishap, "!") get a light `suggested_effects` list - one effect
+    (punch_in / bw_dramatic) plus, when assets/memes/ has a fitting one, a meme. Nothing is
+    applied: the UI shows a "Suggestion" badge the user can apply with one click or ignore.
+    At most one suggested moment per SUGGEST_EVERY_S of plan time, never on neighbouring
+    scenes, never on a scene that already has effects / a meme. Returns the number of scenes."""
+    flat, total = [], 0.0
+    for ch in chapters:
+        for sc in ch.get("scenes", []):
+            sc.pop("suggested_effects", None)
+            flat.append(sc)
+            total += max(0.0, sc.get("end", 0) - sc.get("start", 0))
+    cands = []
+    for pos, sc in enumerate(flat):
+        if sc.get("role") != "a_roll" or sc.get("effects") or sc.get("meme_after"):
+            continue
+        best = None
+        for g in index.get("clips", {}).get(sc.get("clip_id"), {}).get("transcript_segments", []):
+            a, b = max(g.get("start", 0), sc["start"]), min(g.get("end", 0), sc["end"])
+            kind = _moment_kind(g.get("text", "")) if b > a else None
+            if kind and (best is None or SUGGEST_SCORE[kind] > SUGGEST_SCORE[best[0]]):
+                best = (kind, round(a - sc["start"], 2), " ".join(str(g.get("text", "")).split()))
+        if best:
+            cands.append((-SUGGEST_SCORE[best[0]], pos, best))
+    budget = max(SUGGEST_MIN, round(total / SUGGEST_EVERY_S))
+    taken, used = set(), Counter()
+    for _, pos, (kind, at, quote) in sorted(cands):
+        if len(taken) >= budget:
+            break
+        if taken & {pos - 1, pos + 1}:
+            continue
+        taken.add(pos)
+        sugg = [{"type": "effect", "effect": SUGGEST_FX[kind], "kind": kind, "at_sec": at,
+                 "quote": quote[:80]}]
+        meme = _pick_meme(kind, memes, used) if kind != "emphasis" else None
+        if meme:
+            used[meme["file"]] += 1
+            sugg.append({"type": "meme", "file": meme["file"], "kind": kind,
+                         "label": meme.get("label") or Path(meme["file"]).stem,
+                         "media": meme.get("kind", "video")})
+        flat[pos]["suggested_effects"] = sugg
+    return len(taken)
+
+
+def _meme_catalog(workspace):
+    try:
+        from blocks import meme_library
+        return meme_library.meme_catalog(ROOT, workspace)
+    except Exception as e:  # never block planning on the optional meme library
+        print(f"[ai_director] meme library unavailable for suggestions ({e})")
+        return []
+
+
 # ---------------------------------------------------------------- run ----------------------
 def run(settings, mode, input_dir, workspace, index):
     cfg = _cfg(settings)
@@ -1743,7 +1843,7 @@ def run(settings, mode, input_dir, workspace, index):
     for name in BUMPERS:  # optional: disabled / no file / unreadable -> quietly skipped
         conf = settings.get(name, {})
         raw_path = str(conf.get("file_path") or "").strip()
-        if not conf.get("enabled") or not raw_path:
+        if not conf.get("enabled", True) or not raw_path:  # no UI switch: the file decides
             continue
         path = Path(raw_path).expanduser()
         if not path.is_absolute():
@@ -1991,6 +2091,11 @@ def run(settings, mode, input_dir, workspace, index):
                                "key_shots": key_report, "topic_matches": topic_matches,
                                "narrative": narrative},
                               index, cfg, speech, vlog)
+    if use_speech:  # optional 💡 suggestions on comic / emphatic moments (never auto-applied)
+        n_sugg = suggest_effects(plan["chapters"], index, _meme_catalog(workspace))
+        plan["effect_suggestions"] = {"scenes": n_sugg, "source": "transcript"}
+        print(f"[ai_director] effect suggestions: {n_sugg} comic/emphatic moment(s) "
+              f"(shown as optional badges, not applied)")
     (Path(workspace) / "edit_plan.json").write_text(
         json.dumps(plan, indent=2, ensure_ascii=False))
     for ch in plan["chapters"]:

@@ -1,14 +1,18 @@
 """meme_library: the local meme cutaway library in assets/memes/ (tag once, cache forever).
 
-- `list_memes(project_root, workspace_dir)`: every .mp4/.mov/.webm/.gif in assets/memes/ with its
-  ffprobe duration, merged with the cached label/tags from workspace/memes_index.json.
+- `list_memes(project_root, workspace_dir)`: every .mp4/.mov/.webm/.gif clip and every
+  .png/.jpg/.jpeg/.webp still image in assets/memes/ (`kind` "video" / "image"), with its ffprobe
+  duration (None for images), merged with the cached label/tags from workspace/memes_index.json.
+- `meme_catalog(project_root, workspace_dir)`: the same list without any ffprobe call (cached or
+  filename tags only) - cheap enough for the director's effect suggestions.
 - `index_memes(project_root, workspace_dir, settings)`: each new (or changed) clip gets ONE
   lightweight Gemini Vision call on a single representative frame -> short `label` + 3-5 mood
   tags (awkward, shock, laugh, fail...). Without a Gemini key (or on an API error) the label
   and tags come from the filename; such entries are retried once a key is available.
 
 Memes are referenced from edit_plan.json as `"meme_after": {"file": "assets/memes/x.mp4",
-"max_sec": 3.0}` (rendered by blocks/renderer.py). The folder is auto-created with a README and
+"max_sec": 3.0}` (rendered by blocks/renderer.py: clips play as a cutaway capped at
+renderer.meme_max_sec, still images are overlaid on the end of the scene for ~2.5 s). The folder is auto-created with a README and
 its clips are git-ignored, so personal meme files never reach GitHub.
 
 CLI:  python -m blocks.meme_library [list|index] [--json]
@@ -30,10 +34,14 @@ SETTINGS_SCHEMA = {
 ROOT = Path(__file__).resolve().parent.parent
 MEMES_DIR = Path("assets") / "memes"
 INDEX_FILE = "memes_index.json"
-EXTS = (".mp4", ".mov", ".webm", ".gif")
+VIDEO_EXTS = (".mp4", ".mov", ".webm", ".gif")
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")   # still images: overlaid, never a cutaway
+EXTS = VIDEO_EXTS + IMAGE_EXTS
 GITIGNORE_BLOCK = ("# ---- Personal meme clips (blocks/meme_library.py) ----\n"
                    "assets/memes/*\n!assets/memes/README.txt\n!assets/memes/.gitkeep\n")
-README = ("Drop short meme / reaction clips here (.mp4 .mov .webm .gif, ideally 1-5 s).\n"
+README = ("Drop short meme / reaction clips here (.mp4 .mov .webm .gif, ideally 1-3 s;\n"
+          "longer clips are cut to the first 3 s) or still images (.png .jpg .jpeg .webp,\n"
+          "shown as a small overlay for ~2.5 s).\n"
           "Index them with:  python -m blocks.meme_library index\n"
           "Use one after a scene in workspace/edit_plan.json:\n"
           '  "meme_after": {"file": "assets/memes/<name>.mp4", "max_sec": 3.0}\n'
@@ -128,9 +136,14 @@ def _key(path, project_root):
     return path.relative_to(Path(project_root)).as_posix()
 
 
+def is_image(path):
+    """True for still-image memes (.png/.jpg/.jpeg/.webp): overlaid, not played as a clip."""
+    return Path(str(path)).suffix.lower() in IMAGE_EXTS
+
+
 def list_memes(project_root=ROOT, workspace_dir=None):
-    """[{file, name, duration, label, tags, indexed, source}] for every meme clip on disk.
-    `indexed` is False for new or changed files (not yet tagged)."""
+    """[{file, name, kind, duration, label, tags, indexed, source}] for every meme on disk.
+    kind = "image" (duration None) or "video". `indexed` is False for new or changed files."""
     project_root = Path(project_root)
     data = _load_index(workspace_dir or project_root / "workspace")
     out = []
@@ -139,12 +152,34 @@ def list_memes(project_root=ROOT, workspace_dir=None):
         cached = data["memes"].get(key) or {}
         if cached.get("sig") == _sig(p):
             entry = cached
-        out.append({"file": key, "name": p.name,
-                    "duration": (entry or {}).get("duration") or _duration(p),
+        img = is_image(p)
+        out.append({"file": key, "name": p.name, "kind": "image" if img else "video",
+                    "duration": None if img else (entry or {}).get("duration") or _duration(p),
                     "label": (entry or {}).get("label") or _filename_label(p),
                     "tags": (entry or {}).get("tags") or [],
                     "indexed": entry is not None,
                     "source": (entry or {}).get("source")})
+    return out
+
+
+def meme_catalog(project_root=ROOT, workspace_dir=None, n=5):
+    """[{file, kind, label, tags}] of every meme on disk, without ffprobe: cached tags when the
+    file is unchanged, else filename-derived mood tags. [] when the folder is empty/missing."""
+    project_root = Path(project_root)
+    folder = project_root / MEMES_DIR
+    if not folder.is_dir():
+        return []
+    data = _load_index(workspace_dir or project_root / "workspace")
+    out = []
+    for p in sorted(folder.iterdir(), key=lambda q: q.name.lower()):
+        if not (p.is_file() and p.suffix.lower() in EXTS and not p.name.startswith(".")):
+            continue
+        key = _key(p, project_root)
+        cached = data["memes"].get(key) or {}
+        fresh = cached.get("sig") == _sig(p)
+        out.append({"file": key, "kind": "image" if is_image(p) else "video",
+                    "label": (fresh and cached.get("label")) or _filename_label(p),
+                    "tags": (fresh and cached.get("tags")) or _filename_tags(p, n)})
     return out
 
 
@@ -243,7 +278,7 @@ def index_memes(project_root=ROOT, workspace_dir=None, settings=None):
     changed = bool(pruned)
     for p in todo:
         key = _key(p, project_root)
-        dur = _duration(p)
+        dur = None if is_image(p) else _duration(p)
         label, tags, source = _filename_label(p), _filename_tags(p, n), "filename"
         if provider:
             with tempfile.TemporaryDirectory() as tmp:
@@ -297,11 +332,12 @@ def _main(argv=None):
     if a.json:
         print(json.dumps(memes, indent=2, ensure_ascii=False))
     elif not memes:
-        print(f"[meme_library] no memes yet: drop .mp4/.mov/.webm/.gif clips into "
-              f"{(project / MEMES_DIR).as_posix()}/")
+        print(f"[meme_library] no memes yet: drop .mp4/.mov/.webm/.gif clips or "
+              f".png/.jpg/.jpeg/.webp images into {(project / MEMES_DIR).as_posix()}/")
     else:
         for m in memes:
-            dur = f"{m['duration']:.1f}s" if m["duration"] else "?s"
+            dur = "image" if m["kind"] == "image" else \
+                f"{m['duration']:.1f}s" if m["duration"] else "?s"
             tags = " ".join("#" + t for t in m["tags"]) or "(not indexed)"
             print(f"  {m['file']:<40} {dur:>6}  {m['label']:<28} {tags}")
     return 0

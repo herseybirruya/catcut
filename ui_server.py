@@ -497,12 +497,61 @@ def _clean_meme(raw):
     return {"file": f, "max_sec": round(min(max(sec, MEME_MIN_S), MEME_MAX_S), 2)}
 
 
+def _clean_suggestions(raw):
+    """Sanitized `suggested_effects` of a scene: known effects + memes that still exist."""
+    out = []
+    for x in raw if isinstance(raw, list) else []:
+        if not isinstance(x, dict):
+            continue
+        base = {"kind": str(x.get("kind") or "")[:20]}
+        if x.get("type") == "effect" and x.get("effect") in COMEDY_EFFECTS:
+            try:
+                at = round(float(x.get("at_sec", 0)), 2)
+            except (TypeError, ValueError):
+                at = 0.0
+            out.append({**base, "type": "effect", "effect": x["effect"], "at_sec": at,
+                        "quote": str(x.get("quote") or "")[:80]})
+        elif x.get("type") == "meme":
+            f = str(x.get("file") or "").replace("\\", "/")
+            parts = f.split("/")
+            if (len(parts) == 3 and "/".join(parts[:2]) == MEME_REL and parts[2]
+                    and not parts[2].startswith(".") and Path(parts[2]).suffix.lower() in MEME_EXTS
+                    and (ROOT / MEME_REL / parts[2]).is_file()):
+                out.append({**base, "type": "meme", "file": f,
+                            "label": str(x.get("label") or Path(f).stem)[:60],
+                            "media": "image" if Path(f).suffix.lower() in MEME_IMAGE_EXTS else "video"})
+    return out
+
+
+def _plan_suggestions(plan, clips):
+    """{scene_id: suggestions}. Plans written by the current ai_director carry them; older
+    plans get them computed in memory (0 tokens, nothing written, caches untouched)."""
+    src = plan
+    if "effect_suggestions" not in plan:
+        try:
+            from blocks import ai_director, meme_library
+            src = {"chapters": json.loads(json.dumps(plan.get("chapters", [])))}
+            ai_director.suggest_effects(src["chapters"], {"clips": clips},
+                                        meme_library.meme_catalog(ROOT, WORKSPACE))
+        except Exception as e:
+            print(f"[ui] effect suggestions unavailable: {e}")
+            return {}
+    out = {}
+    for ch in src.get("chapters", []):
+        for sc in ch.get("scenes", []):
+            ss = _clean_suggestions(sc.get("suggested_effects"))
+            if ss:
+                out[sc.get("scene_id")] = ss
+    return out
+
+
 @app.get("/api/edit-plan")
 def get_edit_plan():
     if not EDIT_PLAN.is_file():
         return {"chapters": [], "can_undo": EDIT_PLAN_BAK.is_file()}
     plan = read_json(EDIT_PLAN)
     clips = _read_or(MEDIA_INDEX, {}).get("clips", {})
+    suggestions = _plan_suggestions(plan, clips)
     chapters = []
     t_total = 0.0
     for ch in plan.get("chapters", []):
@@ -531,6 +580,7 @@ def get_edit_plan():
                 "clip_end": sc.get("end", 0),
                 "effects": _clean_effects(sc.get("effects")),
                 "meme_after": sc.get("meme_after") if isinstance(sc.get("meme_after"), dict) else None,
+                "suggested_effects": suggestions.get(sc.get("scene_id"), []),
             })
             t_total += dur
             ch_t += dur
@@ -601,6 +651,7 @@ def scene_context(chapter_idx: int, scene_idx: int, window: float = 18.0):
         "before_segments": before, "after_segments": after, "overlays": overlays,
         "effects": _clean_effects(sc.get("effects")),
         "meme_after": sc.get("meme_after") if isinstance(sc.get("meme_after"), dict) else None,
+        "suggested_effects": _plan_suggestions(plan, clips).get(sc.get("scene_id"), []),
     }
 
 
@@ -1151,9 +1202,15 @@ def list_outputs():
     if not OUTPUTS_DIR.is_dir():
         return []
     items = []
+    # chapter_XX.mp4 belong to the last render: 4K after a final render (draft_mode false)
+    final_chapters = _read_or(OUTPUTS_DIR / ".chapter_cache.json", {}).get("draft_mode") is False
+    folder = _project_folder()
+    slug = _slug(folder.name) if folder else ""
     for f in OUTPUTS_DIR.glob("*.mp4"):
         st = f.stat()
-        items.append({"name": f.name, "size": st.st_size, "modified": st.st_mtime, "mtime": int(st.st_mtime)})
+        final = f.name == "final_4k.mp4" or (final_chapters and f.name.startswith("chapter_"))
+        items.append({"name": f.name, "size": st.st_size, "modified": st.st_mtime, "mtime": int(st.st_mtime),
+                      "final": final, "download_name": f"{slug}_{f.name}" if slug else f.name})
     items.sort(key=lambda i: i["modified"], reverse=True)
     return items
 
@@ -1677,8 +1734,10 @@ def design_thumbnail_route(payload: dict = Body(...)):
             "fallback_note": res.get("fallback_note"), "overlay_text": res.get("overlay_text")}
 
 
-MEME_EXTS = (".mp4", ".mov", ".webm", ".gif")
-MEME_MEDIA = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".gif": "image/gif"}
+MEME_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+MEME_EXTS = (".mp4", ".mov", ".webm", ".gif") + MEME_IMAGE_EXTS
+MEME_MEDIA = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".gif": "image/gif",
+              ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
 MEMES_LOCK = threading.Lock()
 
 
@@ -1775,6 +1834,26 @@ def pick_folder(payload: dict = Body(default={})):
         raise HTTPException(500, f"Folder picker failed: {r.stderr.strip()}")
     path = r.stdout.strip()
     return {"cancelled": not path, "path": path}
+
+
+@app.post("/api/reveal-output")
+def reveal_output(payload: dict = Body(...)):
+    """Body: {name}. Opens the file manager with workspace/outputs/<name> selected (macOS
+    `open -R`, Windows `explorer /select,`, Linux: the containing folder via xdg-open).
+    Nothing is copied: the file stays in its output folder."""
+    path = safe_output(str((payload or {}).get("name", "")))
+    try:
+        if sys.platform == "darwin":
+            subprocess.Popen(["open", "-R", str(path)])
+        elif IS_WIN:
+            subprocess.Popen(["explorer", f"/select,{path}"])
+        else:
+            subprocess.Popen(["xdg-open", str(path.parent)])
+    except OSError as e:
+        raise HTTPException(500, f"Could not open folder: {e}")
+    folder = _project_folder()
+    slug = _slug(folder.name) if folder else ""
+    return {"revealed": str(path), "download_name": f"{slug}_{path.name}" if slug else path.name}
 
 
 @app.post("/api/open-outputs")

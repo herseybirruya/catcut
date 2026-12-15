@@ -65,7 +65,12 @@ vibrato/bass on the original audio, tempo restored and sample-trimmed so A/V syn
 Meme cutaways (optional, per scene): `"meme_after": {"file": "assets/memes/x.mp4",
 "max_sec": 3.0}` (alias `meme_insert`, or a bare path) plays the clip right after the scene,
 normalized like every scene (resolution, fps, 48 kHz PCM, loudness matched to target_lufs) and
-trimmed to max_sec; a missing file is warned about and skipped. Both are part of the chapter
+trimmed to min(max_sec, renderer.meme_max_sec = 3.0 s by default); a clip that had to be cut
+gets a short audio fade-out so it never ends on a click. A still-image meme (.png/.jpg/.jpeg/
+.webp) is not a cutaway: it is composited with the `overlay` filter over the last
+renderer.image_meme_sec (2.5 s) of its scene, aspect ratio kept, fitted into a small box in the
+lower-right corner with a soft alpha fade in/out (the scene's audio is untouched). A missing
+file is warned about and skipped; an empty assets/memes/ changes nothing. Both are part of the chapter
 cache hash only when set, so existing plans keep their cache and toggling an effect / meme
 re-renders only that chapter. Meme files are managed by blocks/meme_library.py.
 """
@@ -96,6 +101,10 @@ SETTINGS_SCHEMA = {
                            "label": "Music level on B-roll (1.0 = as loud as the dialogue)"},
     "auto_exposure": {"type": "bool", "default": True, "section": "video",
                       "label": "Even out brightness across clips (night/party clips protected)"},
+    "meme_max_sec": {"type": "number", "default": 3.0,
+                     "label": "Meme clips longer than this are cut (seconds, short fade-out)"},
+    "image_meme_sec": {"type": "number", "default": 2.5,
+                       "label": "Image memes stay on screen this long (seconds)"},
 }
 ROOT = Path(__file__).resolve().parent.parent
 SR = 48000
@@ -146,8 +155,14 @@ VOICE_DISTORT = (f"asetrate={round(SR * VOICE_PITCH)},aresample={SR},atempo={1 /
                  "vibrato=f=6:d=0.12,bass=g=5:f=110,highpass=f=70,lowpass=f=6500")
 EFFECTS = ("punch_in", "bw_dramatic", "voice_distort")
 # Meme cutaways (edit_plan.json `meme_after` / `meme_insert`) played right after a scene.
-MEME_MAX_S = 3.0            # default cap of a meme cutaway
+MEME_MAX_S = 3.0            # default cap of a meme cutaway (renderer.meme_max_sec)
 MEME_GAIN_DB = (-20.0, 12.0)  # clamp of the meme -> target loudness match
+MEME_FADE_S = 0.3           # audio fade-out of a meme clip that was cut at its cap
+IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
+IMAGE_MEME_S = 2.5          # default on-screen time of an image meme (renderer.image_meme_sec)
+STICKER_BOX = (0.34, 0.42)  # image meme max width / height (share of the frame), aspect kept
+STICKER_MARGIN = 0.05       # gap to the lower-right frame edge (share of the frame height)
+STICKER_FADE_S = 0.2        # alpha fade in / out of an image meme
 
 
 def _cfg(settings):
@@ -334,36 +349,65 @@ def _effect_filters(effects, w, h):
     return ",".join(v), (VOICE_DISTORT if "voice_distort" in effects else "")
 
 
-def _scene_meme(scene):
-    """(path, max_sec) of a scene's meme cutaway, or None. Accepts `meme_after` or
-    `meme_insert` as {"file": ..., "max_sec": ...} or a bare path string. Relative paths are
-    relative to the project folder. A missing file is warned about and skipped."""
+def _is_image(path):
+    return Path(str(path)).suffix.lower() in IMAGE_EXTS
+
+
+def _pos(value, default):
+    """Positive float setting, else the default."""
+    try:
+        v = float(value)
+    except (TypeError, ValueError):
+        return default
+    return v if v > 0 and math.isfinite(v) else default
+
+
+def _scene_meme(scene, max_cap=MEME_MAX_S, image_sec=IMAGE_MEME_S):
+    """(path, seconds) of a scene's meme, or None. Accepts `meme_after` or `meme_insert` as
+    {"file": ..., "max_sec": ...} or a bare path string. Relative paths are relative to the
+    project folder. Clips: seconds = min(max_sec, max_cap) (the global meme_max_sec cap);
+    still images: seconds on screen = min(max_sec, image_sec). A missing file is warned about
+    and skipped."""
     m = scene.get("meme_after") or scene.get("meme_insert")
     if not m:
         return None
     m = {"file": m} if isinstance(m, str) else m if isinstance(m, dict) else {}
     f = str(m.get("file") or "").strip()
-    try:
-        cap = float(m.get("max_sec") or MEME_MAX_S)
-    except (TypeError, ValueError):
-        cap = MEME_MAX_S
+    cap = _pos(m.get("max_sec"), max_cap)
     p = Path(f).expanduser() if f else None
     p = p if p is None or p.is_absolute() else ROOT / p
     if not p or not p.is_file():
         print(f"[renderer] WARNING: meme '{f or '?'}' after {scene.get('scene_id')} not found, "
               f"skipped")
         return None
-    return p, max(0.1, cap)
+    return p, round(max(0.1, min(cap, image_sec if _is_image(p) else max_cap)), 3)
+
+
+def _sticker_chain(k, path, off, dur, w, h, fps):
+    """(ffmpeg input args, filter for input k -> [s{k}], overlay x, y) of an image meme: aspect
+    kept, fitted into STICKER_BOX of the frame, alpha fade in/out, shown from `off` for `dur`."""
+    bw, bh = round(w * STICKER_BOX[0] / 2) * 2, round(h * STICKER_BOX[1] / 2) * 2
+    m = max(2, round(h * STICKER_MARGIN))
+    fd = min(STICKER_FADE_S, dur / 4)
+    inputs = ["-loop", "1", "-framerate", fps, "-t", f"{dur + 0.2:.3f}", "-i", path]
+    flt = (f"[{k}:v]format=rgba,scale={bw}:{bh}:force_original_aspect_ratio=decrease:"
+           f"force_divisible_by=2,setsar=1,trim=duration={dur:.3f},"
+           f"fade=t=in:st=0:d={fd:.3f}:alpha=1,fade=t=out:st={dur - fd:.3f}:d={fd:.3f}:alpha=1,"
+           f"setpts=PTS-STARTPTS+{off:.3f}/TB[s{k}]")
+    return inputs, flt, f"W-w-{m}", f"H-h-{m}"
 
 
 def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_out=0.0,
-                  clean_speech=False, overlays=(), eq="", draft=True, effects=(), gain_db=0.0):
+                  clean_speech=False, overlays=(), eq="", draft=True, effects=(), gain_db=0.0,
+                  stickers=(), afade_out=0.0):
     """Cut + normalize one scene into H.264 + PCM .mov, exactly round(length*fps) frames long
     with the same duration of audio. mute=True replaces the original audio with silence;
     fade_out>0 fades video and audio at the end; overlays = [(src, clip_start, offset, dur,
     eq)] are composited over the picture; eq = exposure filter of the main clip ("" = none);
     effects = comedy effects (EFFECTS) on the composited picture / original audio; gain_db =
-    static gain on the original audio (meme loudness match).
+    static gain on the original audio (meme loudness match); stickers = [(image, offset, dur)]
+    image memes overlaid last (never zoomed / desaturated by the effects); afade_out>0 = an
+    extra audio-only fade at the end (meme clip cut at its cap).
     Returns the exact duration, or None on failure."""
     frames = max(1, round(length * fps))
     exact = frames / fps
@@ -387,11 +431,25 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
     if vfx:  # after the overlays: the whole composited frame gets the look / zoom
         fc.append(f"[{last}]{vfx}[fx]")
         last = "fx"
+    for n, (spath, soff, sdur) in enumerate(stickers):  # image memes: on top of everything
+        soff = min(max(0.0, soff), max(0.0, exact - 0.2))
+        sdur = min(sdur, exact - soff)
+        if sdur < 0.2:
+            continue
+        k = sum(1 for x in inputs if x == "-i")
+        s_in, s_flt, sx, sy = _sticker_chain(k, spath, soff, sdur, w, h, fps)
+        inputs += s_in
+        fc += [s_flt, f"[{last}][s{k}]overlay=x={sx}:y={sy}:eof_action=pass:"
+                      f"enable='between(t,{soff:.3f},{soff + sdur:.3f})'[st{n}]"]
+        last = f"st{n}"
     vfade = afade = ""
     if fade_out > 0:
         st = max(0.0, exact - fade_out)
         vfade = f",fade=t=out:st={st:.3f}:d={fade_out:.3f}"
         afade = f",afade=t=out:st={st:.3f}:d={fade_out:.3f}"
+    elif afade_out > 0:
+        afade_out = min(afade_out, exact / 2)
+        afade = f",afade=t=out:st={max(0.0, exact - afade_out):.3f}:d={afade_out:.3f}"
     # tpad + trim: exact frame count even if the source ends a little early
     fc.append(f"[{last}]tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},"
               f"setpts=PTS-STARTPTS{vfade},format=yuv420p[v]")
@@ -400,8 +458,8 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
         # pitch/tempo effects run BEFORE apad+atrim, so the sample count stays exact
         clean += (f",volume={gain_db:.2f}dB" if gain_db else "") + (f",{afx}" if afx else "")
     else:  # silent track so every segment has identical streams
+        a_in, clean = f"{sum(1 for x in inputs if x == '-i')}:a", ""
         inputs += ["-f", "lavfi", "-i", f"anullsrc=r={SR}:cl=stereo"]
-        a_in, clean = f"{len(overlays) + 1}:a", ""
     fc.append(f"[{a_in}]asetpts=PTS-STARTPTS,aresample={SR}:async=1:first_pts=0{clean},"
               f"apad,atrim=end_sample={samples}{afade},"
               f"aformat=sample_fmts=flt:channel_layouts=stereo[a]")
@@ -412,26 +470,28 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
 
 
 def _render_meme(job, seg_dir, w, h, fps, bitrate, draft, target_lufs):
-    """Render a scene's meme cutaway (job["meme"] = (path, max_sec)) as its own normalized
-    segment: same geometry / fps / codec / PCM rate as every scene, trimmed to max_sec, its
-    loudness matched to target_lufs (the chapter is mastered afterwards anyway). Takes the
-    scene's final fade when it closes the video. Returns (part, exact duration) or
-    (None, None)."""
+    """Render a scene's meme cutaway (job["meme"] = (path, cap)) as its own normalized
+    segment: same geometry / fps / codec / PCM rate as every scene, cut to its first `cap`
+    seconds (with a short MEME_FADE_S audio fade-out when it was longer), its loudness matched
+    to target_lufs (the chapter is mastered afterwards anyway). Takes the scene's final fade
+    when it closes the video. Returns (part, exact duration) or (None, None)."""
     path, cap = job["meme"]
     full = _duration(path)
     length = min(full, cap) if full > 0 else cap
+    cut = full <= 0 or full > cap + 0.05
     lufs = _loudness(["-t", f"{length:.3f}", "-i", path]) if _has_audio(path) else None
     gain = 0.0 if lufs is None else min(max(target_lufs - lufs, MEME_GAIN_DB[0]),
                                         MEME_GAIN_DB[1])
     fade = min(job["fade"], length / 2) if job["fade"] else 0.0
     part = seg_dir / f"{job['scene_id']}_meme.mov"
     dur = _render_scene(path, 0.0, length, part, w, h, fps, bitrate, False, fade, False, (), "",
-                        draft, (), gain)
+                        draft, (), gain, afade_out=MEME_FADE_S if cut else 0.0)
     if dur is None:
         print(f"[renderer] WARNING: meme {path.name} after {job['scene_id']} failed to render, "
               f"skipped")
         return None, None
     print(f"[renderer] meme cutaway after {job['scene_id']}: {path.name} ({dur:.2f}s"
+          + (f", cut from {full:.1f}s + fade-out" if cut and full > 0 else "")
           + (f", {gain:+.1f} dB" if lufs is not None else ", silent") + ")")
     return part, dur
 
@@ -691,7 +751,9 @@ def _chapter_hash(jobs, track, render_key):
                     "overlays": [[_file_sig(o[0]), *o[1:]] for o in j["overlays"]],
                     **({"fx": [PUNCH_IN_ZOOM, BW_DRAMATIC, VOICE_DISTORT]} if j.get("effects")
                        else {}),
-                    **({"meme": [_file_sig(j["meme"][0]), j["meme"][1], MEME_GAIN_DB]}
+                    **({"meme": [_file_sig(j["meme"][0]), j["meme"][1], MEME_GAIN_DB,
+                                 [STICKER_BOX, STICKER_MARGIN, STICKER_FADE_S]
+                                 if _is_image(j["meme"][0]) else MEME_FADE_S]}
                        if j.get("meme") else {})}
                    for j in jobs],
     })
@@ -765,6 +827,8 @@ def run(settings, mode, input_dir, workspace, index):
     seg_dir.mkdir(parents=True, exist_ok=True)
     man = _load_manifest(out_dir, draft)
     cache_dir.mkdir(parents=True, exist_ok=True)
+    meme_cap = _pos(cfg["meme_max_sec"], MEME_MAX_S)
+    image_sec = _pos(cfg["image_meme_sec"], IMAGE_MEME_S)
     print(f"[renderer] {'draft' if draft else 'final'} render at {w}x{h}@{fps}fps CFR, "
           f"{_h264_encoder()} (PCM intermediates, single AAC encode per output)")
 
@@ -782,7 +846,8 @@ def run(settings, mode, input_dir, workspace, index):
         print(f"[renderer] mastering on: speech cleanup + {cfg['target_lufs']:g} LUFS per chapter")
     chapters = plan.get("chapters", [])
     # optional settings intro/outro: disabled or no file -> quietly left out of the render
-    off = {b for b in BUMPERS if not settings.get(b, {}).get("enabled")
+    # (no UI switch any more: a missing "enabled" key counts as on, the file decides)
+    off = {b for b in BUMPERS if not settings.get(b, {}).get("enabled", True)
            or _source(b, index, settings, draft) is None}
     if any(s["clip_id"] in off for ch in chapters for s in ch.get("scenes", [])):
         print(f"[renderer] {' & '.join(sorted(off))} disabled or no file set: "
@@ -837,7 +902,7 @@ def run(settings, mode, input_dir, workspace, index):
                          if s is final_scene and s.get("role") != "outro" else 0.0),
                 "clean": bool(cfg["mastering_enabled"] and s.get("role") == "a_roll"),
                 "eq": eqs.get(s["clip_id"], ""), "overlays": overlays}
-            fx, meme = _scene_effects(s), _scene_meme(s)
+            fx, meme = _scene_effects(s), _scene_meme(s, meme_cap, image_sec)
             if fx:    # optional keys only when set: old plans keep their cache hashes
                 job["effects"] = fx
             if meme:
@@ -860,14 +925,26 @@ def run(settings, mode, input_dir, workspace, index):
         parts, timeline, t, spoken = [], [], 0.0, []
         for j in jobs:
             src, part = j["src"], seg_dir / f"{j['scene_id']}.mov"
+            meme = j.get("meme") if src else None
+            image = bool(meme) and _is_image(meme[0])
+            # image meme: overlaid on the last seconds of the scene itself (no extra segment)
+            stickers = [(meme[0], j["length"] - meme[1], meme[1])] if image else []
             meme_part, meme_dur = (_render_meme(j, seg_dir, w, h, fps, bitrate, draft,
                                                 float(cfg["target_lufs"]))
-                                   if src and j.get("meme") else (None, None))
+                                   if meme and not image else (None, None))
             fade = 0.0 if meme_dur else j["fade"]  # a closing meme carries the final fade
             args = (w, h, fps, bitrate, j["mute"], fade, j["clean"])
             fx = j.get("effects", ())
             dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
-                                j["eq"], draft, fx) if src else None
+                                j["eq"], draft, fx, stickers=stickers) if src else None
+            if dur is None and src and stickers:
+                print(f"[renderer] WARNING: image meme {meme[0].name} failed on "
+                      f"{j['scene_id']}, rendering without it")
+                dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
+                                    j["eq"], draft, fx)
+            elif dur is not None and stickers:
+                print(f"[renderer] image meme on {j['scene_id']}: {meme[0].name} "
+                      f"(last {min(meme[1], dur):.1f}s, overlay)")
             if dur is None and src and j["overlays"]:
                 print(f"[renderer] overlays failed on {j['scene_id']}, rendering without them")
                 dur = _render_scene(src, j["start"], j["length"], part, *args, (), j["eq"],
