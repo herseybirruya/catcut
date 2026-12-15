@@ -257,6 +257,11 @@ def test_things_this_box_cannot_do_name_the_right_button(ai):
     for text in ("müziği kapat", "müzik sesini biraz kıs", "turn the music down"):
         assert "Müzik seviyesi" in _ask(text).json()["note"][0]
     assert "Renk görünümü" in _ask("renkleri daha sıcak yap").json()["note"][0]
+    for text, where in (("5. sahneyi ikiye böl", "Kes & Böl"), ("split scene 5", "Kes & Böl"),
+                        ("3. sahneyi 2 saniye uzat", "İnce Ayar"), ("make scene 3 longer", "İnce Ayar"),
+                        ("altyazı ekle", "Yayın Paketi"), ("videoyu indir", "4K Final"), ("4K çıktı al", "4K Final"),
+                        ("3. sahneyi yavaşlat", "Hız"), ("videoyu hızlandır", "Hız")):
+        assert where in _ask(text).json()["note"][0], text
 
 
 def test_talking_scene_loses_the_cutaway_not_the_speech(ai):

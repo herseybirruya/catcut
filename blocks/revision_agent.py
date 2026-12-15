@@ -471,6 +471,21 @@ BY_WORDS = (rf"icinde (.+?)(?: kelimesi| sozu)? {SCENE}", rf"(.+?)(?:[td][ae]n) 
             rf"(.+) (?:dedigi|soyledigi)\w+ {SCENE}",
             rf"{SCENE} (?:where|in which) (?:i|we) (?:say|said|mention|mentioned|talk about|talked about) (.+)")
 ELSEWHERE = (  # understood, but another control does it
+    (rf".*{SCENE} (?:ikiye |ortadan )?bol{ASK}|split .*{SCENE}.*",
+     ("Bölmek için sahneyi seçip “İnce Ayar” penceresinde “Kes & Böl” bölümünü kullan",
+      "To split a scene, select it and use “Cut & Split” in the Fine-Tune window")),
+    (rf".*{SCENE} (?:{TIME} |biraz |daha )*uzat{ASK}|make (.*{SCENE}.*) longer|(?:extend|lengthen) .*{SCENE}.*",
+     ("Uzatmak için sahneyi seçip “İnce Ayar” penceresinde başlangıcı ya da bitişi kaydır",
+      "To make a scene longer, select it and move its start or end in the Fine-Tune window")),
+    (rf"(?:{VIDEO} |videoya )?alt ?yazi\w* (?:ekle|koy|olustur|indir|al|ver){ASK}|(?:add|make|create|download) (?:the )?(?:subtitles|captions)",
+     ("YouTube altyazı dosyası, sayfanın altındaki “YouTube Yayın Paketi” bölümünde",
+      "The subtitle file for YouTube is in the YouTube Publish Kit at the bottom of the page")),
+    (rf"(?:{VIDEO} )?(?:4k |son hal\w* )?(?:cikti\w* |olarak )?(?:indir|disa aktar|kaydet|al){ASK}|(?:export|download|save) (?:the )?(?:video|4k.*)",
+     ("Son video için oynatıcının altındaki “4K Final Render Al” ve “İndir” düğmelerini kullan",
+      "Use “Render 4K Final” and “Download” under the player for the finished video")),
+    (rf"(?:.*{SCENE}|{VIDEO}) (?:biraz |daha )*(?:hizlandir|yavaslat){ASK}|(?:speed up|slow down) .+",
+     ("Hız değiştirme bu uygulamada yok; sahneyi kısaltmayı deneyebilirsin",
+      "Changing the speed is not possible in this app; you can shorten the scene instead")),
     (rf"(?:son \w+ )?geri al{ASK}|undo(?: \w+)*",
      ("Yalnız son değişiklik için sahnelerin altındaki “Son Değişikliği Geri Al”, hepsi için “Önceki Plana Dön” "
       "düğmesini kullan",
