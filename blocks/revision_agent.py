@@ -472,7 +472,7 @@ SILENT = rf"(?:konusmasiz|sessiz|konusmadigi\w+) {SCENE}|(?:silent|speechless) {
 REPEATED = rf"(?:tekrar eden|tekrarla(?:nan|yan)|tekrar|yinelenen|ayni) {SCENE}|(?:duplicate|repeat(?:ed|ing)) {SCENE}"
 BY_LENGTH = (rf"{NUM} ?{UNIT}d[ae]n (?:daha )?(kisa|uzun) {SCENE}",
              rf"{SCENE} (?:that are )?(shorter|longer) than {NUM} ?{UNIT}")
-BY_WORDS = (rf"icinde (.+?)(?: kelimesi| sozu)? {SCENE}", rf"(.+?)(?:[td][ae]n) bahsettigi\w+ {SCENE}",
+BY_WORDS = (rf"icinde (.+?) (?:kelimesi|sozu|(?:kelimesi |sozu )?gecen) {SCENE}", rf"(.+?)(?:[td][ae]n) bahsettigi\w+ {SCENE}",
             rf"(.+) (?:dedigi|soyledigi)\w+ {SCENE}",
             rf"{SCENE} (?:where|in which) (?:i|we) (?:say|said|mention|mentioned|talk about|talked about) (.+)")
 ELSEWHERE = (  # understood, but another control does it
@@ -648,9 +648,15 @@ def _scenes_by_kind(subject, story, ctx):
     for rx in BY_WORDS:
         m = re.fullmatch(rx, subject)
         if m:
-            said = _words(m[1]).rstrip()  # endings may follow: kopru -> koprude; not after a short word
-            said += "" if len(said) > 4 else " "
-            return [x for x in story if x.get("role") == "a_roll" and said in _spoken(x, ctx)], None
+            talks = [(x, _spoken(x, ctx)) for x in story if x.get("role") == "a_roll"]
+            for phrases in ([m[1]], re.split(r" (?:ve|veya|and|or) ", m[1])):  # "X ve Y": either of them
+                # endings may follow (kopru -> koprude), but not a short word: Bali is not balik
+                rx = "|".join(re.escape(p) + (ENDING.split("$)", 1)[1] if len(p) > 3 else "")
+                              for p in (_words(p).strip() for p in phrases) if p) or "$^"
+                found = [x for x, said in talks if re.search(f" (?:{rx}) ", said)]
+                if found:
+                    break
+            return found, None
     return None
 
 
@@ -674,9 +680,12 @@ def _parse_caption(text, plan):
     """'4. sahneye "Gece Pazarı" yaz', '4. sahneye başlık ekle: Gece Pazarı': the words to show keep
     their own spelling, only the rest of the sentence is folded."""
     m = re.search(r'["“”«]([^"“”«»]+)["“”»]', text)
+    if m and any(re.fullmatch(rx, _fold(m[1])) for _, rx in EFFECT_WORDS) and not re.search(
+            r"\b(?:baslik|basli[gk]|yaz|etiket|title|text|tag|write)", _fold(text[:m.start()] + text[m.end():])):
+        return None  # add "zoom" to scene 5
     if not m:  # no quotes: it must be called a title, and must not go on with another request
         m = re.search(r":\s*(\S.*)$", text)
-        if not m or re.search(rf"\b{SCENE}\b", _fold(m[1])) or not re.search(
+        if not m or re.search(rf"\b{SCENE}\b|\b(?:ve|and) .*\b(?:al|tasi|sil|yap|koy|kisalt|kaldir|ekle){ASK}$", _fold(m[1])) or not re.search(
                 r"\b(?:baslik|basli[gk]|yaz|etiket|title|text|tag|write)", _fold(text[:m.start()])):
             return None
     s = _with_hashes(_plain(text[:m.start()] + " " + text[m.end():]))
@@ -764,7 +773,7 @@ def parse_request(text, plan, ctx):
         return found, None
     s = _plain(text)
     for rx, hint in ELSEWHERE:
-        if re.fullmatch(rx, s):
+        if re.fullmatch(rx, s) and not re.search(r" (?:ve|and) .*\b(?:sahne|scene)", s):  # not two requests
             raise EditError(*hint)
     for rx in SHORTEN_VIDEO:
         m = re.fullmatch(rx, s)
@@ -789,10 +798,11 @@ def parse_request(text, plan, ctx):
         m = None if action else re.fullmatch(rx, s)
         if m:
             action, subject, extra = name, m[1], m[2] if name == "swap" else None
-    if not action or action in ("start", "end") and re.search(r"\bbiraz\b", s):  # a little earlier: how far?
+    if not action or action not in ("shorten", "swap") and re.search(r"\bbiraz\b", s):  # a little earlier: how far?
         return None
     without_filler = lambda x: " ".join(w for w in x.split() if w not in FILLER)
-    subject, story, note, cutaways = without_filler(subject), _story(plan), None, []
+    says = re.fullmatch(BY_WORDS[0], subject)  # needs its "gecen": "icinde tekne olan" is about the picture
+    subject, story, note, cutaways = says[0] if says else without_filler(subject), _story(plan), None, []
     numbers = _scene_numbers(subject, len(story))
     if numbers is not None:
         if not numbers or min(numbers) < 1 or max(numbers) > len(story):
@@ -806,7 +816,7 @@ def parse_request(text, plan, ctx):
         seconds = seconds or limit
     else:
         words = _topic_words(subject, ctx)
-        if words is None or action == "swap":
+        if words is None or action == "swap" or re.search(r"[A-ZÇĞİÖŞÜ]\w+['’]", text):  # Deniz'in: a name
             return None
         talks = [x for x in story if x.get("role") == "a_roll"]
         scenes = [x for x in story if x.get("role") != "a_roll" and _has_topic(x.get("tags"), words)]

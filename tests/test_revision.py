@@ -114,7 +114,10 @@ def test_common_requests_need_no_ai(ai, text, order):
     "3. sahneyi ses bozmadan yap", "3. sahneyi beğenmedim yap", "3. sahneye patika ekle", "3. sahneye ses ekle",
     "3. sahneye ses ver", "3. sahneye başlık ekle: Gece Pazarı ve 5. sahneyi sil", "3. sahneye ekle: yakınlaştırma",
     "5. sahneden sonra 3. sahneyi sil", "5. sahneden sonraki sahneyi biraz sil", "3 ile 5 arasını kısalt ve 2. sahneyi sil",
-    "5. sahneyi 3 saniye sonra sil", "cut scene 5 to 3", "shorten scene 5 to 3", "3. sahneyi biraz öne al",
+    "5. sahneyi 3 saniye sonra sil", "içinde tekne olan sahneleri sil",
+    "içinde tekne görünen sahneleri sil", "içinde tekne olmayan sahneleri sil", "içinde köprü geçmeyen sahneleri sil",
+    "3. sahneyi sil ve 4. sahneyi ikiye böl", "tekne sahnelerini biraz sil", "3. sahneye başlık ekle: Plaj ve başa al",
+    "Deniz'in sahnelerini sil", "cut scene 5 to 3", "shorten scene 5 to 3", "3. sahneyi biraz öne al",
     "müziği sil", "tekneyi sil", "3. sahneyi sil ama müzik kalsın", "ayna sahnelerini sil", "çatı sahnelerini sil"])
 def test_half_understood_requests_go_to_the_ai_never_guessed(ai, text):
     assert ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {})) is None
@@ -142,7 +145,7 @@ def test_ranges_and_places_need_no_ai(ai, text, order):
     ("5. sahneyi siyah beyaz yap", {"effects": ["bw_dramatic"]}), ("5. sahneye yakınlaştır", {"effects": ["punch_in"]}),
     ("5. sahneye yakınlaştırma efekti ekle", {"effects": ["punch_in"]}), ("5. sahneye kedi ekle", {"effects": ["cat_walk"]}),
     ("5. sahneye beğen patisi koy", {"effects": ["cat_like"]}), ("5. sahnenin sesini boz", {"effects": ["voice_distort"]}),
-    ("make scene 5 black and white", {"effects": ["bw_dramatic"]}), ("add a zoom to scene 5", {"effects": ["punch_in"]}),
+    ('add "zoom" to scene 5', {"effects": ["punch_in"]}), ("make scene 5 black and white", {"effects": ["bw_dramatic"]}), ("add a zoom to scene 5", {"effects": ["punch_in"]}),
     ("5. sahneye başlık ekle: Gece Pazarı", {"caption": {"text": "Gece Pazarı", "style": "title"}}),
     ('5. sahneye "Işıl\'ın evi" yaz', {"caption": {"text": "Işıl'ın evi", "style": "title"}}),
     ("5. sahneye fiyat etiketi koy: 900 baht", {"caption": {"text": "900 baht", "style": "price"}}),
@@ -163,6 +166,9 @@ def test_effects_and_titles_need_no_ai(ai, text, want):
     ("Phuket dediğim sahneleri sil", _without("t2")), ("köprüden bahsettiğim sahneyi sil", _without("t1")),
     ("içinde köprü geçen sahneleri kaldır", _without("t1")), ("delete the scenes where I say Phuket", _without("t2")),
     ("30 saniyeden kısa sahneleri sil", ALL), ("remove scenes shorter than 4.5 seconds", _without("boat", "sun1", "sun2")),
+    ("durdu dediğim sahneleri sil", ALL), ("patika dediğim sahneyi sil", _without("t1")),
+    ("Phuket ve köprü dediğim sahneleri sil", _without("t1", "t2")), ("Phuket veya Bali dediğim sahneleri sil", _without("t2")),
+    ("delete the scenes where I say Phuket or Bali", _without("t2")),
     ("tekrar eden sahneleri sil", ALL), ("pat dediğim sahneyi sil", ALL),
 ])
 def test_scenes_named_by_what_they_are(ai, text, order):
