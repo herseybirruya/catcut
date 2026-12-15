@@ -1506,13 +1506,13 @@ def list_outputs():
     if not OUTPUTS_DIR.is_dir():
         return []
     items = []
-    # chapter_XX.mp4 belong to the last render: 4K after a final render (draft_mode false)
+    # older versions kept 4K chapters as chapter_XX.mp4 (manifest draft_mode false) until the next render
     final_chapters = _read_or(OUTPUTS_DIR / ".chapter_cache.json", {}).get("draft_mode") is False
     folder = _project_folder()
     slug = _slug(folder.name) if folder else ""
     for f in OUTPUTS_DIR.glob("*.mp4"):
         st = f.stat()
-        final = f.name == "final_4k.mp4" or (final_chapters and f.name.startswith("chapter_"))
+        final = f.name.endswith("_4k.mp4") or (final_chapters and f.name.startswith("chapter_"))
         items.append({"name": f.name, "size": st.st_size, "modified": st.st_mtime, "mtime": int(st.st_mtime),
                       "final": final, "download_name": f"{slug}_{f.name}" if slug else f.name})
     items.sort(key=lambda i: i["modified"], reverse=True)

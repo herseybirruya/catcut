@@ -294,3 +294,16 @@ def test_a_failed_job_says_why():
     assert run.info()["notice"] == "No speech-to-text engine found. Install it"
     run.notice = "chapter 1"  # a block's own summary is better than the traceback
     assert run.info()["notice"] == "chapter 1"
+
+
+def test_outputs_flags_4k_files(tmp_path, monkeypatch):
+    """The preview player is pinned to drafts: the UI skips everything flagged final."""
+    monkeypatch.setattr(ui_server, "OUTPUTS_DIR", tmp_path)
+    names = ("chapter_01.mp4", "chapter_01_4k.mp4", "final_draft.mp4", "final_4k.mp4")
+    for n in names:
+        (tmp_path / n).write_bytes(b"x")
+    assert {o["name"] for o in ui_server.list_outputs() if o["final"]} == {
+        "chapter_01_4k.mp4", "final_4k.mp4"}
+    # rendered by an older version, not opened since: plain chapter names hold 4K
+    (tmp_path / ".chapter_cache.json").write_text('{"draft_mode": false}', encoding="utf-8")
+    assert {o["name"] for o in ui_server.list_outputs() if not o["final"]} == {"final_draft.mp4"}

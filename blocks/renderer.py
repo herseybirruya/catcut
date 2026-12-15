@@ -55,8 +55,10 @@ Hashes live in workspace/outputs/.chapter_cache.json and each chapter's mastered
 workspace/outputs/.chapter_cache/. An unchanged chapter whose chapter_XX.mp4 + cached audio still
 exist is skipped ("[renderer] chapter X cached (unchanged)"); the output is re-assembled
 (video stream-copied from the chapter files + the cached PCM audio, ONE AAC encode, so no
-generation loss) only when a chapter changed. Switching draft_mode <-> final (4K) clears the
-whole cache, so draft and final outputs never mix.
+generation loss) only when a chapter changed. Final (4K) renders keep their own chapters
+(chapter_XX_4k.mp4) and manifest (.chapter_cache_4k.json), so a draft edit never costs finished
+4K chapters. Every chapter has one file per mode, replaced in place; a chapter that left the plan
+is removed by the next render of that mode.
 
 Comedy effects (optional, per scene): `"effects": ["punch_in", "bw_dramatic", "voice_distort"]`
 (or a dict {name: true}), freely combinable. punch_in = 1.2x centre zoom cropped back to the
@@ -139,7 +141,8 @@ PCM = ["-c:a", "pcm_f32le", "-ar", str(SR), "-ac", "2"]
 AAC = ["-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-ac", "2"]
 # Chapter render cache (bump CACHE_VERSION whenever the render pipeline changes its output).
 CACHE_VERSION = 2  # 2: fps-first CFR + SAR-safe (no-stretch) framing
-CACHE_MANIFEST = ".chapter_cache.json"
+CACHE_MANIFEST = ".chapter_cache.json"        # draft chapters: chapter_XX.mp4
+CACHE_MANIFEST_4K = ".chapter_cache_4k.json"  # final chapters: chapter_XX_4k.mp4
 CACHE_DIR = ".chapter_cache"
 DRAFT_OUTPUT = "final_draft.mp4"   # draft_mode=True  (360p from proxies)
 FINAL_OUTPUT = "final_4k.mp4"      # draft_mode=False (final_resolution from the raw files)
@@ -855,29 +858,43 @@ def _chapter_hash(jobs, track, render_key):
     })
 
 
-def _load_manifest(out_dir, draft):
-    """Cache manifest; cleared (with the cached audio + chapter files) when the render mode
-    flips between draft and final, or the cache format changed."""
-    path, cache = out_dir / CACHE_MANIFEST, out_dir / CACHE_DIR
+def _read_manifest(out_dir, draft):
     try:
-        man = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads((out_dir / (CACHE_MANIFEST if draft else CACHE_MANIFEST_4K))
+                          .read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        man = None
-    if man and man.get("version") == CACHE_VERSION and man.get("draft_mode") == draft:
+        return None
+
+
+def _adopt_old_4k(out_dir):
+    """Older versions had one cache for both modes: after a 4K render the plain chapter names
+    held 4K. Give those files their 4K names instead of letting a draft overwrite them."""
+    man = _read_manifest(out_dir, True)
+    if not man or man.get("draft_mode") is not False:
+        return
+    for old in [*out_dir.glob("chapter_*.mp4"), *(out_dir / CACHE_DIR).glob("chapter_*.wav")]:
+        if not old.stem.endswith("_4k"):
+            _move(old, old.with_name(f"{old.stem}_4k{old.suffix}"))
+    man["chapters"] = {f"{stem}_4k": v for stem, v in man.get("chapters", {}).items()}
+    _save_manifest(out_dir, man)
+    (out_dir / CACHE_MANIFEST).unlink(missing_ok=True)
+
+
+def _load_manifest(out_dir, draft):
+    """Cache manifest of this render mode; empty (full re-render) when the format changed."""
+    _adopt_old_4k(out_dir)
+    man = _read_manifest(out_dir, draft)
+    if man and man.get("version") == CACHE_VERSION:
         return man
     if man:
-        was = "draft" if man.get("draft_mode") else "final"
-        print(f"[renderer] render mode changed ({was} -> {'draft' if draft else 'final'}) "
-              f"or cache outdated: chapter cache cleared, full re-render")
-        for old in out_dir.glob("chapter_*.mp4"):
-            old.unlink(missing_ok=True)
-    shutil.rmtree(cache, ignore_errors=True)
+        print("[renderer] chapter cache outdated: full re-render")
     return {"version": CACHE_VERSION, "draft_mode": draft, "chapters": {}, "final": None,
-            "degraded": (man or {}).get("degraded", [])}  # outlives a mode switch
+            # (older versions listed both modes in one manifest)
+            "degraded": (man or _read_manifest(out_dir, not draft) or {}).get("degraded", [])}
 
 
 def _save_manifest(out_dir, man):
-    path = out_dir / CACHE_MANIFEST
+    path = out_dir / (CACHE_MANIFEST if man["draft_mode"] else CACHE_MANIFEST_4K)
     tmp = path.with_suffix(".tmp")
     tmp.write_text(json.dumps(man, indent=2), encoding="utf-8")
     tmp.replace(path)
@@ -970,13 +987,13 @@ def run(settings, mode, input_dir, workspace, index):
                              MIN_RAMP_S, TRUE_PEAK_DB, LRA, SPEECH_CLEAN, FADE_IN_S, FADE_OUT_S,
                              OUTRO_FADE_S, MUSIC_GAIN_DB]}
     final_scene = chapters[-1]["scenes"][-1] if chapters and chapters[-1]["scenes"] else None
-    stems = {f"chapter_{ch['chapter_id']:02d}" for ch in chapters}
-    for old in out_dir.glob("chapter_*.mp4"):  # chapters no longer in the plan
-        if old.stem not in stems:
-            old.unlink(missing_ok=True)
+    tag = "" if draft else "_4k"
+    stems = {f"chapter_{ch['chapter_id']:02d}{tag}" for ch in chapters}
+    # chapters no longer in the plan (only this mode's: Undo may bring a 4K one back)
+    _delete(f for f in [*out_dir.glob("chapter_*.mp4"), *cache_dir.glob("chapter_*.wav")]
+            if f.stem not in stems and f.stem.endswith("_4k") != draft)
     for stem in [k for k in man["chapters"] if k not in stems]:
         man["chapters"].pop(stem)
-        (cache_dir / f"{stem}.wav").unlink(missing_ok=True)
     # draft and final outputs live side by side: a 4K/final render never overwrites the light
     # final_draft.mp4 the UI previews and reels_maker prototypes from
     final = out_dir / (DRAFT_OUTPUT if draft else FINAL_OUTPUT)
@@ -994,7 +1011,7 @@ def run(settings, mode, input_dir, workspace, index):
     total, seen = sum(len(ch["scenes"]) for ch in chapters), 0
     fails, warns = [], []  # what is missing (fails: no usable output; warns: degraded output)
     for ch, track in zip(chapters, picks):
-        stem = f"chapter_{ch['chapter_id']:02d}"
+        stem = f"chapter_{ch['chapter_id']:02d}{tag}"
         dst, audio = out_dir / f"{stem}.mp4", cache_dir / f"{stem}.wav"
         jobs = []  # one render job per scene: the single source of truth for render + hash
         for s in ch["scenes"]:

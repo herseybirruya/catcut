@@ -393,3 +393,73 @@ def test_intermediates_of_a_failed_chapter_are_deleted(project, monkeypatch):
     with pytest.raises(RuntimeError):
         renderer.run(SETTINGS, {}, None, ws, index)
     assert seen["s2.mov"] == []
+
+
+# render-5: draft and 4K keep their own chapter caches
+FINAL = {**SETTINGS, "renderer": {"draft_mode": False, "final_resolution": "2160p"}}
+
+
+@pytest.fixture
+def rendered(monkeypatch):
+    """Names of the scenes that were really rendered since the last .clear()."""
+    calls = []
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        calls.append(dst.stem) or _write(dst) and length)
+    return calls
+
+
+def _edit(ws, change):
+    plan = json.loads((ws / "edit_plan.json").read_text(encoding="utf-8"))
+    change(plan["chapters"])
+    (ws / "edit_plan.json").write_text(json.dumps(plan), encoding="utf-8")
+
+
+def test_draft_edit_after_a_4k_render_only_costs_the_edited_chapter(project, rendered):
+    ws, out, index = project
+    _plan(ws, 2)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    renderer.run(FINAL, {}, None, ws, index)
+    assert {p.name for p in out.glob("*.mp4")} == {
+        "chapter_01.mp4", "chapter_02.mp4", "chapter_01_4k.mp4", "chapter_02_4k.mp4",
+        renderer.DRAFT_OUTPUT, renderer.FINAL_OUTPUT}
+    _edit(ws, lambda chs: chs[1]["scenes"][0].update(end=1.5))
+    for settings in (SETTINGS, FINAL):
+        rendered.clear()
+        renderer.run(settings, {}, None, ws, index)
+        assert rendered == ["s2"]
+        rendered.clear()
+        renderer.run(settings, {}, None, ws, index)
+        assert rendered == []
+
+
+def test_chapter_files_do_not_pile_up(project, rendered):
+    ws, out, index = project
+    _plan(ws, 3)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    renderer.run(FINAL, {}, None, ws, index)
+    _edit(ws, lambda chs: chs.pop(1))
+    renderer.run(SETTINGS, {}, None, ws, index)
+    left = lambda: sorted(p.stem for p in [*out.glob("chapter_*.mp4"),
+                                           *(out / renderer.CACHE_DIR).glob("chapter_*.wav")])
+    four_k = ["chapter_01_4k", "chapter_02_4k", "chapter_03_4k"]  # Undo can still bring it back
+    assert left() == sorted(["chapter_01", "chapter_03", *four_k] * 2)
+    renderer.run(FINAL, {}, None, ws, index)
+    assert left() == sorted(["chapter_01", "chapter_03", "chapter_01_4k", "chapter_03_4k"] * 2)
+
+
+def test_4k_chapters_of_an_older_version_are_adopted(project, rendered):
+    ws, out, index = project
+    _plan(ws, 2)
+    renderer.run(FINAL, {}, None, ws, index)
+    # the old layout: one cache for both modes, 4K chapters under the plain names
+    man = json.loads((out / renderer.CACHE_MANIFEST_4K).read_text(encoding="utf-8"))
+    man["chapters"] = {k.replace("_4k", ""): v for k, v in man["chapters"].items()}
+    man["degraded"] = [renderer.DRAFT_OUTPUT]
+    (out / renderer.CACHE_MANIFEST).write_text(json.dumps(man), encoding="utf-8")
+    (out / renderer.CACHE_MANIFEST_4K).unlink()
+    for p in [*out.glob("chapter_*_4k.mp4"), *(out / renderer.CACHE_DIR).glob("chapter_*_4k.wav")]:
+        p.rename(p.with_name(p.name.replace("_4k", "")))
+    renderer.run(SETTINGS, {}, None, ws, index)  # a draft first: must not eat the 4K files
+    rendered.clear()
+    renderer.run(FINAL, {}, None, ws, index)
+    assert rendered == []
