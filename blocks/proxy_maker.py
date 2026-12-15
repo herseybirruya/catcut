@@ -99,14 +99,18 @@ def _encode(cmd, duration, step, name):
     said, at = 0, time.monotonic()
     with subprocess.Popen([*cmd[:-1], "-progress", "pipe:1", "-nostats", cmd[-1]],
                           stdout=subprocess.PIPE, encoding="utf-8", errors="replace") as p:
-        for line in p.stdout:
-            key, _, value = line.strip().partition("=")
-            if key != "out_time_us" or not value.isdigit() or not duration:
-                continue
-            pct = min(99, int(int(value) / 1e4 / duration))
-            if pct > said and time.monotonic() - at >= PROGRESS_EVERY_S:
-                said, at = pct, time.monotonic()
-                print(f"[proxy_maker] {step} {pct}% {name}", flush=True)
+        try:
+            for line in p.stdout:
+                key, _, value = line.strip().partition("=")
+                if key != "out_time_us" or not value.isdigit() or not duration:
+                    continue
+                pct = min(99, int(int(value) / 1e4 / duration))
+                if pct > said and time.monotonic() - at >= PROGRESS_EVERY_S:
+                    said, at = pct, time.monotonic()
+                    print(f"[proxy_maker] {step} {pct}% {name}", flush=True)
+        except BaseException:  # nobody reads the output any more: do not finish a long encode
+            p.kill()
+            raise
     return p.returncode == 0
 
 
@@ -186,7 +190,7 @@ def run(settings, mode, input_dir, workspace, index):
           f"{_h264_encoder()}")
 
     total = len(files)
-    cache, seen, unread = load_clip_cache(workspace), set(), []
+    cache, seen, unread, short = load_clip_cache(workspace), set(), [], []
     for i, src in enumerate(files, 1):
         src = src.resolve()
         step = f"({i}/{total})"  # parsed by the UI progress bar
@@ -234,6 +238,10 @@ def run(settings, mode, input_dir, workspace, index):
                 seen.discard(clip_id)
                 continue
             entry["duration"], entry["width"], entry["height"] = meta
+            readable = (_probe(proxy) or (meta[0],))[0]
+            if readable < meta[0] * 0.95 - 1:  # a file cut off while it was copied
+                entry["duration"] = readable
+                short.append(src.name)
 
         entry.update(path=str(src), proxy_path=str(proxy))
         entry.setdefault("tags", [])  # filled later by media_tagger
@@ -241,6 +249,10 @@ def run(settings, mode, input_dir, workspace, index):
         if cfg["auto_flag_bad_clips"]:
             (flags.add if entry["duration"] < cfg["min_clip_seconds"] else flags.discard)("too_short")
         entry["flags"] = sorted(flags)
+    if short:  # (the UI shows this line)
+        more = f" +{len(short) - 5}" if len(short) > 5 else ""
+        print(f"[proxy_maker] NOTICE: only the first part of {len(short)} file(s) is readable: "
+              f"{', '.join(short[:5])}{more}")
     if unread:  # (the UI shows this line)
         more = f" +{len(unread) - 5}" if len(unread) > 5 else ""
         print(f"[proxy_maker] NOTICE: could not read {len(unread)} file(s): "

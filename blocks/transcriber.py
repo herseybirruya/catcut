@@ -136,7 +136,10 @@ def run(settings, mode, input_dir, workspace, index):
         clip["transcript"] = " ".join(s["text"] for s in segs)
         clip["has_speech"] = bool(segs)
         _save(workspace, index)  # incremental: keep progress if interrupted
-    if failed and len(failed) == len(todo):  # the engine is broken: no video without its speech
+    if failed and len(failed) == len(todo) and not any(
+            c.get("has_speech") for c in index["clips"].values()):
+        # the engine is broken: no video without its speech. (One clip it cannot read, tried again
+        # next to clips that worked before, is only a notice.)
         raise RuntimeError(f"[transcriber] Speech-to-text failed on every clip: {reason}")
     if failed:  # (the UI shows this line)
         more = f" +{len(failed) - 5}" if len(failed) > 5 else ""

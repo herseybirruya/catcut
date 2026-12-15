@@ -5,6 +5,7 @@ import re
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -140,6 +141,44 @@ def test_clips_that_could_not_be_transcribed_are_reported(project, monkeypatch, 
     transcriber.run({}, {}, None, ws, index)
     assert "[transcriber] NOTICE: no speech text for 1 file(s): b.mp4" in capsys.readouterr().out
     assert "has_speech" not in index["clips"]["b"]  # tried again by the next run
+
+
+def test_one_clip_that_never_works_does_not_stop_the_next_run(project, monkeypatch, capsys):
+    def one(src):
+        if src == "b.mp4":
+            raise RuntimeError("bad sound")
+        return {"segments": [{"start": 0, "end": 1, "text": "merhaba"}]}
+    ws, index = _two_clips(project, monkeypatch, one)
+    transcriber.run({}, {}, None, ws, index)
+    transcriber.run({}, {}, None, ws, index)  # only b is left to do
+    assert capsys.readouterr().out.count("no speech text for 1 file(s): b.mp4") == 2
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_half_copied_file_gives_only_what_can_be_read(tmp_path, capsys):
+    ws, raw = tmp_path / "workspace", tmp_path / "raw"
+    ws.mkdir(), raw.mkdir()
+    src = raw / "a.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=12",
+                    "-movflags", "+faststart", str(src)], check=True)
+    data = src.read_bytes()
+    src.write_bytes(data[:len(data) // 2])
+    clip, = proxy_maker.run({}, {}, raw, ws, {"clips": {}})["clips"].values()
+    assert 2 < clip["duration"] < 10
+    assert "NOTICE: only the first part of 1 file(s) is readable: a.mp4\n" in capsys.readouterr().out
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_an_interrupted_encode_stops_ffmpeg(monkeypatch):
+    def closed(*a, **k):
+        raise BrokenPipeError
+    monkeypatch.setattr(proxy_maker, "print", closed, raising=False)
+    monkeypatch.setattr(proxy_maker, "PROGRESS_EVERY_S", 0)
+    cmd = ["ffmpeg", "-v", "error", "-re", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=30:d=20", "-f", "null", "-"]
+    at = time.monotonic()
+    with pytest.raises(BrokenPipeError):
+        proxy_maker._encode(cmd, 20, "(1/1)", "a.mp4")
+    assert time.monotonic() - at < 10
 
 
 def test_relative_music_folder_is_resolved_from_the_project_root():
