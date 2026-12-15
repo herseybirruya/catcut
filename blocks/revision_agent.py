@@ -614,6 +614,34 @@ def _named_scenes(subject, plan):
     return [story[n - 1] for n in numbers]
 
 
+def _chapter(s, plan):
+    """"#2 bolumu sil" -> ("#4-#7 sahneleri sil", every scene); "#2 bolumdeki X sahnelerini sil" ->
+    ("X sahnelerini sil", the scenes of that chapter). None when no chapter is named that way."""
+    tr, en = r"(?:#(\d+)|(ilk|son)) bolum", r"(?:the )?(?:chapter #?(\d+)|#(\d+) chapter|(first|last) chapter)"
+    whole = re.fullmatch(rf"{tr}(?:u|unu|un (?:tamamini|hepsini)) ((?:sil|cikar|cikart|kaldir|at|kisalt){ASK})", s)
+    whole_en = re.fullmatch(rf"(remove|delete|drop|cut out|take out|cut|shorten|trim) {en}", s)
+    inside = re.fullmatch(rf"{tr}deki (.+)", s)
+    inside_en = re.fullmatch(rf"(.+) (?:in|from|of) {en}", s)
+    m = whole or whole_en or inside or inside_en
+    if not m:
+        return None
+    rest, named = (m[3], m.groups()[:2]) if whole or inside else (m[1], m.groups()[1:])
+    chapters, name = plan["chapters"], next(filter(None, named))
+    edge = {"ilk": 0, "first": 0, "son": -1, "last": -1}.get(name)
+    found = chapters[edge:][:1] if edge is not None else [
+        c for i, c in enumerate(chapters, 1) if c.get("chapter_id", i) == int(name)]
+    if not found:
+        raise EditError(f"Videoda {len(chapters)} bölüm var", f"The video has {len(chapters)} chapter(s)")
+    story, part = _story(plan), [x for x in found[0]["scenes"] if not _is_locked(x)]
+    if not part:
+        raise EditError("Bu bölümde yalnız intro/outro var", "This chapter only has the intro/outro")
+    if inside or inside_en:
+        return rest, part
+    ids = [x["scene_id"] for x in story]
+    first, last = ids.index(part[0]["scene_id"]) + 1, ids.index(part[-1]["scene_id"]) + 1
+    return (f"#{first}-#{last} sahneleri {rest}" if whole else f"{rest} scenes {first}-{last}"), story
+
+
 def _line_up(ids, to, target):
     """Moves that put the scenes next to the target, in the given order."""
     return [{"op": "move", "scene_id": ids[0], "to": to, "target_scene_id": target}] + [
@@ -789,6 +817,10 @@ def parse_request(text, plan, ctx):
     found = _parse_extras(s, plan, ctx)
     if found is not None:
         return found, None
+    story = _story(plan)
+    chapter = _chapter(s, plan)
+    if chapter:
+        s, story = chapter
     action = seconds = extra = None
     for rx in TRIM_SCENE:
         m = re.fullmatch(rx, s)
@@ -802,9 +834,11 @@ def parse_request(text, plan, ctx):
         return None
     without_filler = lambda x: " ".join(w for w in x.split() if w not in FILLER)
     says = re.fullmatch(BY_WORDS[0], subject)  # needs its "gecen": "icinde tekne olan" is about the picture
-    subject, story, note, cutaways = says[0] if says else without_filler(subject), _story(plan), None, []
+    subject, story, note, cutaways = says[0] if says else without_filler(subject), story, None, []
     numbers = _scene_numbers(subject, len(story))
     if numbers is not None:
+        if len(story) < len(_story(plan)):  # "the 3rd scene of chapter 2": numbers run through the video
+            return None
         if not numbers or min(numbers) < 1 or max(numbers) > len(story):
             raise EditError(f"Videoda {len(story)} sahne var (intro/outro hariç)",
                             f"The video has {len(story)} scenes (intro/outro not counted)")
@@ -840,7 +874,7 @@ def parse_request(text, plan, ctx):
                             "moved or shortened on its own")
     ids = [x["scene_id"] for x in scenes]
     if action == "remove":
-        if len(ids) >= len(story):
+        if len(ids) >= len(_story(plan)):
             raise EditError("Bu istek videodaki bütün sahneleri silerdi", "This would remove every scene")
         return [{"op": "remove_scene", "scene_id": i} for i in ids] + [
             {"op": "remove_cutaway", "scene_id": i, "clip_id": c} for i, c in dict.fromkeys(cutaways)], note

@@ -407,3 +407,25 @@ def test_provider_revision_answer(provider):  # noqa: F811
     provider._clients[0].answer = Resp("not json")
     with pytest.raises(RuntimeError):
         provider.suggest_revision("x", {})
+
+
+@pytest.mark.parametrize("text, want", [
+    ("2. bölümü sil", {"t2", "sun2", "road", "bye"}), ("son bölümün tamamını çıkar", {"t2", "sun2", "road", "bye"}),
+    ("remove chapter 1", {"boat", "t1", "sun1"}), ("delete the last chapter", {"t2", "sun2", "road", "bye"}),
+    ("ikinci bölümdeki gün batımı sahnelerini çıkar", {"sun2"}), ("remove the sunset scenes in chapter 1", {"sun1"}),
+    ("ilk bölümdeki konuşmasız sahneleri sil", {"boat", "sun1"}), ("1. bölümü kısalt", {"boat", "t1", "sun1"})])
+def test_a_chapter_is_named_by_its_number(text, want):
+    patches, _ = ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {}))
+    assert {p["scene_id"] for p in patches} == want
+
+
+@pytest.mark.parametrize("text", [
+    "2. ve 3. bölümü sil", "2. bölümdeki 3. sahneyi sil", "2. bölümü 30 saniyeye indir", "2. bölümü başa al",
+    "2. bölüm başlığını sil", "2. bölümdeki yazıları sil"])
+def test_a_chapter_sentence_that_is_not_certain_is_left_to_the_ai(text):
+    assert ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {})) is None
+
+
+def test_a_chapter_that_is_not_there_is_said():
+    with pytest.raises(ra.EditError, match="2 bölüm"):
+        ra.parse_request("4. bölümü sil", PLAN, ra.context({"clips": CLIPS}, {}))
