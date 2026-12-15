@@ -350,6 +350,13 @@ def get_modes():
     return modes
 
 
+@app.get("/api/looks")
+def get_looks():
+    """Colour looks for settings visuals.lut_preset: [{"id", "tr", "en"}], "none" first."""
+    from blocks.renderer import LOOKS
+    return [{"id": k, "tr": v["tr"], "en": v["en"]} for k, v in LOOKS.items()]
+
+
 @app.get("/api/settings")
 def get_settings():
     return read_json(SETTINGS_FILE)

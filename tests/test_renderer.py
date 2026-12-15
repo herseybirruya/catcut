@@ -494,3 +494,54 @@ def test_exposure_reference_is_the_median_of_the_whole_footage(monkeypatch, tmp_
     plan = [{"scenes": [{"clip_id": "a", "start": 0, "end": 2}, {"clip_id": "n", "start": 0, "end": 2}]}]
     eqs, ref, protected = renderer._exposure_plan(plan, index)
     assert ref == 120.0 and list(eqs) == ["a"] and protected == {"n"}
+
+
+# colour looks (visuals.lut_preset)
+def _filters(ws, index, monkeypatch, settings):
+    """{scene file: (exposure/look filter, [overlay filters])} of one render."""
+    seen = {}
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        seen.update({dst.stem: (a[8], [o[4] for o in a[7]])})
+                        or _write(dst) and length)
+    renderer.run(settings, {}, None, ws, index)
+    return seen
+
+
+def test_look_is_applied_to_footage_only_and_is_part_of_the_cache(project, tmp_path, monkeypatch,
+                                                                  capsys):
+    ws, out, index = project
+    for name in ("intro.mp4", "meme.mp4"):
+        (tmp_path / name).write_bytes(b"x")
+    _plan(ws, 1, overlays=[{"clip_id": "b", "clip_start": 0.0, "offset_sec": 0.5, "duration": 1.0}],
+          meme_after={"file": str(tmp_path / "meme.mp4")})
+    _edit(ws, lambda chs: chs[0]["scenes"].insert(0, {
+        "scene_id": "in", "clip_id": "intro", "start": 0.0, "end": 2.0, "role": "intro"}))
+    monkeypatch.setattr(renderer, "_duration", lambda p: 2.0)
+    monkeypatch.setattr(renderer, "_has_audio", lambda p: False)
+    base = {**SETTINGS, "intro": {"file_path": str(tmp_path / "intro.mp4")}}
+    assert _filters(ws, index, monkeypatch, base) == {"in": ("", []), "s1": ("", [""]),
+                                                      "s1_meme": ("", [])}
+    warm = {**base, "visuals": {"lut_preset": "warm_sunset"}}
+    vf = renderer.LOOKS["warm_sunset"]["filter"]
+    assert _filters(ws, index, monkeypatch, warm) == {"in": ("", []), "s1": (vf, [vf]),
+                                                      "s1_meme": ("", [])}
+    assert _filters(ws, index, monkeypatch, warm) == {}  # cached
+    capsys.readouterr()
+    odd = {**base, "visuals": {"lut_preset": "no_such_look"}}
+    assert _filters(ws, index, monkeypatch, odd)["s1"] == ("", [""])
+    assert any("no_such_look" in ln for ln in _lines(capsys, "[renderer] WARNING"))
+    assert _filters(ws, index, monkeypatch, base) == {}  # unknown = none: same cache key
+
+
+def test_look_follows_the_exposure_correction(project, monkeypatch):
+    ws, out, index = project
+    _plan(ws, 1)
+    monkeypatch.setattr(renderer, "_exposure_plan", lambda *a: ({"a": "eq=gamma=1.1"}, 120.0, set()))
+    got = _filters(ws, index, monkeypatch, {"video": {"auto_exposure": True}, "audio": SETTINGS["audio"],
+                                            "visuals": {"lut_preset": "soft_film"}})
+    assert got["s1"][0] == "eq=gamma=1.1," + renderer.LOOKS["soft_film"]["filter"]
+
+
+def test_shipped_settings_use_a_known_look_that_changes_nothing():
+    settings = json.loads((renderer.ROOT / "settings.json").read_text(encoding="utf-8"))
+    assert renderer.LOOKS[settings["visuals"]["lut_preset"]]["filter"] == ""

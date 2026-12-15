@@ -307,3 +307,10 @@ def test_outputs_flags_4k_files(tmp_path, monkeypatch):
     # rendered by an older version, not opened since: plain chapter names hold 4K
     (tmp_path / ".chapter_cache.json").write_text('{"draft_mode": false}', encoding="utf-8")
     assert {o["name"] for o in ui_server.list_outputs() if not o["final"]} == {"final_draft.mp4"}
+
+
+def test_looks_are_listed_for_the_ui():
+    from blocks import renderer
+    looks = TestClient(ui_server.app).get("/api/looks").json()
+    assert [k["id"] for k in looks] == list(renderer.LOOKS) and looks[0]["id"] == "none"
+    assert all(set(k) == {"id", "tr", "en"} and k["tr"] and k["en"] for k in looks)

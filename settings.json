@@ -28,7 +28,7 @@
     "auto_exposure": true
   },
   "visuals": {
-    "lut_preset": "warm_sunset",
+    "lut_preset": "none",
     "subtitles_enabled": true,
     "subtitle_style": "clean_minimal"
   },

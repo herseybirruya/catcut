@@ -33,6 +33,9 @@ normal-light footage (independent of the plan's cut); clips off by more than a d
 gentle, clamped eq gamma/brightness correction. Night/party/animated clips (tags) or low-light
 footage (baseline YAVG < NIGHT_Y) are never corrected, so they keep their mood.
 
+Colour look (visuals.lut_preset, one of LOOKS): applied to the footage after the exposure
+correction and before the padding (bars stay black); never to intro/outro or memes.
+
 Music silence trim: each track's leading/trailing silence is detected once (FFmpeg silencedetect,
 cached per file in workspace/outputs/.music_silence.json) and cut from the decoded bed, so a
 short B-roll span never opens on a silent intro and the loop seam has no dead air. With beat
@@ -90,6 +93,32 @@ import subprocess
 import sys
 from pathlib import Path
 
+# Colour looks (settings visuals.lut_preset), FFmpeg's own filters only. The single list: the UI
+# reads it from GET /api/looks. Kept mild on purpose so skin stays natural.
+# (saturation through vibrance: eq's saturation rounds neutral greys towards green; tints
+# through per-channel curves: colorbalance looks the same and is about 8x slower in 4K)
+LOOKS = {
+    "none": {"tr": "Yok (orijinal renkler)", "en": "None (original colours)", "filter": ""},
+    "warm_sunset": {
+        "tr": "Sıcak gün batımı", "en": "Warm sunset",
+        "filter": "eq=contrast=1.03,"
+                  "curves=r='0/0 0.45/0.475 1/1':g='0/0 1/0.985':b='0/0 0.45/0.42 1/0.955',"
+                  "format=yuv420p"},
+    "cool_night": {
+        "tr": "Serin gece", "en": "Cool night",
+        "filter": "eq=contrast=1.05,vibrance=intensity=-0.08,"
+                  "curves=r='0/0 0.45/0.435 1/0.985':b='0/0.025 0.45/0.465 1/1',format=yuv420p"},
+    "vivid_travel": {
+        "tr": "Canlı gezi", "en": "Vivid travel",
+        "filter": "eq=contrast=1.06,vibrance=intensity=0.15,format=yuv420p"},
+    "soft_film": {
+        "tr": "Yumuşak film", "en": "Soft film",
+        "filter": "vibrance=intensity=-0.15,"
+                  "curves=r='0/0.045 0.25/0.262 0.75/0.758 1/0.97':"
+                  "g='0/0.045 0.25/0.26 0.75/0.75 1/0.96':"
+                  "b='0/0.06 0.25/0.265 0.75/0.738 1/0.94',format=yuv420p"},
+}
+
 # Auto-rendered by the UI settings drawer. Read from settings["renderer"].
 SETTINGS_SCHEMA = {
     "draft_mode": {"type": "bool", "default": True,
@@ -108,6 +137,8 @@ SETTINGS_SCHEMA = {
                            "label": "Music level on B-roll (1.0 = as loud as the dialogue)"},
     "auto_exposure": {"type": "bool", "default": True, "section": "video",
                       "label": "Even out brightness across clips (night/party clips protected)"},
+    "lut_preset": {"type": "choice", "options": list(LOOKS), "default": "none",
+                   "section": "visuals", "label": "Colour look (footage only, not intro/outro/memes)"},
     "meme_max_sec": {"type": "number", "default": 3.0,
                      "label": "Meme clips longer than this are cut (seconds, short fade-out)"},
     "image_meme_sec": {"type": "number", "default": 2.5,
@@ -973,6 +1004,14 @@ def run(settings, mode, input_dir, workspace, index):
               f"{'-' if ref is None else f'{ref:.0f}'} | {len(eqs)} clip(s) corrected"
               + (f" ({', '.join(f'{c} {e[3:]}' for c, e in eqs.items())})" if eqs else "")
               + f" | {len(protected)} night/low-light clip(s) protected")
+    look = str(cfg["lut_preset"] or "none")
+    if look not in LOOKS:
+        print(f"[renderer] WARNING: unknown colour look '{look}', rendering without one")
+        look = "none"
+    if LOOKS[look]["filter"]:  # travels with the exposure filter, so it is in the chapter hash too
+        eqs = {c: ",".join(f for f in (eqs.get(c), LOOKS[look]["filter"]) if f)
+               for c in index["clips"]}
+        print(f"[renderer] colour look: {look}")
     # everything besides the scenes that shapes a chapter's pixels/samples
     render_key = {"v": CACHE_VERSION, "draft_mode": draft, "w": w, "h": h, "fps": fps,
                   "bitrate": bitrate, "encoder": _h264_encoder(), "broll_music_volume": level, "music_floor": floor,
