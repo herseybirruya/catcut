@@ -108,10 +108,77 @@ def test_common_requests_need_no_ai(ai, text, order):
 
 @pytest.mark.parametrize("text", [
     "3. sahneyi silme", "3 sahne sil", "tekne olmayan sahneleri sil", "daha duygusal olsun",
-    "videoyu 1 dakika kısalt", "shorten the video by 10 seconds", "don't remove scene 3",
+    "don't remove scene 3", "5. sahneyi siyah beyaz yapma", "3. sahneyi yakınlaştırma", "3. sahneye kedi ekleme",
+    "3. sahneyi parlak yap", "3. sahnenin yerini değiştir", "2. sahneyi 3. sahneyle değiştir", "videoyu kısalt",
     "müziği sil", "tekneyi sil", "3. sahneyi sil ama müzik kalsın", "ayna sahnelerini sil", "çatı sahnelerini sil"])
 def test_half_understood_requests_go_to_the_ai_never_guessed(ai, text):
     assert ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {})) is None
+
+
+@pytest.mark.parametrize("text, order", [
+    ("3 ile 5 arasındaki sahneleri sil", _without("sun1", "t2", "sun2")),
+    ("3'ten 5'e kadar olan sahneleri sil", _without("sun1", "t2", "sun2")),
+    ("sondan ikinci sahneyi sil", _without("road")), ("3.sahneyi silsene", _without("sun1")),
+    ("6. sahneyi 2. sahnenin önüne al", ["in", "boat", "road", "t1", "sun1", "t2", "sun2", "bye", "out"]),
+    ("move scene 6 after scene 2", ["in", "boat", "t1", "road", "sun1", "t2", "sun2", "bye", "out"]),
+    ("5 ve 6. sahneleri 2. sahnenin arkasına taşı",
+     ["in", "boat", "t1", "sun2", "road", "sun1", "t2", "bye", "out"]),
+    ("2. ve 3. sahnelerin yerini değiştir", ["in", "boat", "sun1", "t1", "t2", "sun2", "road", "bye", "out"]),
+    ("swap scenes 3 and 6", ["in", "boat", "t1", "road", "t2", "sun2", "sun1", "bye", "out"]),
+])
+def test_ranges_and_places_need_no_ai(ai, text, order):
+    d = _ask(text).json()
+    assert d["source"] == "local" and not d["skipped"], d
+    assert _apply(d).status_code == 200 and _order() == order
+
+
+@pytest.mark.parametrize("text, want", [
+    ("5. sahneyi siyah beyaz yap", {"effects": ["bw_dramatic"]}), ("5. sahneye yakınlaştır", {"effects": ["punch_in"]}),
+    ("5. sahneye yakınlaştırma efekti ekle", {"effects": ["punch_in"]}), ("5. sahneye kedi ekle", {"effects": ["cat_walk"]}),
+    ("5. sahneye beğen patisi koy", {"effects": ["cat_like"]}), ("5. sahnenin sesini boz", {"effects": ["voice_distort"]}),
+    ("make scene 5 black and white", {"effects": ["bw_dramatic"]}), ("add a zoom to scene 5", {"effects": ["punch_in"]}),
+    ("5. sahneye başlık ekle: Gece Pazarı", {"caption": {"text": "Gece Pazarı", "style": "title"}}),
+    ('5. sahneye "Işıl\'ın evi" yaz', {"caption": {"text": "Işıl'ın evi", "style": "title"}}),
+    ("5. sahneye fiyat etiketi koy: 900 baht", {"caption": {"text": "900 baht", "style": "price"}}),
+    ("Add title to scene 5: Night Market", {"caption": {"text": "Night Market", "style": "title"}}),
+    ('add the title "Night Market" to scene 5', {"caption": {"text": "Night Market", "style": "title"}}),
+])
+def test_effects_and_titles_need_no_ai(ai, text, want):
+    d = _ask(text).json()
+    assert d["source"] == "local" and _apply(d).status_code == 200
+    plan = json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))
+    sc = next(s for c in plan["chapters"] for s in c["scenes"] if s["scene_id"] == "sun2")
+    assert {k: sc.get(k) for k in want} == want
+
+
+def test_effects_and_titles_are_removed_by_a_sentence(ai):
+    def scene():
+        plan = json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))
+        return next(s for c in plan["chapters"] for s in c["scenes"] if s["scene_id"] == "sun2")
+    for text in ("5. sahneye kedi ekle", "5. sahneye yakınlaştır", "5. sahneye başlık ekle: Plaj"):
+        _apply(_ask(text).json())
+    _apply(_ask("5. sahneden kedi efektini kaldır").json())
+    assert scene()["effects"] == ["punch_in"]
+    _apply(_ask("5. sahnedeki efekti kaldır").json())
+    assert "effects" not in scene() and scene()["caption"]["text"] == "Plaj"
+    _apply(_ask("5. sahnenin başlığını sil").json())
+    assert "caption" not in scene()
+    assert _order() == ALL                       # "sil" removed the title, never the scene
+
+
+def test_shorter_by_an_amount(ai):
+    assert [c["patch"] for c in _ask("5. sahneyi 1 saniye kısalt").json()["changes"]] == [
+        {"op": "trim", "scene_id": "sun2", "duration": 3.0}]
+    assert _ask("trim scene 5 by 1 second").json()["changes"][0]["patch"]["duration"] == 3.0
+    assert 30 <= _ask("videoyu 15 saniye kısalt").json()["after_sec"] <= 38
+    assert _ask("videoyu yarıya indir").json()["after_sec"] <= 28
+    d = _ask("videoyu 1 dakika kısalt").json()   # the video is 50 seconds long
+    assert not d["changes"] and "50 saniye" in d["note"][0]
+
+
+def test_things_this_box_cannot_do_name_the_right_button(ai):
+    assert "Önceki Plana Dön" in _ask("geri al").json()["note"][0]
+    assert "Renk görünümü" in _ask("renkleri daha sıcak yap").json()["note"][0]
 
 
 def test_talking_scene_loses_the_cutaway_not_the_speech(ai):

@@ -9,6 +9,7 @@ plan file, its backup and Undo). A revision is a list of small patches:
   {"op": "move",           "scene_id", "to": "start|end|before|after", "target_scene_id"}
   {"op": "swap_clip",      "scene_id", "clip_id" + "start", or only "tag" (best match is used)}
   {"op": "set_effect",     "scene_id", "effect", "enabled"}
+  {"op": "set_caption",    "scene_id", "text", "style": "title|price"}   no text = remove it
 
 Common requests (tr / en) become patches locally, with 0 tokens: only when every word of the
 sentence is understood. Anything else goes to the AI provider, which gets the plan summary and
@@ -38,6 +39,7 @@ MAX_OPTIONS = 24            # swap candidates returned per request
 SHORTEN_TO = 0.6            # "shorten scene 3" without a number keeps this share
 LENGTH_SLACK = 1.1          # a target length counts as reached up to this much over it
 MIN_OVERLAY_S = 0.5         # same floor as the scene editor
+CAPTION_MAX = 80            # same limit as the scene editor
 
 
 class EditError(ValueError):
@@ -314,10 +316,26 @@ def _set_effect(plan, ci, si, p, ctx, numbers):
             else (f"“{tr}” efekti kalkar", f"loses the “{en}” effect"))
 
 
+def _set_caption(plan, ci, si, p, ctx, numbers):
+    sc, text = plan["chapters"][ci]["scenes"][si], " ".join(str(p.get("text") or "").split())
+    if len(text) > CAPTION_MAX:
+        raise EditError(f"yazı en çok {CAPTION_MAX} karakter olabilir", f"can have {CAPTION_MAX} characters at most")
+    had = sc.pop("caption", None)
+    if not text:
+        if not had:
+            raise EditError("üstünde yazı yok", "has no on-screen text", unchanged=True)
+        return "üstündeki yazı kalkar", "loses its on-screen text"
+    price = p.get("style") == "price"
+    sc["caption"] = {"text": text, "style": "price" if price else "title"}
+    return ((f"“{text}” fiyat etiketini alır", f"gets the price tag “{text}”") if price
+            else (f"“{text}” başlığını alır", f"gets the title “{text}”"))
+
+
 OPS = {"remove_scene": _remove_scene, "remove_cutaway": _remove_cutaway, "trim": _trim,
-       "move": _move, "swap_clip": _swap, "set_effect": _set_effect}
+       "move": _move, "swap_clip": _swap, "set_effect": _set_effect,
+       "set_caption": _set_caption}
 PATCH_KEYS = ("op", "scene_id", "clip_id", "start", "tag", "duration", "to", "target_scene_id",
-              "effect", "enabled")
+              "effect", "enabled", "text", "style")
 
 
 def apply_patches(plan, patches, ctx):
@@ -356,7 +374,7 @@ def _shorten_video(plan, seconds, ctx):
     """Patches that bring the whole video down to about `seconds`: scenes are dropped evenly over
     the video (opening, closing beat and starred shots stay), then the longest ones are trimmed."""
     before = _total(plan)
-    if seconds >= before - 0.5:
+    if seconds >= before - 0.5 or seconds <= 0:
         raise EditError(f"Video zaten {before:.0f} saniye", f"The video is already {before:.0f}s long")
     story = _story(plan)
     rest = [s for s in story[1:-1] if not s.get("key_shot") and not s.get("final_beat")]
@@ -408,7 +426,7 @@ ORDINALS = {w: n for n, pair in enumerate((
 # Common Turkish endings in any order, or an English plural: tekneli, teknelerin, boats.
 ENDING = r"(?=.{0,12}$)(?:l[ae]r|l[iu]|[iu]m|s?[iu]|n?[iu]n|[yn]?[ae]|n?[dt][ae]n?|y?l[ae]|ki|s)*"
 # Verb endings that still mean "do it": silin, silelim, siler misin, silebilir misin - never silme.
-ASK = r"(?:[iu]n(?:iz)?|[ae]lim|[aeiu]?r mis[iu]n(?:iz)?|[ae]bilir mis[iu]n(?:iz)?)?"
+ASK = r"(?:[iu]n(?:iz)?|[ae]lim|[aeiu]?r mis[iu]n(?:iz)?|[ae]bilir mis[iu]n(?:iz)?|s[ae]n[ae])?"
 SCENE = r"(?:sahne\w*|scenes?|klip\w*|clips?|shots?)"
 NUM = rf"(\d+(?:[.,]\d+)?|\d+ bucuk|bir bucuk|yarim|half a|{'|'.join(CARDINALS)})"
 UNIT = r"(dakika|dk|minutes?|mins?|saniye|sn|seconds?|secs?)"
@@ -422,6 +440,33 @@ SHORTEN_VIDEO = (
     rf"(?: down)? to {TIME}")
 TRIM_SCENE = (rf"(.*{SCENE}) {TIME}{DOWN_TO}",
               rf"(?:trim|shorten|cut|reduce) (.*{SCENE}(?: #?\d+)?) to {TIME}")
+VIDEO = r"(?:bu |this |the )?(?:videoyu|videodan|taslagi|filmi|video|draft)"
+SHORTEN_VIDEO_BY = (rf"{VIDEO} {TIME} (?:kisalt|kirp|kes){ASK}", rf"(?:shorten|cut|trim) {VIDEO} by {TIME}")
+HALVE_VIDEO = rf"{VIDEO} yari(?:ya|sina) (?:indir|dusur|kisalt){ASK}|(?:cut|shorten) {VIDEO} (?:in|to|by) half"
+TRIM_SCENE_BY = (rf"(.*{SCENE}) {TIME} (?:kisalt|kirp|kes){ASK}",
+                 rf"(?:trim|shorten|cut) (.*{SCENE}(?: #?\d+)?) by {TIME}")
+MOVE_NEXT_TO = (rf"(.+? {SCENE}|{SCENE} #?\d+) (.+ {SCENE}|{SCENE} #?\d+) "
+                rf"(onune|oncesine|once|onceye|arkasina|sonrasina|sonra|sonraya|ardina) (?:al|tasi|koy|getir){ASK}",
+                rf"(?:move|put) (.*{SCENE}.*) (before|after) (.*{SCENE}.*)")
+EFFECT_WORDS = (  # spoken names of EFFECTS, the first match wins
+    ("punch_in", r"yakinlas\w*|zoom(?: in)?"), ("bw_dramatic", r"siyah[ -]?beyaz|black (?:and|&) white"),
+    ("voice_distort", r"bozuk ses|ses boz\w*|distorted voice|voice distortion"),
+    ("cat_like", r"(?:begen\w* |kedi )?pati\w*|begen\w*(?: dugme\w*)?|like(?: paw| button)?"),
+    ("cat_walk", r"kedi(?: gecis\w*)?|cat(?: walk\w*)?"))
+EFFECT_ON = (rf"(.*{SCENE}) (.+?)(?: efekt\w*)? (?:ekle|koy|yap|uygula|ver){ASK}",
+             rf"(.*{SCENE}) ((?:yakinlas|zoom )(?=tir|yap)|siyah[ -]?beyaz)(?:tir{ASK}|yap{ASK}| olsun)?",
+             rf"(.*{SCENE}) (ses)\w* boz{ASK}", rf"make (.*{SCENE}.*?) (black (?:and|&) white)")
+EFFECT_ON_EN = rf"(?:add|put) (.+?)(?: effect)? (?:to|on) (.*{SCENE}.*)"
+EFFECT_OFF = rf"(.*{SCENE}) (?:(.+?) )?(efekt\w*|yazi\w*|basli[gk]\w*|(?:fiyat )?etiket\w*) (?:kaldir|sil|cikar|kapat){ASK}"
+EFFECT_OFF_EN = rf"(?:remove|delete) (?:(.+?) )?(effects?|title|text|price tag) (?:from|of) (.*{SCENE}.*)"
+CAPTION = (rf"(.*{SCENE}) (?:(fiyat )?(?:etiket|baslik|basli[gk]|yazi|diye)\w* )?(?:ekle|yaz|koy|yapistir){ASK}",
+           rf"(?:add|write|put) (?:(price )?(?:title|text|tag) )?(?:to|on) (.*{SCENE}.*)")
+ELSEWHERE = (  # understood, but another control does it
+    (rf"(?:son \w+ )?geri al{ASK}|undo(?: \w+)*",
+     ("Geri almak için “Önceki Plana Dön” düğmesini kullan", "Use the “Restore Previous Plan” button to undo")),
+    (rf"(?:{VIDEO} |videonun )?renk\w* (?:daha |biraz )*\w+ ?(?:yap|olsun){ASK}|make (?:the )?colou?rs \w+",
+     ("Renkler için videonun altındaki “Renk görünümü” menüsünü kullan",
+      "Use the “Colour look” menu under the video for colours")))
 ACTIONS = (  # the first match wins; group 1 = which scenes
     ("start", rf"(.+?) (?:en )?(?:one|basa|basina) (?:al|tasi|getir|koy|cikar){ASK}"),
     ("start", r"(?:move|bring|put) (.+) (?:to|at) the (?:very )?(?:front|start|beginning)(?: of the video)?"),
@@ -457,7 +502,12 @@ def _seconds(*groups):
 def _scene_numbers(subject, count):
     """Scene numbers named by the subject ("#3 ve #5 sahneyi", "ilk 2 sahne", "scenes 3-5");
     None when it does not name scenes by number."""
-    s = re.sub(r"(\d) to (#?\d)", r"\1-\2", re.sub(r" (?:ve|and) ", " ", subject))
+    s = re.sub(r"#?(\d+) (?:ile|ve|and) #?(\d+) aras\w+", r"#\1-#\2", subject)
+    s = re.sub(r"#?(\d+)[td][ae]n #?(\d+)y?[ae] kadar", r"#\1-#\2", s)
+    s = re.sub(r"(\d) to (#?\d)", r"\1-\2", re.sub(r" (?:ve|and) ", " ", s))
+    m = re.fullmatch(rf"sondan #?(\d{{1,4}}) {SCENE}", s)
+    if m:
+        return [count - int(m[1]) + 1]
     m = re.fullmatch(rf"(ilk|first|son|last)(?: (\d{{1,4}}|{'|'.join(CARDINALS)}))? {SCENE}", s)
     if m:
         n = int(CARDINALS.get(m[2]) or m[2] or 1)
@@ -502,22 +552,133 @@ def _has_topic(tags, words):
     return any(f" {w}{end} " in t for t in texts for w in words for end in ("", "s"))
 
 
-def parse_request(text, plan, ctx):
-    """(patches, note) for a request that is understood completely, else None (ask the AI). The
-    note is a [tr, en] remark or None. EditError: understood, but there is nothing to do."""
+def _named_scenes(subject, plan):
+    """Scenes a subject names by number, or None."""
+    story = _story(plan)
+    numbers = _scene_numbers(" ".join(w for w in subject.split() if w not in FILLER), len(story))
+    if numbers is None:
+        return None
+    if not numbers or min(numbers) < 1 or max(numbers) > len(story):
+        raise EditError(f"Videoda {len(story)} sahne var (intro/outro hariç)",
+                        f"The video has {len(story)} scenes (intro/outro not counted)")
+    return [story[n - 1] for n in numbers]
+
+
+def _line_up(ids, to, target):
+    """Moves that put the scenes next to the target, in the given order."""
+    return [{"op": "move", "scene_id": ids[0], "to": to, "target_scene_id": target}] + [
+        {"op": "move", "scene_id": b, "to": "after", "target_scene_id": a} for a, b in zip(ids, ids[1:])]
+
+
+def _swap_places(story, scenes):
+    a, b = sorted(story.index(x) for x in scenes)
+    ids = [x["scene_id"] for x in story]
+    back = _line_up([ids[a]], "after", ids[b - 1]) if b - a > 1 else []
+    return _line_up([ids[b]], "before", ids[a]) + back
+
+
+def _parse_caption(text, plan):
+    """'4. sahneye "Gece Pazarı" yaz', '4. sahneye başlık ekle: Gece Pazarı': the words to show keep
+    their own spelling, only the rest of the sentence is folded."""
+    m = re.search(r'["“”«]([^"“”«»]+)["“”»]', text) or re.search(r":\s*(\S.*)$", text)
+    if not m:
+        return None
+    s = _with_hashes(_plain(text[:m.start()] + " " + text[m.end():]))
+    s = " ".join(w for w in s.split() if w not in FILLER)
+    for n, rx in enumerate(CAPTION):
+        c = re.fullmatch(rx, s)
+        scenes = _named_scenes(c[2] if n else c[1], plan) if c else None
+        if scenes:
+            style = "price" if c[1 if n else 2] else "title"
+            return [{"op": "set_caption", "scene_id": x["scene_id"], "text": m[1].strip(), "style": style}
+                    for x in scenes]
+    return None
+
+
+def _parse_extras(s, plan):
+    """Places, "shorter by", effects and titles of scenes named by number: patches or None."""
+    s = " ".join(w for w in s.split() if w not in FILLER)
+    effect_of = lambda words: next((e for e, rx in EFFECT_WORDS if re.fullmatch(rx, words or "")), None)
+    for rx in TRIM_SCENE_BY:
+        m = re.fullmatch(rx, s)
+        scenes = _named_scenes(m[1], plan) if m else None
+        if scenes:
+            return [{"op": "trim", "scene_id": x["scene_id"],
+                     "duration": round(max(0.1, _length(x) - _seconds(*m.groups()[1:])), 2)} for x in scenes]
+    for n, rx in enumerate(MOVE_NEXT_TO):
+        m = re.fullmatch(rx, s)
+        if m:
+            side, target = (m[2], m[3]) if n else (m[3], m[2])
+            scenes, target = _named_scenes(m[1], plan), _named_scenes(target, plan)
+            if scenes and target and len(target) == 1 and target[0] not in scenes:
+                before = side.startswith(("on", "before"))
+                return _line_up([x["scene_id"] for x in scenes], "before" if before else "after",
+                                target[0]["scene_id"])
+    m = re.fullmatch(rf"(.*{SCENE}) (?:yerini|yerlerini|sirasini) degistir{ASK}|swap (.*{SCENE}.*)", s)
+    scenes = _named_scenes(m[1] or m[2], plan) if m else None
+    if scenes and len(scenes) == 2:
+        return _swap_places(_story(plan), scenes)
+    m, en = re.fullmatch(EFFECT_OFF, s), re.fullmatch(EFFECT_OFF_EN, s)
+    if m or en:
+        subject, words, what = (m[1], m[2], m[3]) if m else (en[3], en[1], en[2])
+        scenes, effect = _named_scenes(subject, plan), effect_of(words)
+        if scenes and not what.startswith("ef") and not words:
+            return [{"op": "set_caption", "scene_id": x["scene_id"]} for x in scenes]
+        if scenes and what.startswith("ef") and (effect or not words):
+            return [{"op": "set_effect", "scene_id": x["scene_id"], "effect": e, "enabled": False}
+                    for x in scenes for e in ([effect] if effect else x.get("effects") or [])]
+    for rx in (*EFFECT_ON, EFFECT_ON_EN):
+        m = re.fullmatch(rx, s)
+        if m:
+            subject, words = (m[2], m[1]) if rx == EFFECT_ON_EN else (m[1], m[2])
+            effect, scenes = effect_of({"ses": "bozuk ses"}.get(words, words.strip())), _named_scenes(subject, plan)
+            if effect and scenes:
+                return [{"op": "set_effect", "scene_id": x["scene_id"], "effect": effect, "enabled": True}
+                        for x in scenes]
+    return None
+
+
+def _plain(text):
+    """A request folded, without politeness, quotes and double spaces."""
     s = re.sub(r"(\d)['’]y?[iu]\b", r"\1", _fold(text))  # "sahne 3'ü"
     s = re.sub(r"['’`\"“”]", "", s).strip(" .!?")
     s = re.sub(r"^(?:lutfen|please|can you|could you)\b,?|,? (?:lutfen|please)$", "", s).strip()
-    s = " ".join(re.sub(r",(?!\d)", " ve ", s).split())
+    s = re.sub(r"(\d\.)(?=[a-z])", r"\1 ", s)  # "3.sahneyi"
+    return " ".join(re.sub(r",(?!\d)", " ve ", s).split())
+
+
+def _with_hashes(s):
+    """Every way to write a scene number ("3.", "3uncu", "3rd", "ucuncu", "third") becomes "#3"."""
+    s = re.sub(r"(\d+)(?:\.(?!\d)|(?:[iu]?nc[iu]|st|nd|rd|th)\b)", r"#\1", s)
+    words = s.split()
+    return " ".join(f"#{ORDINALS[w]}" if w in ORDINALS and not (w == "second" and prev[-1:].isdigit()) else w
+                    for prev, w in zip([""] + words, words))  # "3 second" is a length
+
+
+def parse_request(text, plan, ctx):
+    """(patches, note) for a request that is understood completely, else None (ask the AI). The
+    note is a [tr, en] remark or None. EditError: understood, but there is nothing to do."""
+    found = _parse_caption(text, plan)
+    if found:
+        return found, None
+    s = _plain(text)
+    for rx, hint in ELSEWHERE:
+        if re.fullmatch(rx, s):
+            raise EditError(*hint)
     for rx in SHORTEN_VIDEO:
         m = re.fullmatch(rx, s)
         if m:
             return _shorten_video(plan, _seconds(*m.groups()), ctx)
-    # "3.", "3uncu", "3rd", "ucuncu", "third" -> "#3"
-    s = re.sub(r"(\d+)(?:\.(?!\d)|(?:[iu]?nc[iu]|st|nd|rd|th)\b)", r"#\1", s)
-    words = s.split()
-    s = " ".join(f"#{ORDINALS[w]}" if w in ORDINALS and not (w == "second" and prev[-1:].isdigit()) else w
-                 for prev, w in zip([""] + words, words))  # "3 second" is a length
+    for rx in SHORTEN_VIDEO_BY:
+        m = re.fullmatch(rx, s)
+        if m:
+            return _shorten_video(plan, _total(plan) - _seconds(*m.groups()), ctx)
+    if re.fullmatch(HALVE_VIDEO, s):
+        return _shorten_video(plan, _total(plan) / 2, ctx)
+    s = _with_hashes(s)
+    found = _parse_extras(s, plan)
+    if found is not None:
+        return found, None
     action = seconds = extra = None
     for rx in TRIM_SCENE:
         m = re.fullmatch(rx, s)
