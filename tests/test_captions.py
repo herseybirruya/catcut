@@ -70,6 +70,8 @@ def test_a_spoken_price_is_offered(plan):
     ("sadece 12,5 euro", "12,5 euro"), ("$20 ödedik", "$20"), ("20₺ tuttu", "20₺"),
     ("günlük üç yüz baht", "300 baht"), ("Yüz elli liraya aldık", "150 lira"), ("bin iki yüz dolar", "1.200 dolar"),
     ("iki bin beş yüz on lira", "2.510 lira"), ("bir lira", "1 lira"), ("yüzü asıktı, lira yoktu", ""),
-    ("3 gün 2 gece", ""), ("5 bahçe gezdik", ""), ("10 TL'ye aldık", "10 TL")])
+    ("3 gün 2 gece", ""), ("5 bahçe gezdik", ""), ("10 TL'ye aldık", "10 TL"),
+    ("50 european people", ""), ("iki buçuk lira", "2,5 lira"), ("iki buçuk bin baht", "2.500 baht"),
+    ("onbeş baht", "15 baht"), ("ikiyüz elli baht", "250 baht"), ("yüz euroya aldık", "100 euro")])
 def test_price_words(said, price):
     assert ui_server._price_said(said) == price

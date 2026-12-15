@@ -703,25 +703,28 @@ def _clean_caption(raw):
 
 _WORD_NUM = {w: n for n, w in enumerate("sıfır bir iki üç dört beş altı yedi sekiz dokuz".split())} | {
     w: n * 10 for n, w in enumerate("on yirmi otuz kırk elli altmış yetmiş seksen doksan".split(), 1)}
-_NUM_WORDS_RE = re.compile(rf"\b(?:(?:{'|'.join(_WORD_NUM)}|yüz|bin)\b\s?)+", re.I)
+_NUM_WORDS_RE = re.compile(rf"\b(?:(?:{'|'.join(_WORD_NUM)}|buçuk|yüz|bin)\s?)+\b\s?", re.I)  # also "onbeş"
+_NUM_WORD_RE = re.compile("|".join([*_WORD_NUM, "buçuk", "yüz", "bin"]))
 
 
 def _digits(m):
     """Regex callback: spoken Turkish number ("iki bin beş yüz ") -> "2.500 "."""
     total = part = 0
-    for w in m.group(0).replace("İ", "i").replace("I", "ı").lower().split():
+    for w in _NUM_WORD_RE.findall(m.group(0).replace("İ", "i").replace("I", "ı").lower()):
         if w == "bin":
-            total, part = total + (part or 1) * 1000, 0
+            total, part = total + int((part or 1) * 1000), 0
+        elif w == "buçuk":
+            part += 0.5
         elif w == "yüz":
             part = (part or 1) * 100
         else:
             part += _WORD_NUM.get(w, 0)
-    return f"{total + part:,} ".replace(",", ".")
+    return f"{total + part:,} ".translate({44: ".", 46: ","})
 
 
 _NUM = r"\d[\d.,]*(?:\s(?:bin|milyon))?"
 _PRICE_RE = re.compile(rf"([$€₺£฿]\s?\d[\d.,]*\d|[$€₺£฿]\s?\d|{_NUM}\s?[$€₺£฿]|{_NUM}\s"
-                       r"(?:baht(?!iyar)|dolar|euro|avro|lira|tl\b|sterlin|rupi|dong|yen\b|won\b))", re.I)
+                       r"(?:baht(?!iyar)|dolar|euro(?!p)|avro|lira|tl\b|sterlin|rupi|dong|yen\b|won\b))", re.I)
 
 
 def _price_said(text):
