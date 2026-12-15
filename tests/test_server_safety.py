@@ -1,0 +1,129 @@
+"""ui_server.py guards: nothing the user made is overwritten without a way back, and the
+local server only answers local pages."""
+import json
+import sys
+import threading
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import ui_server  # noqa: E402
+
+
+@pytest.fixture
+def ws(tmp_path, monkeypatch):
+    w = tmp_path / "workspace"
+    (w / "outputs").mkdir(parents=True)
+    for name, path in {"WORKSPACE": w, "OUTPUTS_DIR": w / "outputs",
+                       "MEDIA_INDEX": w / "media_index.json", "KEY_SHOTS": w / "key_shots.json",
+                       "EDIT_PLAN": w / "edit_plan.json", "EDIT_PLAN_BAK": w / "edit_plan.bak.json",
+                       "SETTINGS_FILE": tmp_path / "settings.json"}.items():
+        monkeypatch.setattr(ui_server, name, path)
+    (tmp_path / "settings.json").write_text("{}", encoding="utf-8")
+    monkeypatch.setattr(ui_server, "PENDING_BATCH", False)
+    started = []
+    monkeypatch.setattr(ui_server, "_start_process", lambda cmd, mode, folder=None: started.append(mode))
+    monkeypatch.setattr(ui_server, "_test_started", started, raising=False)
+    return w
+
+
+client = TestClient(ui_server.app)
+
+
+# ---- only local pages may talk to the server (DNS rebinding) --------------------------
+
+def test_get_from_a_foreign_host_is_refused(ws):
+    assert client.get("/api/settings", headers={"host": "evil.example:8000"}).status_code == 403
+    assert client.get("/api/settings").status_code == 200
+
+
+def test_post_from_a_foreign_origin_is_refused(ws):
+    r = client.post("/api/settings", json={}, headers={"origin": "http://evil.example"})
+    assert r.status_code == 403
+
+
+def test_intro_setting_cannot_be_used_to_read_any_file(ws, tmp_path):
+    secret = tmp_path / ".env"
+    secret.write_text("GEMINI_API_KEY=x", encoding="utf-8")
+    ui_server.SETTINGS_FILE.write_text(json.dumps({"intro": {"file_path": str(secret)}}), encoding="utf-8")
+    assert client.get("/api/proxy/intro").status_code == 404
+
+
+# ---- Generate Draft keeps the hand-edited cut reachable through Undo ------------------
+
+def test_generate_draft_backs_up_the_current_plan(ws, tmp_path, monkeypatch):
+    ui_server.EDIT_PLAN.write_text('{"chapters": ["hand-edited"]}', encoding="utf-8")
+    ui_server.EDIT_PLAN_BAK.write_text('{"chapters": ["older"]}', encoding="utf-8")
+    monkeypatch.setattr(ui_server, "PENDING_BATCH", True)
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    r = client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(raw)})
+    assert r.status_code == 200, r.text
+    assert json.loads(ui_server.EDIT_PLAN_BAK.read_text(encoding="utf-8")) == {"chapters": ["hand-edited"]}
+    assert ui_server.PENDING_BATCH is False
+    assert ui_server._test_started == ["cinematic_vlog"]
+
+
+def test_render_jobs_wait_for_a_running_reel_or_kit_job(ws, tmp_path):
+    raw = tmp_path / "raw"
+    raw.mkdir()
+    ui_server.EDIT_PLAN.write_text('{"chapters": []}', encoding="utf-8")
+    ui_server.MEDIA_INDEX.write_text('{"clips": {}}', encoding="utf-8")
+    with ui_server.REELS_LOCK:  # a reel render is reading outputs/final_draft.mp4
+        assert client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(raw)}).status_code == 409
+        assert client.post("/api/rerender", json={"excluded": [], "final": False}).status_code == 409
+    assert ui_server._test_started == []
+
+
+# ---- starred shots survive a moment when the index cannot be read ---------------------
+
+def test_key_shots_are_not_wiped_when_the_index_is_unreadable(ws):
+    ui_server.KEY_SHOTS.write_text('{"key_shots": {"abc": {"placement": "hook"}}}', encoding="utf-8")
+    ui_server.MEDIA_INDEX.write_text('{"clips": {"abc": {"pa', encoding="utf-8")  # half-written
+    r = client.post("/api/key-shots", json={"key_shots": [{"clip_id": "abc", "placement": "hook"}]})
+    assert r.status_code == 409
+    assert "abc" in json.loads(ui_server.KEY_SHOTS.read_text(encoding="utf-8"))["key_shots"]
+
+
+# ---- two requests at once never lose an update ---------------------------------------
+
+def test_concurrent_settings_updates_all_land(ws):
+    errors = []
+
+    def save(i):
+        try:
+            ui_server.update_settings({f"k{i}": i})
+        except Exception as e:  # noqa: BLE001
+            errors.append(e)
+
+    threads = [threading.Thread(target=save, args=(i,)) for i in range(40)]
+    for t in threads:
+        t.start()
+    for t in threads:
+        t.join()
+    assert not errors
+    saved = json.loads(ui_server.SETTINGS_FILE.read_text(encoding="utf-8"))
+    assert saved == {f"k{i}": i for i in range(40)}
+
+
+# ---- New Project is all-or-nothing ---------------------------------------------------
+
+def test_new_project_rolls_back_when_a_file_is_locked(ws, monkeypatch):
+    ui_server.MEDIA_INDEX.write_text('{"clips": {}}', encoding="utf-8")
+    ui_server.EDIT_PLAN.write_text('{"chapters": []}', encoding="utf-8")
+    (ws / "outputs" / "final_4k.mp4").write_bytes(b"render")
+    real = ui_server.os.rename
+
+    def rename(src, dst):
+        if Path(src).name == "outputs" and Path(src).parent == ws:
+            raise PermissionError("in use by the video player")  # Windows, file still open
+        return real(src, dst)
+
+    monkeypatch.setattr(ui_server.os, "rename", rename)
+    r = client.post("/api/project/reset", json={})
+    assert r.status_code == 409
+    assert ui_server.MEDIA_INDEX.is_file() and ui_server.EDIT_PLAN.is_file()
+    assert (ws / "outputs" / "final_4k.mp4").read_bytes() == b"render"
+    assert not (ws / "archive").exists() or not any((ws / "archive").iterdir())

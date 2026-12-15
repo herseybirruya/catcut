@@ -5,6 +5,7 @@ modes/*.json and workspace/outputs/. Contains no pipeline logic.
 Run: python start.py   (or: python ui_server.py)   (http://127.0.0.1:8000)
 """
 import asyncio
+import functools
 import json
 import os
 import re
@@ -64,17 +65,18 @@ def _hostname(value, is_url):
 
 
 class LocalOriginGuard:
-    """Pure ASGI middleware (keeps SSE streaming untouched): rejects POST/PUT/PATCH/DELETE
-    with 403 unless Host is local and any Origin / Referer header is local too."""
+    """Pure ASGI middleware (keeps SSE streaming untouched): rejects every request whose Host
+    is not local (a DNS-rebinding page could otherwise GET the user's footage, transcripts
+    and settings), and POST/PUT/PATCH/DELETE whose Origin / Referer is not local either."""
 
     def __init__(self, app):
         self.app = app
 
     async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and scope["method"].upper() in UNSAFE_METHODS:
+        if scope["type"] == "http":
             headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
             ok = _hostname(headers.get("host", ""), False) in LOCAL_HOSTS
-            for name in ("origin", "referer"):
+            for name in ("origin", "referer") if scope["method"].upper() in UNSAFE_METHODS else ():
                 if ok and name in headers:
                     ok = _hostname(headers[name], True) in LOCAL_HOSTS
             if not ok:
@@ -85,6 +87,18 @@ class LocalOriginGuard:
 
 
 app.add_middleware(LocalOriginGuard)
+
+# Sync endpoints run in a thread pool: two requests at once (double click, drag + split)
+# would both read the same plan and the second write would silently drop the first edit.
+PLAN_LOCK = threading.RLock()
+
+
+def _locked(fn):
+    @functools.wraps(fn)
+    def wrapper(*args, **kwargs):
+        with PLAN_LOCK:
+            return fn(*args, **kwargs)
+    return wrapper
 
 
 # --------------------------------------------------------------------------
@@ -328,6 +342,7 @@ def get_settings():
 
 
 @app.post("/api/settings")
+@_locked
 def update_settings(patch: dict = Body(...)):
     """Deep-merge a partial settings object; unknown keys are preserved."""
     current = read_json(SETTINGS_FILE)
@@ -339,6 +354,7 @@ def update_settings(patch: dict = Body(...)):
 
 
 @app.post("/api/run")
+@_locked
 def run_pipeline(payload: dict = Body(...)):
     mode = str(payload.get("mode", "")).strip()
     folder = str(payload.get("input_folder", "")).strip()
@@ -357,6 +373,11 @@ def run_pipeline(payload: dict = Body(...)):
         if RUN.status != "running":  # never rewrite settings under a running job
             update_settings({"ai_director": {"target_length": length}})
 
+    _need_free_outputs()
+    global PENDING_BATCH
+    if RUN.status != "running" and EDIT_PLAN.is_file():
+        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # ai_director overwrites the plan: Undo -> this cut
+        PENDING_BATCH = False
     cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--input", str(folder_path)]
     _start_process(cmd, mode, str(folder_path))
     return {"started": True, **RUN.info()}
@@ -483,10 +504,14 @@ def get_clips():
 
 
 @app.post("/api/key-shots")
+@_locked
 def save_key_shots(payload: dict = Body(...)):
     """Body: {"key_shots": [{"clip_id": "...", "placement": "auto|hook|outro"}, ...]}
     Replaces the whole starred set."""
     known = _read_or(MEDIA_INDEX, {}).get("clips", {})
+    if payload.get("key_shots") and not known:  # index unreadable right now: keep the stars
+        raise HTTPException(409, "media_index.json okunamadı, tekrar dene / could not read "
+                                 "media_index.json, try again")
     shots = {}
     for item in payload.get("key_shots", []):
         cid = str(item.get("clip_id", ""))
@@ -771,6 +796,7 @@ def scene_effect_preview_file(name: str):
 
 
 @app.post("/api/scene-edit")
+@_locked
 def scene_edit(payload: dict = Body(...)):
     """Body: {chapter_idx, scene_idx, scene_id?, clip_start?, clip_end?,
     cut_range?: [a, b] (absolute raw-clip seconds), overlays?: [...],
@@ -783,6 +809,8 @@ def scene_edit(payload: dict = Body(...)):
         raise HTTPException(500, f"Missing interpreter: {PYTHON}")
     if RUN.info()["status"] == "running":
         raise HTTPException(409, "A run is already in progress")
+    if payload.get("render_now"):
+        _need_free_outputs()
     if not EDIT_PLAN.is_file():
         raise HTTPException(400, "No edit plan yet")
     try:
@@ -898,6 +926,7 @@ def scene_edit(payload: dict = Body(...)):
 
 
 @app.post("/api/scene-split")
+@_locked
 def scene_split(payload: dict = Body(...)):
     """Body: {chapter_idx, scene_idx, scene_id?, split_sec} (split_sec = absolute raw-clip seconds).
     Non-destructive: [start, end] -> [start, split] + [split, end], >= 0.5s each side.
@@ -983,6 +1012,7 @@ def _check_idle_and_plan():
 
 
 @app.post("/api/scene-move")
+@_locked
 def scene_move(payload: dict = Body(...)):
     """Body: {chapter_idx, scene_idx, scene_id?, direction: "before"|"after"}.
     Moves the scene ONE slot earlier/later. At a chapter edge it crosses into the
@@ -1029,6 +1059,7 @@ def scene_move(payload: dict = Body(...)):
 
 
 @app.post("/api/scene-reorder")
+@_locked
 def scene_reorder(payload: dict = Body(...)):
     """Body: {from_chapter, from_scene, to_chapter, to_scene, from_scene_id?}.
     Indices are positions in edit_plan.json. The scene ends up at index `to_scene`
@@ -1149,6 +1180,7 @@ def can_undo():
 
 
 @app.post("/api/undo-plan")
+@_locked
 def undo_plan():
     """Restore edit_plan.bak.json -> edit_plan.json and run the fast renderer."""
     if not EDIT_PLAN_BAK.is_file():
@@ -1157,6 +1189,7 @@ def undo_plan():
         raise HTTPException(500, f"Missing interpreter: {PYTHON}")
     if RUN.info()["status"] == "running":
         raise HTTPException(409, "A run is already in progress")
+    _need_free_outputs()
     global PENDING_BATCH
     PENDING_BATCH = False
     os.replace(EDIT_PLAN_BAK, EDIT_PLAN)
@@ -1165,6 +1198,7 @@ def undo_plan():
 
 
 @app.post("/api/rerender")
+@_locked
 def rerender(payload: dict = Body(...)):
     """Body: {"excluded": [scene_id, ...], "final": bool}. Runs ONLY the renderer stage."""
     global PENDING_BATCH
@@ -1176,6 +1210,7 @@ def rerender(payload: dict = Body(...)):
         raise HTTPException(400, "No edit plan yet - generate a draft first")
     if RUN.info()["status"] == "running":
         raise HTTPException(409, "A run is already in progress")
+    _need_free_outputs()
     if excluded:
         try:
             plan = read_json(EDIT_PLAN)
@@ -1206,6 +1241,7 @@ RETRY_AI_BLOCKS = ("ai_director", "renderer")
 
 
 @app.post("/api/retry-ai-edit")
+@_locked
 def retry_ai_edit(payload: dict = Body(default={})):
     """"🔄 Retry AI Edit": re-run ONLY ai_director -> renderer on the cached media_index.json
     (no proxies, transcription or tagging; media_index.json is never rewritten). The current
@@ -1215,6 +1251,7 @@ def retry_ai_edit(payload: dict = Body(default={})):
         raise HTTPException(500, f"Missing interpreter: {PYTHON}")
     if RUN.info()["status"] == "running":
         raise HTTPException(409, "A run is already in progress")
+    _need_free_outputs()
     clips = _read_or(MEDIA_INDEX, {}).get("clips") or {}
     if not clips:
         raise HTTPException(400, "media_index.json bulunamadı / boş - önce bir taslak oluştur "
@@ -1380,6 +1417,9 @@ def download_video(filename: str):
     return FileResponse(path, media_type="video/mp4", filename=f"{slug}_{path.name}" if slug else path.name)
 
 
+CLIP_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".webm"}  # never serve settings.json / .env as a "clip"
+
+
 def _resolve_clip_file(clip_id):
     """clip_id -> playable file: proxy, else original; intro/outro from settings."""
     candidates = []
@@ -1394,7 +1434,7 @@ def _resolve_clip_file(clip_id):
             p = Path(cand).expanduser()
             if not p.is_absolute():
                 p = ROOT / p
-            if p.is_file():
+            if p.is_file() and p.suffix.lower() in CLIP_EXTS:
                 return p
     raise HTTPException(404, "Clip file not found")
 
@@ -1452,6 +1492,13 @@ def get_thumbnail(filename: str):
 def get_reel_file(filename: str, request: Request):
     path = _safe_media(REELS_DIR, filename, (".mp4",))
     return _ranged_response(path, request)  # honors HTTP Range -> seekable <video>
+
+
+def _need_free_outputs():
+    """Renders rewrite outputs/: refuse while a reel or publish-kit job is still reading it."""
+    if KIT_LOCK.locked() or REELS_LOCK.locked():
+        raise HTTPException(409, "Reels / yayın paketi işi çalışıyor, bitmesini bekle / "
+                                 "A Reels or publish-kit job is running, wait for it")
 
 
 def _need_idle():
@@ -1791,7 +1838,8 @@ def capture_frame_route(payload: dict = Body(...)):
         raise HTTPException(400, "timestamp_sec required / geçersiz zaman")
     try:
         from blocks import publish_kit
-        res = publish_kit.capture_thumbnail_frame(WORKSPACE, ts)
+        with KIT_LOCK:  # serialised with kit generation: both rewrite publish_kit.json
+            res = publish_kit.capture_thumbnail_frame(WORKSPACE, ts)
     except Exception as e:
         raise HTTPException(500, f"Kare yakalanamadı / Capture failed: {e}")
     if not res.get("ok"):
@@ -1811,8 +1859,9 @@ def design_thumbnail_route(payload: dict = Body(...)):
         raise HTTPException(400, "frame_filename required")
     try:
         from blocks import publish_kit
-        res = publish_kit.design_thumbnail(WORKSPACE, frame, payload.get("overlay_text") or "", mode,
-                                           settings=_read_or(SETTINGS_FILE, {}))
+        with KIT_LOCK:
+            res = publish_kit.design_thumbnail(WORKSPACE, frame, payload.get("overlay_text") or "", mode,
+                                               settings=_read_or(SETTINGS_FILE, {}))
     except Exception as e:
         raise HTTPException(500, f"Kapak tasarlanamadı / Design failed: {e}")
     if not res.get("ok"):
@@ -2026,7 +2075,7 @@ def reset_project(payload: dict = Body(default={})):
 
         archive = _new_archive_dir()  # named after the project: resolve before the index moves
         proxy_maker.stash_clips(WORKSPACE, _read_or(MEDIA_INDEX, {}).get("clips", {}))
-        moved, moved_bytes, skipped = 0, 0, []
+        moved, moved_bytes, skipped, done = 0, 0, [], []
         for name in (*ARCHIVE_ITEMS, *TEMP_DIRS):
             target = WORKSPACE / name
             if not (target.exists() or target.is_symlink()):
@@ -2046,9 +2095,16 @@ def reset_project(payload: dict = Body(default={})):
                     continue  # nothing rendered yet
                 n, b = _tree_size(target)
                 archive.mkdir(parents=True, exist_ok=True)
-                shutil.move(str(target), str(archive / name))
+                # rename, not shutil.move: no copy+delete fallback that could stop half-way
+                os.rename(target, archive / name)
+                done.append(name)
             except OSError as e:
-                raise HTTPException(500, f"Arşivlenemedi / Could not archive {name}: {e}")
+                for back in done:  # a file is in use (Windows: the player): put everything back
+                    os.rename(archive / back, WORKSPACE / back)
+                shutil.rmtree(archive, ignore_errors=True)
+                raise HTTPException(409, f"Arşivlenemedi, hiçbir şey değişmedi (bir dosya kullanımda "
+                                         f"olabilir) / Could not archive {name}, nothing was changed "
+                                         f"(a file may be in use): {e}")
             moved, moved_bytes = moved + n, moved_bytes + b
         OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
         PENDING_BATCH = False
