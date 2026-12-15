@@ -1422,14 +1422,15 @@ def rerender(payload: dict = Body(...)):
     return {"started": True, "final": final, **RUN.info()}
 
 
-RETRY_AI_BLOCKS = ("ai_director", "renderer")
+# media_tagger only sends clips without tags (the first run may have had no API key yet)
+RETRY_AI_BLOCKS = ("media_tagger", "ai_director", "renderer")
 
 
 @app.post("/api/retry-ai-edit")
 @_locked
 def retry_ai_edit(payload: dict = Body(default={})):
-    """"🔄 Retry AI Edit": re-run ONLY ai_director -> renderer on the cached media_index.json
-    (no proxies, transcription or tagging; tags and transcripts are never rewritten). The current
+    """"🔄 Retry AI Edit": re-run ONLY media_tagger -> ai_director -> renderer on the cached
+    media_index.json (no proxies or transcription; existing tags are never rewritten). The current
     plan is backed up first, so Undo brings the previous (fallback) cut back."""
     global PENDING_BATCH
     if not PYTHON.exists():

@@ -150,3 +150,17 @@ def test_clear_rejects_unknown_target_and_running_job(ws, monkeypatch):
     monkeypatch.setattr(ui_server.RUN, "status", "running")
     assert c.post("/api/cache/clear", json={"what": "proxies"}).status_code == 409
     assert (ws / "proxies" / "abc1234567_360p30.mp4").exists()
+
+
+def test_retry_ai_tags_the_clips_first(tmp_path, monkeypatch):
+    """The first run may have had no API key: its clips are still untagged."""
+    import json
+    (tmp_path / "media_index.json").write_text(json.dumps({"clips": {"a": {"duration": 3}}}), encoding="utf-8")
+    monkeypatch.setattr(ui_server, "MEDIA_INDEX", tmp_path / "media_index.json")
+    monkeypatch.setattr(ui_server, "EDIT_PLAN", tmp_path / "edit_plan.json")
+    monkeypatch.setattr(ui_server, "PYTHON", Path(sys.executable))
+    started = []
+    monkeypatch.setattr(ui_server, "_start_process", lambda cmd, *a: started.append(cmd))
+    r = TestClient(ui_server.app).post("/api/retry-ai-edit", json={"mode": "peaceful_ride"})
+    assert r.status_code == 200, r.text
+    assert started[0][started[0].index("--only") + 1] == "media_tagger,ai_director,renderer"
