@@ -1054,9 +1054,9 @@ const L = {
   job_cancel: ["✕ İptal Et", "✕ Cancel"], job_cancel_t: ["Çalışan işlemi durdur", "Stop the running job"],
   job_cancelled: ["İşlem iptal edildi", "Job cancelled"],
   job_cancel_none: ["Çalışan işlem yok / No job running", "No job running / Çalışan işlem yok"],
-  job_err: ["İşlem hata ile bitti — log'a bak", "The job failed — check the log"],
+  job_err: ["İşlem hata ile bitti — Kayıtlar'a bak", "The job failed — check the log"],
   toast_undo: ["Önceki plan geri yükleniyor, render başlatıldı...", "Restoring previous plan, render started..."], toast_4k: ["4K final render başlatıldı...", "4K final render started..."],
-  toast_fast: ["Hızlı render başlatıldı...", "Fast render started..."], toast_render: ["Render başlatıldı...", "Render started..."],
+  toast_run: ["Taslak hazırlanıyor...", "Making the draft..."], toast_fast: ["Hızlı render başlatıldı...", "Fast render started..."], toast_render: ["Render başlatıldı...", "Render started..."],
   done_4k: ["4K final render tamamlandı", "4K final render complete"], done_render: ["Render tamamlandı", "Render complete"], watch: ["Videoyu İzle ↑", "Watch Video ↑"],
   confirm_4k: ["4K Final Render orijinal 4K dosyaları kullanır ve taslaktan çok daha uzun sürer (videonun uzunluğuna göre dakikalar ya da saatler). Devam edilsin mi?\n\nAyarların değişmez.", "4K Final Render uses the original 4K files and takes much longer than a draft (minutes to hours, depending on the length). Continue?\n\nYour settings are not changed."],
   pub_h: ["Yayınla & Reels", "Publish & Reels"],
@@ -1226,12 +1226,12 @@ function oneLang(msg) {
 async function api(path, opts = {}) {
   const res = await fetch(path, opts);
   if (!res.ok) {
-    let msg = res.statusText;
+    let msg = res.statusText, told = false;
     try {
       const d = (await res.json()).detail;
-      if (d) msg = typeof d === "string" ? oneLang(d) : JSON.stringify(d);
+      if (d) told = true, msg = typeof d === "string" ? oneLang(d) : JSON.stringify(d);
     } catch {}
-    throw new Error(`${msg} (HTTP ${res.status})`);
+    throw new Error(told ? msg : `${msg} (HTTP ${res.status})`);
   }
   return res.json();
 }
@@ -1452,6 +1452,20 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape" && settings
 $("mkey-save").addEventListener("click", async () => {
   const inp = $("mapikey"), key = inp.value.trim();
   if (!key) { toast(t("key_empty")); return; }
+// What a render lost or why a job stopped (renderer / block errors, English in the log).
+const RUN_TR = [
+  [/^No speech-to-text engine found.*/, "Konuşmayı yazıya çeviren program kurulu değil. Uygulamayı kapat, README'deki kurulum adımını (requirements.txt) yeniden çalıştır."],
+  [/.*(No space left on device|not enough space on the disk|Diskte yeterli yer yok).*/i, "Diskte yer kalmadı. Yer açıp yeniden dene; Ayarlar'daki disk bölümü eski dosyaları siler."],
+  [/.*FFmpeg\/ffprobe not found.*/i, "FFmpeg bulunamadı. Kurup yeniden dene."],
+  [/.*no edit_plan\.json.*/, "Henüz kurgu yok: önce Taslak Oluştur'a bas."],
+  [/^WARNING: rendered without: /, "Video hazır ama şunlar eksik: "], [/^FAILED: /, "Şunlar hazırlanamadı: "],
+  [/meme after (\S+)/g, "$1 sonrası meme"], [/sound effect on (\S+?)(?=;|$)/g, "$1 ses efekti"], [/image meme on (\S+?)(?=;|$)/g, "$1 resimli meme"],
+  [/B-roll overlays on (\S+?)(?=;|$)/g, "$1 üstündeki görüntüler"], [/effects on (\S+?)(?=;|$)/g, "$1 efektleri"],
+  [/music in chapter (\d+)/g, "Bölüm $1 müziği"], [/loudness normalization of chapter (\d+)/g, "Bölüm $1 ses seviyesi ayarı"],
+  [/(\S+) assembly \(the previous \S+ is kept\)/, "$1 birleştirilemedi (önceki duruyor)"], [/(\S+) not updated \((\d+)\/(\d+) chapter\(s\).*/, "$1 yenilenmedi ($3 bölümden $2 tanesi hazır; önceki duruyor)"],
+  [/\bchapter (\d+)/g, "Bölüm $1"], [/\bscene (\S+) \(\w+\)/g, "sahne $1"],
+];
+const sayRun = (n) => LANG === "en" ? n : RUN_TR.reduce((s, [re, tr]) => s.replace(re, tr), n);
   $("mkey-save").disabled = true;
   try {
     const r = await post("/api/save-api-key", { key, provider: "music" });
@@ -1532,7 +1546,7 @@ function renderProgress(st) {
   if (o || nt) {
     const clock = fmtTime(st.elapsed != null ? st.elapsed : 0);
     $("done-txt").innerHTML = (o ? esc(t("done_sum", clock, "@@F@@", fmtSize(o.size))).replace("@@F@@", `<code>${esc(o.name)}</code>`) : "")
-      + (o && st.project_stats ? " · " + esc(st.project_stats) : "") + (nt ? `${o ? "<br>" : ""}⚠️ ${esc(nt)}` : "");
+      + (o && st.project_stats ? " · " + esc(st.project_stats) : "") + (nt ? `${o ? "<br>" : ""}⚠️ ${esc(sayRun(nt))}` : "");
   }
 }
 function renderStatus(st) {
@@ -1566,7 +1580,7 @@ async function pollStatus() {
 
 async function startJob(path, body) {
   $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
-  toast(path === "/api/undo-plan" ? t("toast_undo") : path === "/api/retry-ai-edit" ? t("aw_retry_start") : body && body.final ? t("toast_4k") : path === "/api/rerender" || path === "/api/scene-edit" ? t("toast_fast") : t("toast_render"), "info");
+  toast(path === "/api/run" ? t("toast_run") : path === "/api/undo-plan" ? t("toast_undo") : path === "/api/retry-ai-edit" ? t("aw_retry_start") : body && body.final ? t("toast_4k") : path === "/api/rerender" || path === "/api/scene-edit" ? t("toast_fast") : t("toast_render"), "info");
   const r = await post(path, body);
   if (r && r.archived_id) { await resetUiState(); loadProjects(); toast(t("pj_switched"), "info", { ms: 12000 }); }   // another folder: the old project is in the archive now
   lastStatus = "running";

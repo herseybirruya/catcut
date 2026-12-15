@@ -279,3 +279,18 @@ def test_a_stream_never_mixes_two_versions_of_a_video(tmp_path):
     assert next(stream) == b"old "
     video.write_bytes(b"a longer new one")
     assert list(stream) == []
+
+
+def test_a_failed_job_says_why():
+    run = ui_server.RunState()
+    run.status = "running"
+    run.append("[transcriber] 2 clip(s) to transcribe")
+    run.append("Traceback (most recent call last):")
+    run.append('  File "x.py", line 3, in run')
+    run.append("RuntimeError: [transcriber] No speech-to-text engine found. Install it")
+    run.append("[ui] process finished with exit code 1")
+    assert run.info()["notice"] is None  # only once the job is over
+    run.status = "error"
+    assert run.info()["notice"] == "No speech-to-text engine found. Install it"
+    run.notice = "chapter 1"  # a block's own summary is better than the traceback
+    assert run.info()["notice"] == "chapter 1"
