@@ -7,6 +7,7 @@ Run: python start.py   (or: python ui_server.py)   (http://127.0.0.1:8000)
 import asyncio
 import contextlib
 import functools
+import hashlib
 import json
 import os
 import re
@@ -321,7 +322,7 @@ def _pump(proc, mode, look, sound):
             # it ended before a new plan: Undo leads where it led before, not to this same plan
             _restore_backup()
         elif mode not in ("rerender", "render_final") and _pending():
-            _set_state(unseen_plan=EDIT_PLAN.stat().st_mtime_ns)
+            _set_state(unseen_plan=_plan_mark())
         with RUN.lock:
             cancelled = RUN.cancelled
             RUN.exit_code = code
@@ -421,7 +422,7 @@ def update_settings(patch: dict = Body(...)):
 # look           colour look chosen for this project (written when it is archived)
 # rendered_look  colour look of the shown draft
 # rendered_sound sound settings of the shown draft
-# unseen_plan    file time of a new AI cut whose render did not finish
+# unseen_plan    _plan_mark() of a new AI cut whose render did not finish
 PROJECT_META = "project.json"
 RENDERED_PLAN = "rendered_plan.json"  # copy of the plan the shown draft was rendered from
 
@@ -471,12 +472,29 @@ def _back_up_plan():
 OLDER_BAK = None  # content of the backup before the running job replaced it
 
 
+def _plan_mark():
+    """The content, not the file time: taking an edit back gives the same plan again."""
+    return hashlib.sha1(EDIT_PLAN.read_bytes()).hexdigest()
+
+
+def _start_new_cut(*job):
+    """Start a job that writes a new plan."""
+    if not EDIT_PLAN.is_file():
+        return _start_process(*job)
+    _back_up_for_new_cut()
+    try:
+        _start_process(*job)
+    except Exception:
+        _restore_backup()
+        raise
+
+
 def _back_up_for_new_cut():
     """ai_director is about to overwrite the plan: Undo -> this cut, never one nobody saw."""
     global OLDER_BAK
     OLDER_BAK = EDIT_PLAN_BAK.read_bytes() if EDIT_PLAN_BAK.is_file() else None
     _back_up_plan()
-    if _read_dict(WORKSPACE / PROJECT_META).get("unseen_plan") != EDIT_PLAN.stat().st_mtime_ns:
+    if _read_dict(WORKSPACE / PROJECT_META).get("unseen_plan") != _plan_mark():
         shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
 
 
@@ -576,9 +594,7 @@ def run_pipeline(payload: dict = Body(...)):
     if switch:
         archived = _switch_project(folder_path, lambda: _start_process(cmd, mode, str(folder_path)))
         return {"started": True, "archived_id": archived, **RUN.info()}
-    if EDIT_PLAN.is_file():
-        _back_up_for_new_cut()
-    _start_process(cmd, mode, str(folder_path))
+    _start_new_cut(cmd, mode, str(folder_path))
     return {"started": True, "archived_id": None, **RUN.info()}
 
 
@@ -860,7 +876,10 @@ _PRICE_RE = re.compile(rf"([$€₺£฿]\s?\d[\d.,]*\d|[$€₺£฿]\s?\d|{_NU
 def _price_said(text):
     """First price in a spoken text ("250 baht"), number words as digits; "" when there is none."""
     text = text or ""
-    m = _PRICE_RE.search(text) or _PRICE_RE.search(_NUM_WORDS_RE.sub(_digits, text))
+    m = _PRICE_RE.search(text)
+    if not m:
+        text = _NUM_WORDS_RE.sub(_digits, text)
+        m = _PRICE_RE.search(text)
     if not m or re.search(r"(?:\d|yüz|bin|milyon)\s$", text[:m.start()], re.I) \
             or re.match(r"\s(?:bin|milyon)\b", text[m.end():], re.I):  # "iki bin 500 baht" is not 500
         return ""
@@ -874,6 +893,7 @@ def _with_lira(price, rates):
     """"250 baht" -> "250 baht (325 TL)" with the rates the user typed in Settings ("baht 1,3 dolar 42").
     Unchanged without a rate for that currency."""
     rates, num = re.sub(r"(\d)\s+([.,]\d)", r"\1\2", str(rates or "").strip()), r"(\d+(?:[.,]\d+)?)"
+    rates = re.sub(r"(?<![\d.,])1\s+(?=[^\W\d_]+[\s:=]+\d)", "", rates)   # "1 baht = 1,3 TL"
     pairs = [(k, v) for v, k in re.findall(num + r"[\s:=]*([^\W\d_]+)", rates)] if rates[:1].isdigit() \
         else re.findall(r"([^\W\d_]+)[\s:=]*" + num, rates)
     rates = {_CURRENCY.get(k.lower(), k.lower()): float(v.replace(",", ".")) for k, v in pairs}
@@ -1792,12 +1812,10 @@ def retry_ai_edit(payload: dict = Body(default={})):
         raise HTTPException(400, f"Unknown mode: {mode!r}")
     if missing := [b for b in RETRY_AI_BLOCKS if not (ROOT / "blocks" / f"{b}.py").is_file()]:
         raise HTTPException(500, f"Missing block(s): {', '.join(missing)}")
-    if EDIT_PLAN.is_file():
-        _back_up_for_new_cut()
     cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--only", ",".join(RETRY_AI_BLOCKS)]
     if RUN.input_folder and Path(RUN.input_folder).is_dir():
         cmd += ["--input", RUN.input_folder]
-    _start_process(cmd, "retry_ai", RUN.input_folder)
+    _start_new_cut(cmd, "retry_ai", RUN.input_folder)
     return {"started": True, "mode": mode, **RUN.info()}
 
 

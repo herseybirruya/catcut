@@ -181,6 +181,33 @@ def test_an_edit_on_top_of_an_unseen_cut_survives_a_job_that_made_nothing(proj, 
     assert _backed_up() == 9
 
 
+def test_a_step_back_on_an_unseen_cut_keeps_the_edit_made_by_hand(proj, monkeypatch):
+    def retry(code):
+        monkeypatch.setattr(ui_server, "_start_process", lambda *a: None)
+        client.post("/api/retry-ai-edit", json={"mode": "cinematic_vlog"})
+        _job(monkeypatch, code, "retry_ai")
+    _job(monkeypatch, "pass", "rerender")
+    _edit(9)
+    retry(_plan_job(5))
+    _edit(3)
+    assert client.post("/api/step-back", json={}).status_code == 200
+    retry(_plan_job(4))
+    assert _backed_up() == 9
+
+
+def test_a_job_that_cannot_start_leaves_undo_as_it_was(proj, monkeypatch):
+    _job(monkeypatch, "pass", "rerender")
+    _edit(9)
+    _job(monkeypatch, "pass", "rerender")
+    before = _backed_up()
+
+    def fails(*a):
+        raise ui_server.HTTPException(500, "x")
+    monkeypatch.setattr(ui_server, "_start_process", fails)
+    client.post("/api/retry-ai-edit", json={"mode": "cinematic_vlog"})
+    assert before != 9 and _backed_up() == before
+
+
 def test_edits_are_taken_back_one_by_one(proj, monkeypatch):
     back = lambda: client.post("/api/step-back", json={})
     end = lambda: json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))["chapters"][0]["scenes"][0]["end"]
