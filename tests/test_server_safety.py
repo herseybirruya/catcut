@@ -232,3 +232,48 @@ def test_cut_and_split_number_new_scenes_the_same_way(ws):
         assert r.status_code == 200, r.text
         ids.append([s["scene_id"] for s in r.json()["chapters"][0]["scenes"]])
     assert ids == [["s1", "s1b2", "s1b"]] * 2
+
+
+def test_the_bar_moves_scene_by_scene_while_rendering():
+    run = ui_server.RunState()
+    run.status, run.mode = "running", "cinematic_vlog"
+    run.append("[orchestrator] running 'renderer'")
+    start = run._percent()
+    run.append("[renderer] (6/11) scene c1_s06")
+    middle = run._percent()
+    run.append("[renderer] (11/11) scene c1_s11")
+    assert start < middle < run._percent() < 100
+    assert run.info()["step"] == [11, 11]
+    run.append("[orchestrator] running 'proxy_maker'")
+    assert run.info()["step"] is None
+
+
+def test_a_render_only_job_uses_the_whole_bar():
+    run = ui_server.RunState()
+    run.status, run.mode = "running", "rerender"
+    run.reset_progress("renderer")
+    assert run._percent() <= 5
+    run.append("[renderer] (6/11) scene c1_s06")
+    assert 40 <= run._percent() <= 60
+
+
+def test_a_half_watched_video_does_not_hold_its_file(tmp_path):
+    folder = tmp_path / "outputs"
+    folder.mkdir()
+    video = folder / "final_draft.mp4"
+    video.write_bytes(b"0123456789")
+    stream = ui_server._iter_file(video, 2, 9, chunk=3)
+    assert next(stream) == b"234"
+    folder.rename(tmp_path / "archived")  # Windows refuses this while a file inside is open
+    assert list(stream) == []             # gone: the stream ends, nothing is raised
+    (tmp_path / "archived").rename(folder)
+    assert b"".join(ui_server._iter_file(video, 2, 9, chunk=3)) == b"23456789"
+
+
+def test_a_stream_never_mixes_two_versions_of_a_video(tmp_path):
+    video = tmp_path / "final_draft.mp4"
+    video.write_bytes(b"old old old")
+    stream = ui_server._iter_file(video, 0, 10, chunk=4)
+    assert next(stream) == b"old "
+    video.write_bytes(b"a longer new one")
+    assert list(stream) == []

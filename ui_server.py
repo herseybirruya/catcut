@@ -1503,15 +1503,24 @@ def clip_frame(clip_id: str, t: float = 0.0):
 
 
 def _iter_file(path, start, end, chunk=1024 * 512):
-    remaining = end - start + 1
-    with open(path, "rb") as f:
-        f.seek(start)
-        while remaining > 0:
-            data = f.read(min(chunk, remaining))
-            if not data:
-                break
-            remaining -= len(data)
-            yield data
+    """The file is opened per chunk: a paused player would otherwise hold it, and Windows can
+    neither move nor replace a held file. A file that changed in between ends the stream."""
+    version = None
+    while start <= end:
+        try:
+            with open(path, "rb") as f:
+                st = os.fstat(f.fileno())
+                if version not in (None, (st.st_size, st.st_mtime_ns)):
+                    return
+                version = (st.st_size, st.st_mtime_ns)
+                f.seek(start)
+                data = f.read(min(chunk, end - start + 1))
+        except OSError:
+            return
+        if not data:
+            return
+        start += len(data)
+        yield data
 
 
 
