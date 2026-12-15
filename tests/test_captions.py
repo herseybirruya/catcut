@@ -77,3 +77,9 @@ def test_a_spoken_price_is_offered(plan):
     ("beş altı yüz baht", ""), ("altı yedi lira", ""), ("beş yüz altı yüz lira", "")])
 def test_price_words(said, price):
     assert ui_server._price_said(said) == price
+
+
+def test_scenes_carry_their_file_name_without_the_folder(plan, tmp_path):
+    index = {"clips": {"a": {"path": "D:\\Tatil\\gün 1\\plaj.mp4", "duration": 60.0}}}
+    (tmp_path / "media_index.json").write_text(json.dumps(index), encoding="utf-8")
+    assert client.get("/api/edit-plan").json()["chapters"][0]["scenes"][0]["file"] == "plaj.mp4"

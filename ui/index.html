@@ -1672,6 +1672,7 @@ function renderStatus(st) {
   lastElapsed = running ? curElapsed() : st.elapsed;
   lastMode = st.mode;
   $("elapsed").textContent = lastElapsed != null ? fmtTime(lastElapsed) : "";
+  $("last-line").hidden = !running && st.status !== "error";  // a raw log line: only news while it works
   for (const id of ["cancel-job", "nb-cancel-job"]) $(id).classList.toggle("on", running);
   $("run-btn").disabled = running; $("run-btn").title = running ? t("np_busy_t") : ""; applyState(); if (lastStatus !== st.status) updateNow();
   npBtnState(); retryBtnState();
@@ -2139,7 +2140,7 @@ $("retry-ai-btn").addEventListener("click", async () => {
   finally { retryBusy = false; retryBtnState(); }
 });
 const chapTitle = (x) => !x || /^(chapter|bölüm)\s*\d+$/i.test(x.trim()) ? "" : ": " + x;   // "Chapter 1" says nothing new
-const sceneText = (sc) => sc.preview || sc.tags.map(x => "#" + x).join(" ") || (sc.role === "intro" || sc.role === "outro" ? t("bump_" + sc.role) : "—");
+const sceneText = (sc) => sc.preview || sc.tags.map(x => "#" + x).join(" ") || (sc.role === "intro" || sc.role === "outro" ? t("bump_" + sc.role) : sc.file || "—");
 function renderScenes() {
   const box = $("scenes");
   const nTot = plan.chapters.reduce((a, c) => a + c.scenes.length, 0);
