@@ -633,11 +633,12 @@ def pick_thumbnails(video, timeline, out_dir, key_clips, count=5):
 
 def _export_frame(video, t, dst, size=THUMB_SIZE):
     """Accurately seeked full-quality frame at t, scaled + centre-cropped to 16:9 JPG."""
+    from blocks.color import frame_filter
     w, h = size
     r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{max(0.0, t):.3f}",
                         "-i", str(video), "-frames:v", "1", "-vf",
-                        f"scale={w}:{h}:force_original_aspect_ratio=increase:"
-                        f"flags=lanczos,crop={w}:{h},setsar=1", "-q:v", "2", str(dst)],
+                        frame_filter(video, f"scale={w}:{h}:force_original_aspect_ratio=increase:"
+                                            f"flags=lanczos,crop={w}:{h},setsar=1"), "-q:v", "2", str(dst)],
                        capture_output=True)
     return r.returncode == 0 and Path(dst).is_file()
 

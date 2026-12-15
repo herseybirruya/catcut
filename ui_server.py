@@ -1768,8 +1768,9 @@ FRAME_SLOTS = threading.Semaphore(3)  # a long plan asks for dozens of frames at
 
 def _grab_frame(src, t, dst, look=""):
     """One small JPEG at `t` seconds, through the `look` filter. False when ffmpeg is missing or fails."""
+    from blocks.color import frame_filter
     cmd = ["ffmpeg", "-nostdin", "-y", "-v", "error", "-ss", f"{t:.1f}", "-i", str(src), "-frames:v", "1",
-           "-vf", "scale=320:180:force_original_aspect_ratio=increase,crop=320:180" + (look and "," + look),
+           "-vf", frame_filter(src, "scale=320:180:force_original_aspect_ratio=increase,crop=320:180", look),
            "-q:v", "5", "-f", "image2", str(dst)]
     try:
         return subprocess.run(cmd, capture_output=True, timeout=30).returncode == 0

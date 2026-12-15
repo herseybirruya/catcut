@@ -14,6 +14,9 @@ MATRIX = {"bt470bg": "bt470bg", "smpte170m": "smpte170m", "fcc": "fcc", "smpte24
           "bt2020nc": "bt2020", "bt2020c": "bt2020"}
 TO_709 = ("out_color_matrix=bt709:out_range=tv:"
           "flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp")
+# End of a frame grab: JPEG viewers expect full-range BT.601, FFmpeg does not convert by itself.
+JPEG = ("scale=in_color_matrix=bt709:out_color_matrix=bt601:out_range=pc:"
+        "flags=bicubic+accurate_rnd+full_chroma_int+full_chroma_inp,format=yuvj420p")
 # The one label of every encoded picture: as a filter, and for encoders that ignore frame labels.
 TAG = "setparams=range=tv:color_primaries=bt709:color_trc=bt709:colorspace=bt709"
 TAG_ARGS = ["-color_range", "tv", "-colorspace", "bt709", "-color_primaries", "bt709",
@@ -24,7 +27,7 @@ def _probe(path):
     """Colour fields of the first video stream, {} when the file cannot be read."""
     try:
         out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                              "stream=color_range,color_space,color_transfer", "-of", "json",
+                              "stream=pix_fmt,color_range,color_space,color_transfer", "-of", "json",
                               str(path)], capture_output=True, encoding="utf-8", errors="replace")
         return json.loads(out.stdout)["streams"][0]
     except (OSError, ValueError, KeyError, IndexError):
@@ -44,6 +47,13 @@ def sdr_filter(path):
         return ""
     tags = _tags(str(path), st.st_size, st.st_mtime)
     matrix = MATRIX.get(tags.get("color_space"), "bt709")
+    if any(rgb in tags.get("pix_fmt", "") for rgb in ("rgb", "bgr", "gbr", "pal8")):
+        return f"scale={TO_709},format=yuv420p"
     if matrix == "bt709" and tags.get("color_range") != "pc":
         return ""
     return f"scale=in_color_matrix={matrix}:{TO_709},format=yuv420p"
+
+
+def frame_filter(path, crop, look=""):
+    """Filter of a JPEG grabbed from `path`: crop/scale, SDR BT.709, colour look, JPEG colours."""
+    return ",".join(f for f in (crop, sdr_filter(path), look, JPEG) if f)

@@ -233,11 +233,12 @@ def _filename_tags(path, n):
 
 def _frame_jpeg(path, duration, tmp_dir):
     """One representative frame (middle of the clip, 480 px wide) as JPEG bytes, or None."""
+    from blocks.color import frame_filter
     dst = Path(tmp_dir) / "frame.jpg"
     at = max(0.0, (duration or 0) / 2)
     for ss in (at, 0.0):  # some GIFs/webm refuse a seek: retry from the first frame
         r = subprocess.run(["ffmpeg", "-y", "-v", "error", "-ss", f"{ss:.3f}", "-i", str(path),
-                            "-frames:v", "1", "-vf", "scale=480:-2", "-q:v", "4", str(dst)],
+                            "-frames:v", "1", "-vf", frame_filter(path, "scale=480:-2"), "-q:v", "4", str(dst)],
                            capture_output=True)
         if r.returncode == 0 and dst.is_file() and dst.stat().st_size:
             return dst.read_bytes()

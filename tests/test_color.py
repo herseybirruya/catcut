@@ -71,3 +71,26 @@ def test_proxy_is_converted_and_labelled_like_the_render(tagged, tmp_path, monke
         vf = cmds[-1][cmds[-1].index("-vf") + 1]
         assert ("in_color_matrix=bt470bg" in vf) is converted and vf.endswith(color.TAG)
         assert " ".join(color.TAG_ARGS) in " ".join(cmds[-1])
+
+
+def test_rgb_sources_are_converted_with_the_video_matrix(tagged):
+    for pix in ("bgra", "gbrp", "pal8", "rgb24"):
+        assert "out_color_matrix=bt709" in color.sdr_filter(tagged(pix_fmt=pix))
+
+
+def test_jpegs_are_written_in_the_matrix_every_viewer_expects(tagged, tmp_path, monkeypatch):
+    import ui_server
+    from blocks import meme_library, publish_kit
+    cmds = []
+    for mod in (ui_server, publish_kit, meme_library):
+        monkeypatch.setattr(mod.subprocess, "run", lambda cmd, **k: cmds.append(list(map(str, cmd))) or
+                            type("R", (), {"returncode": 1, "stdout": b""}))
+    src = tagged(color_space="bt2020nc")
+    ui_server._grab_frame(src, 1.0, tmp_path / "a.jpg", "hue=s=0")
+    publish_kit._export_frame(src, 1.0, tmp_path / "b.jpg")
+    meme_library._frame_jpeg(src, 2.0, tmp_path)
+    assert len(cmds) >= 3
+    for cmd in cmds:
+        vf = cmd[cmd.index("-vf") + 1]
+        assert "in_color_matrix=bt2020" in vf and vf.endswith(color.JPEG)
+    assert cmds[0][cmds[0].index("-vf") + 1].index("bt2020") < cmds[0][cmds[0].index("-vf") + 1].index("hue")
