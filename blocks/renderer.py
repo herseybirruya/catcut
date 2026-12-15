@@ -15,8 +15,8 @@ intro/outro bumpers). a_roll `overlays` (B-roll cutaways) are composited over th
 the speech audio continues untouched.
 Music (one track per chapter, rotating through the audio_plan.json playlist) is decoded once
 (kept in the chapter cache for later renders) and looped to cover the whole chapter. It plays
-under musical B-roll blocks: back-to-back muted B-roll scenes form one continuous span, isolated spans shorter than MUSIC_MIN_S stay
-dry, and each span gets a J-cut fade-in (starting MUSIC_LEAD_S before the block) and an
+under musical B-roll blocks: back-to-back muted B-roll scenes form one continuous span, isolated
+spans shorter than MUSIC_MIN_S stay dry, and each span gets a J-cut fade-in (starting MUSIC_LEAD_S before the block) and an
 L-cut fade-out across the cut back to speech; fades shrink with short spans. Under speech the
 music is off (audio.music_during_speech = "off") or ducked ("duck").
 a_roll gets a speech cleanup (highpass + gentle compressor) and every chapter is loudness-
@@ -28,10 +28,10 @@ Music balance: each chapter's music bed is loudness-matched to that chapter's ow
 audio.broll_music_volume on musical B-roll (1.0 = as loud as the dialogue), so a hot mastered
 track can never blast over the speech around it.
 Auto-exposure (video.auto_exposure): each clip's average luminance (signalstats YAVG on key
-frames, cached per clip in media_index.json) is compared with the time-weighted median of the
-normal-light clips in the plan; clips off by more than a dead band get a gentle, clamped
-eq gamma/brightness correction. Night/party/animated clips (tags) or low-light footage
-(baseline YAVG < NIGHT_Y) are never corrected, so they keep their mood.
+frames, cached per clip in media_index.json) is compared with the length-weighted median of all
+normal-light footage (independent of the plan's cut); clips off by more than a dead band get a
+gentle, clamped eq gamma/brightness correction. Night/party/animated clips (tags) or low-light
+footage (baseline YAVG < NIGHT_Y) are never corrected, so they keep their mood.
 
 Music silence trim: each track's leading/trailing silence is detected once (FFmpeg silencedetect,
 cached per file in workspace/outputs/.music_silence.json) and cut from the decoded bed, so a
@@ -315,20 +315,15 @@ def _save_luma(workspace, index):
 
 
 def _exposure_plan(chapters, index):
-    """{clip_id: eq filter} evening out normal-light clips around the time-weighted median
-    luminance of the plan. Night/party/animated (tags) or low-light clips are protected."""
-    screen = {}  # on-screen seconds per clip
-    for ch in chapters:
-        for s in ch["scenes"]:
-            if s["clip_id"] in BUMPERS:
-                continue
-            ovl = s.get("overlays", []) if s.get("role") == "a_roll" else []
-            covered = sum(o["duration"] for o in ovl)
-            screen[s["clip_id"]] = screen.get(s["clip_id"], 0) + s["end"] - s["start"] - covered
-            for o in ovl:
-                screen[o["clip_id"]] = screen.get(o["clip_id"], 0) + o["duration"]
+    """{clip_id: eq filter} evening out the plan's normal-light clips around the median
+    luminance of the whole footage (weighted by clip length). Not the plan's own median: that
+    moves with every removed chapter and would re-render all the others. Night/party/animated
+    (tags) or low-light clips are protected."""
+    scenes = [s for ch in chapters for s in ch["scenes"]]
+    used = {x["clip_id"] for s in scenes for x in
+            (s, *(s.get("overlays", []) if s.get("role") == "a_roll" else []))} - set(BUMPERS)
     luma, protected = {}, set()
-    for cid in screen:
+    for cid in index["clips"]:
         y = _clip_luma(cid, index)
         if y is None:
             continue
@@ -336,9 +331,10 @@ def _exposure_plan(chapters, index):
         tags = {str(t).lower() for t in index["clips"].get(cid, {}).get("tags", [])}
         if NIGHT_TAGS & tags or y < NIGHT_Y:
             protected.add(cid)
-    normal = sorted((luma[c], max(screen[c], 0.0)) for c in luma if c not in protected)
+    normal = sorted((luma[c], float(index["clips"][c].get("duration") or 1)) for c in luma
+                    if c not in protected)
     if not normal:
-        return {}, None, protected
+        return {}, None, protected & used
     half, acc, ref = sum(w for _, w in normal) / 2, 0.0, normal[-1][0]
     for y, wgt in normal:  # time-weighted median
         acc += wgt
@@ -348,14 +344,14 @@ def _exposure_plan(chapters, index):
     ref = min(max(ref, EXPO_REF[0]), EXPO_REF[1])
     eqs = {}
     for cid, y in luma.items():
-        if cid in protected or abs(ref - y) < EXPO_DEADBAND:
+        if cid not in used or cid in protected or abs(ref - y) < EXPO_DEADBAND:
             continue
         x, t = min(max(y, 1.0), 254.0) / 255, ref / 255
         gamma = min(max(math.log(x) / math.log(t), EXPO_GAMMA[0]), EXPO_GAMMA[1])
         after = 255 * x ** (1 / gamma)
         bright = min(max((ref - after) / 255, -EXPO_BRIGHT), EXPO_BRIGHT)
         eqs[cid] = f"eq=gamma={gamma:.3f}:brightness={bright:.3f}"
-    return eqs, ref, protected
+    return eqs, ref, protected & used
 
 
 # ---------------------------------------------------------------- scenes -------------------
@@ -1000,8 +996,10 @@ def run(settings, mode, input_dir, workspace, index):
     # a previous complete video of this kind exists (one written without a scene is listed
     # in the manifest as degraded and is not worth protecting)
     had_final = final.is_file() and final.name not in man.get("degraded", [])
-    picks = [tracks[n % len(tracks)] if tracks else None  # rotate: no immediate repeats
-             for n in range(len(chapters))]
+    # rotate: no immediate repeats. By chapter id (= the order ai_director snapped the beats in),
+    # so removing or moving a chapter keeps the song of every other one
+    picks = [tracks[(ch["chapter_id"] - 1) % len(tracks)] if tracks else None
+             for ch in chapters]
     trims = {t: _music_trim(t, out_dir, grids) for t in set(picks) if t}
     beds = {_bed_path(t, cache_dir, trim) for t, trim in trims.items()}
     for old in cache_dir.glob("bed_*.wav"):  # songs no chapter uses any more

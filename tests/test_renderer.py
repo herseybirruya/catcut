@@ -463,3 +463,34 @@ def test_4k_chapters_of_an_older_version_are_adopted(project, rendered):
     rendered.clear()
     renderer.run(FINAL, {}, None, ws, index)
     assert rendered == []
+
+
+# render-7: removing / reordering chapters leaves the music and brightness of the others alone
+def test_removed_or_moved_chapter_does_not_rerender_the_others(project, music, rendered,
+                                                               monkeypatch):
+    ws, out, index = project
+    monkeypatch.setattr(renderer, "_measure_luma",
+                        lambda p: {"a": 105.0, "b": 130.0}[Path(p).stem])
+    settings = {**SETTINGS, "video": {"auto_exposure": True}}
+    _plan(ws, 4)
+    renderer.run(settings, {}, None, ws, index)
+    rendered.clear()
+    _edit(ws, lambda chs: chs.pop(1))  # an "a" "a" "b" plan is left: its own median is 105
+    renderer.run(settings, {}, None, ws, index)
+    assert rendered == []
+    _edit(ws, lambda chs: chs.insert(0, chs.pop(1)))
+    renderer.run(settings, {}, None, ws, index)
+    assert rendered == []
+
+
+def test_exposure_reference_is_the_median_of_the_whole_footage(monkeypatch, tmp_path):
+    luma = {"a": 100.0, "b": 120.0, "c": 130.0, "n": 110.0}
+    index = {"clips": {}}
+    for c in luma:
+        (tmp_path / c).write_bytes(b"x")
+        index["clips"][c] = {"path": str(tmp_path / c), "duration": 10.0}
+    index["clips"]["n"].update(tags=["night"], duration=500.0)
+    monkeypatch.setattr(renderer, "_measure_luma", lambda p: luma[Path(p).name])
+    plan = [{"scenes": [{"clip_id": "a", "start": 0, "end": 2}, {"clip_id": "n", "start": 0, "end": 2}]}]
+    eqs, ref, protected = renderer._exposure_plan(plan, index)
+    assert ref == 120.0 and list(eqs) == ["a"] and protected == {"n"}
