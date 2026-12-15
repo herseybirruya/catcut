@@ -27,6 +27,16 @@ def test_goodbye_written_as_one_word_closes_the_video():
     assert chapters[0]["scenes"][0]["end"] == 12.48  # not trimmed back to the line before it
 
 
+def test_a_short_sentence_between_two_others_is_kept():
+    lines = [(0, 4, "İlk cümle burada."), (4, 5.7, "Bu çok güzel bir yer."), (5.7, 10, "Sonraki cümle.")]
+    speech = {"c": [{"start": a, "end": b, "text": t} for a, b, t in lines]}
+    keep = lambda end: d.validate_edit_plan({"chapters": [{"chapter_id": 1, "title": "t", **_plan(4.0, end)[0]}]}, INDEX, CFG,
+                                            speech, True)["chapters"]
+    scene, = keep(5.7)[0]["scenes"]
+    assert (scene["start"], scene["end"]) == (4.0, 5.7)
+    assert not keep(5.0)  # a fragment still goes
+
+
 def test_padding_never_runs_into_a_neighbouring_sentence():
     chapters = _plan(7.04, 11.2)
     d._pad_speech(chapters, INDEX, CFG, SPEECH)

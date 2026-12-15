@@ -1645,6 +1645,8 @@ def validate_edit_plan(plan, index, cfg, speech=None, vlog=False):
     """
     speech, fixes, cap = speech or {}, [], cfg["max_consecutive_broll_sec"]
     min_b, min_sc = cfg["min_broll_duration_sec"], cfg["min_scene_duration_sec"]
+    # a sentence between two others has no room for the padding the planners count on
+    min_talk = max(MIN_SCENE_S, min_sc - cfg["speech_pad_before_sec"] - cfg["speech_pad_after_sec"])
     used, micro = {}, Counter()
     planned = _used(plan.get("chapters", []))  # every range the plan wants (growth avoids them)
     planned.pop("intro", None), planned.pop("outro", None)
@@ -1675,15 +1677,16 @@ def validate_edit_plan(plan, index, cfg, speech=None, vlog=False):
                 length = s["end"] - s["start"]
                 a, b = _grow(s["start"], s["end"], floor, planned.get(cid, []),
                              index["clips"][cid]["duration"], speech.get(cid, []))
-                if b - a < floor - 1e-6:
+                if b - a < (floor if s["role"] == "b_roll" else min_talk) - 1e-6:
                     micro["dropped"] += 1
                     fixes.append(f"{sid}: dropped ({s['role']} {length:.1f}s < {floor:g}s floor, "
                                  f"no free footage to extend)")
                     continue
                 s["start"], s["end"] = a, b
                 planned.setdefault(cid, []).append((a, b))
-                micro["extended"] += 1
-                fixes.append(f"{sid}: extended {length:.1f}s -> {b - a:.1f}s ({s['role']} floor)")
+                if b - a > length + 1e-6:
+                    micro["extended"] += 1
+                    fixes.append(f"{sid}: extended {length:.1f}s -> {b - a:.1f}s ({s['role']} floor)")
             if s["role"] in ("a_roll", *BUMPERS) and s.get("mute_original_audio"):
                 s["mute_original_audio"] = False
                 fixes.append(f"{sid}: {s['role']} was muted -> audio restored")
@@ -1801,7 +1804,7 @@ def validate_edit_plan(plan, index, cfg, speech=None, vlog=False):
               "shortest_cutaway": shortest([c[-1][2] - c[0][1] for ch in plan["chapters"]
                                             for c in _overlay_chains(ch["scenes"])]),
               "extended": micro["extended"], "dropped": micro["dropped"]}
-    for key, lim in (("shortest_scene", min_sc), ("shortest_broll", min_b),
+    for key, lim in (("shortest_scene", min_talk), ("shortest_broll", min_b),
                      ("shortest_cutaway", min_b)):
         if floors[key] is not None and floors[key] < lim - 0.05:
             warnings.append(f"{key.replace('_', ' ')} {floors[key]:g}s < {lim:g}s floor")
