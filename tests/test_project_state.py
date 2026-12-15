@@ -1,6 +1,7 @@
 """project.json in the workspace: what the shown video was made from survives cancels, failures,
 page reloads, server restarts and a trip to the archive."""
 import json
+import os
 import sys
 import time
 from pathlib import Path
@@ -64,8 +65,62 @@ def test_undo_reaches_the_shown_video_after_a_failed_render(proj, monkeypatch):
     assert not _needs()
 
 
+def test_undone_edit_needs_no_render_however_old_the_video_file_is(proj, monkeypatch):
+    _job(monkeypatch, "pass", "rerender")
+    _edit(9)
+    assert _needs()
+    monkeypatch.setattr(ui_server, "_start_process", lambda *a, **k: None)
+    assert client.post("/api/undo-plan").status_code == 200  # the plan file is now newer than the video
+    assert not _needs()
+
+
+def test_without_draft_mode_the_final_video_counts(proj, monkeypatch):
+    (ui_server.OUTPUTS_DIR / "final_draft.mp4").rename(ui_server.OUTPUTS_DIR / "final_4k.mp4")
+    assert not _needs()
+    _edit(9)
+    assert _needs()
+    _job(monkeypatch, "pass", "rerender")
+    assert not _needs()
+
+
+def test_a_stopped_new_draft_does_not_lose_the_plan_of_the_shown_video(proj, monkeypatch):
+    _job(monkeypatch, "pass", "rerender")
+    _edit(9)
+    ui_server.EDIT_PLAN_BAK.write_bytes(ui_server.EDIT_PLAN.read_bytes())  # what a new draft does first
+    _job(monkeypatch, "raise SystemExit(1)", "cinematic_vlog")  # ended before it wrote a plan
+    assert client.get("/api/edit-plan?shown=1").json()["total_duration"] == 10
+    assert json.loads(ui_server.EDIT_PLAN_BAK.read_text(encoding="utf-8"))["chapters"][0]["scenes"][0]["end"] == 10
+
+
+def test_first_edit_keeps_the_backup_when_the_plan_is_newer_than_the_video(proj):
+    """Server died after the planner, or a project of an older version with un-rendered edits."""
+    ui_server.EDIT_PLAN_BAK.write_bytes(ui_server.EDIT_PLAN.read_bytes())
+    _save(9)
+    os.utime(ui_server.OUTPUTS_DIR / "final_draft.mp4", (1, 1))
+    _edit(8)
+    assert json.loads(ui_server.EDIT_PLAN_BAK.read_text(encoding="utf-8"))["chapters"][0]["scenes"][0]["end"] == 10
+
+
+def test_opening_survives_settings_that_cannot_be_written(proj, monkeypatch):
+    pid = archive(proj)
+    ui_server.RUN.input_folder = str(proj.parent / "b")
+    monkeypatch.setattr(ui_server, "update_settings", lambda patch: (_ for _ in ()).throw(OSError("locked")))
+    r = client.post("/api/projects/open", json={"id": pid})
+    assert r.status_code == 200 and ui_server._project_folder() == proj.parent / "a"
+
+
+def test_a_guessed_folder_is_not_written_down_as_known(proj):
+    ui_server.RUN.input_folder = None
+    pid = archive(proj)
+    assert json.loads((proj / "archive" / pid / "project.json").read_text(encoding="utf-8"))["input_folder"] is None
+    r = client.post("/api/projects/open", json={"id": pid})
+    assert r.json()["input_folder"] and ui_server._known_folder() is None
+
+
 def test_a_new_cut_without_its_video_is_pending(proj, monkeypatch):
-    code = (f"p = r'{ui_server.EDIT_PLAN}'; s = open(p).read(); open(p, 'w').write(s + ' '); raise SystemExit(1)")
+    _job(monkeypatch, "pass", "rerender")
+    code = (f"p = r'{ui_server.EDIT_PLAN}'; s = open(p).read(); open(p, 'w').write(s.replace('10', '7')); "
+            "raise SystemExit(1)")
     _job(monkeypatch, code, "cinematic_vlog")  # planner done, renderer failed
     assert _needs() and ui_server._pending()
 

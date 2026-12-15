@@ -291,10 +291,12 @@ def _pump(proc, mode, look):
         # before the status changes: the UI reads the plan as soon as the job is over
         if code == 0 and not RUN.cancelled:
             if mode != "render_final":  # the shown draft now is this plan
-                _set_state(pending_edits=False, rendered_look=look)
-        elif mode not in ("rerender", "render_final") and EDIT_PLAN.is_file() \
-                and EDIT_PLAN.stat().st_mtime >= RUN.started_at:
-            _set_state(pending_edits=True)  # a new cut whose video was not made
+                _keep_plan(EDIT_PLAN, WORKSPACE / RENDERED_PLAN)
+                _set_state(rendered_look=look)
+        elif mode not in ("rerender", "render_final") and _pending() \
+                and _read_dict(EDIT_PLAN) == _read_dict(EDIT_PLAN_BAK):
+            # it ended before a new plan: Undo leads to the shown video again, not to this same plan
+            _keep_plan(WORKSPACE / RENDERED_PLAN, EDIT_PLAN_BAK)
         with RUN.lock:
             cancelled = RUN.cancelled
             RUN.exit_code = code
@@ -389,11 +391,10 @@ def update_settings(patch: dict = Body(...)):
 # --------------------------------------------------------------------------
 # name           shown name, set by a rename in the project list
 # input_folder   the folder the draft was made from
-# pending_edits  True while the plan holds edits the shown draft does not have yet; the backup
-#                then is the plan of the shown video, so further edits must not overwrite it
 # look           colour look chosen for this project (written when it is archived)
 # rendered_look  colour look of the shown draft
 PROJECT_META = "project.json"
+RENDERED_PLAN = "rendered_plan.json"  # copy of the plan the shown draft was rendered from
 
 
 def _set_state(**changes):
@@ -406,8 +407,41 @@ def _set_state(**changes):
             print(f"[ui] {PROJECT_META} not written: {e}")
 
 
+def _keep_plan(src, dst):
+    """Copy a plan, whole or not at all. Never raises: the job that calls it is already over."""
+    try:
+        if src.is_file():
+            _write_json(dst, read_json(src))
+    except (OSError, ValueError) as e:
+        print(f"[ui] {dst.name} not written: {e}")
+
+
 def _pending():
-    return bool(_read_dict(WORKSPACE / PROJECT_META).get("pending_edits"))
+    """The plan holds edits the shown video does not have. The backup then is an older plan worth
+    more than this one, so further edits must not overwrite it."""
+    if not EDIT_PLAN.is_file():
+        return False
+    rendered = _read_dict(WORKSPACE / RENDERED_PLAN)
+    if rendered:
+        return rendered != _read_dict(EDIT_PLAN)
+    videos = [f.stat().st_mtime for f in OUTPUTS_DIR.glob("final_*.mp4")]  # made by an older version
+    return not videos or EDIT_PLAN.stat().st_mtime > max(videos) + 1
+
+
+def _back_up_plan():
+    """Before the first edit after a render. Later edits keep that backup."""
+    pending = _pending()
+    if not pending and not (WORKSPACE / RENDERED_PLAN).is_file():  # made by an older version
+        _keep_plan(EDIT_PLAN, WORKSPACE / RENDERED_PLAN)
+    if not (pending and EDIT_PLAN_BAK.is_file()):
+        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
+
+
+def _shown_plan():
+    """File of the plan the shown video was made from."""
+    if not _pending():
+        return EDIT_PLAN
+    return next((f for f in (WORKSPACE / RENDERED_PLAN, EDIT_PLAN_BAK) if f.is_file()), EDIT_PLAN)
 
 
 def _look():
@@ -419,10 +453,8 @@ def _needs_render():
     """The plan or the colour look has changes the shown draft does not have."""
     if not EDIT_PLAN.is_file():
         return False
-    draft = OUTPUTS_DIR / "final_draft.mp4"
-    return (_pending() or not draft.is_file()
-            or EDIT_PLAN.stat().st_mtime > draft.stat().st_mtime + 1  # projects without the flag
-            or _read_dict(WORKSPACE / PROJECT_META).get("rendered_look", _look()) != _look())
+    return (_pending() or not any(OUTPUTS_DIR.glob("final_*.mp4"))
+            or _read_dict(WORKSPACE / PROJECT_META).get("rendered_look", "none") != _look())
 
 
 @app.post("/api/run")
@@ -457,6 +489,7 @@ def run_pipeline(payload: dict = Body(...)):
         archived = _switch_project(folder_path, lambda: _start_process(cmd, mode, str(folder_path)))
         return {"started": True, "archived_id": archived, **RUN.info()}
     if EDIT_PLAN.is_file():
+        _back_up_plan()
         shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # ai_director overwrites the plan: Undo -> this cut
     _start_process(cmd, mode, str(folder_path))
     return {"started": True, "archived_id": None, **RUN.info()}
@@ -820,7 +853,7 @@ def get_edit_plan(shown: bool = False):
     """The current plan; shown: the plan of the draft on screen, without un-rendered edits."""
     if not EDIT_PLAN.is_file():
         return {"chapters": [], "can_undo": EDIT_PLAN_BAK.is_file(), "needs_render": False}
-    plan = read_json(EDIT_PLAN_BAK if shown and _pending() and EDIT_PLAN_BAK.is_file() else EDIT_PLAN)
+    plan = read_json(_shown_plan() if shown else EDIT_PLAN)
     clips = _read_or(MEDIA_INDEX, {}).get("clips", {})
     suggestions = _plan_suggestions(plan, clips)
     chapters = []
@@ -1122,10 +1155,8 @@ def scene_edit(payload: dict = Body(...)):
         o.pop("meme_after", None)
 
     plan["chapters"][ci]["scenes"][si:si + 1] = scenes_out
-    if not (_pending() and EDIT_PLAN_BAK.is_file()):
-        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
+    _back_up_plan()
     _write_json(EDIT_PLAN, plan)
-    _set_state(pending_edits=True)
     if render_now:
         _start_process([str(PYTHON), "-u", "-c", RENDER_SNIPPET, "draft"], "rerender")
         return {"started": True, "scenes": len(scenes_out), "can_undo": True, **RUN.info()}
@@ -1201,10 +1232,8 @@ def _is_locked(sc):
 
 def _commit_plan_edit(plan):
     """Write the plan, backing up the pre-batch plan only once per pending batch."""
-    if not (_pending() and EDIT_PLAN_BAK.is_file()):
-        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
+    _back_up_plan()
     _write_json(EDIT_PLAN, plan)
-    _set_state(pending_edits=True)
 
 
 def _check_idle_and_plan():
@@ -1506,7 +1535,6 @@ def undo_plan():
         raise HTTPException(409, "A run is already in progress")
     _need_free_outputs()
     os.replace(EDIT_PLAN_BAK, EDIT_PLAN)
-    _set_state(pending_edits=not _pending())  # un-rendered edits undone: the video fits again
     _start_process([str(PYTHON), "-u", "-c", RENDER_SNIPPET, "draft"], "rerender")
     return {"started": True, "can_undo": False, **RUN.info()}
 
@@ -1541,10 +1569,8 @@ def rerender(payload: dict = Body(...)):
         if not chapters:
             raise HTTPException(400, "Cannot remove every scene")
         plan["chapters"] = chapters
-        if not (_pending() and EDIT_PLAN_BAK.is_file()):
-            shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
+        _back_up_plan()
         _write_json(EDIT_PLAN, plan)
-        _set_state(pending_edits=True)
     cmd = [str(PYTHON), "-u", "-c", RENDER_SNIPPET, "final" if final else "draft"]
     _start_process(cmd, "render_final" if final else "rerender")
     return {"started": True, "final": final, **RUN.info()}
@@ -1576,6 +1602,7 @@ def retry_ai_edit(payload: dict = Body(default={})):
     if missing := [b for b in RETRY_AI_BLOCKS if not (ROOT / "blocks" / f"{b}.py").is_file()]:
         raise HTTPException(500, f"Missing block(s): {', '.join(missing)}")
     if EDIT_PLAN.is_file():
+        _back_up_plan()
         shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # Undo -> previous cut
     cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--only", ",".join(RETRY_AI_BLOCKS)]
     if RUN.input_folder and Path(RUN.input_folder).is_dir():
@@ -2420,7 +2447,7 @@ def open_outputs():
 # Library-level caches (memes_index.json, music_analysis.json), raw footage, settings.json,
 # assets/ and playbooks are never touched. Disk space is freed only by /api/cache/clear.
 ARCHIVE_ITEMS = ("media_index.json", "edit_plan.json", "edit_plan.bak.json", "key_shots.json",
-                 "audio_plan.json", "last_run.log", "outputs", PROJECT_META)
+                 "audio_plan.json", "last_run.log", "outputs", RENDERED_PLAN, PROJECT_META)
 IN_USE_TR = ("Bir dosya kullanımda olabilir: sayfayı yenile, videoyu açan başka program varsa kapat, "
              "sonra tekrar dene.")
 IN_USE_EN = "A file may be in use: reload the page, close any other program showing the video, then try again."
@@ -2577,7 +2604,7 @@ def reset_project(payload: dict = Body(default={})):
     with _project_locks():
         items, temps, skipped = _current_items(payload.get("input_folder"))
         sizes = [_tree_size(WORKSPACE / name) for name in items]
-        folder, archive = _project_folder(), None
+        folder, archive = _known_folder(), None
         if items:
             archive = _put_away(items)
             _write_project_meta(archive, folder)
@@ -2757,7 +2784,7 @@ def open_project(payload: dict = Body(...)):
         if skipped:
             raise HTTPException(409, f"Şu anki proje arşivlenemiyor, proje açılmadı / The current project "
                                      f"cannot be archived, nothing was opened: {', '.join(skipped)}")
-        current_folder, put = _project_folder(), _put_away(items) if items else None
+        current_folder, put = _known_folder(), _put_away(items) if items else None
         try:
             if not items:  # at most a project.json left alone by a first run without a result
                 (WORKSPACE / PROJECT_META).unlink(missing_ok=True)
@@ -2779,11 +2806,13 @@ def open_project(payload: dict = Body(...)):
         except OSError:
             pass  # holds a file that is not ours: leave it
         OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
-        if isinstance(meta.get("look"), str):
-            update_settings({"visuals": {"lut_preset": meta["look"]}})
         _forget_run()
-        if folder and folder.is_dir():
+        if meta.get("input_folder") and folder.is_dir():  # (a guess is not written down as known)
             RUN.input_folder = str(folder)
+        try:
+            update_settings({"visuals": {"lut_preset": str(meta.get("look") or "none")}})
+        except (OSError, ValueError) as e:  # the project is open: only its colour look is not set
+            print(f"[ui] colour look of {d.name} not set: {e}")
 
     missing = []
     for cid, scenes in _plan_clip_scenes(plan).items():
