@@ -2,6 +2,7 @@
 never caches a broken chapter as complete. No FFmpeg needed: every encode call is stubbed and
 writes a few bytes to the path it is given."""
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -654,6 +655,15 @@ def test_parts_of_cached_chapters_stay_and_removed_ones_go(project, rendered):
                                                    "end": 1.0}))
     renderer.run(SETTINGS, {}, None, ws, index)
     assert rendered == ["new"]
+
+
+def test_unchanged_video_counts_as_up_to_date(project, rendered):
+    ws, out, index = project
+    _many(ws, 1)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    os.utime(out / "final_draft.mp4", (1, 1))  # e.g. an undone edit: the plan file is newer
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert (out / "final_draft.mp4").stat().st_mtime > 1
 
 
 def test_4k_scene_parts_are_not_kept(project, rendered):

@@ -101,6 +101,7 @@ scene is rendered without its text and listed under "rendered without".
 import hashlib
 import math
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -1484,6 +1485,10 @@ def run(settings, mode, input_dir, workspace, index):
                      f"rendered, the previous {final.name} is kept)")
     elif final.is_file() and man.get("final") == final_key:
         print(f"[renderer] {final.name} cached (unchanged)")
+        try:
+            os.utime(final)  # it is up to date with a newer plan file: others compare the dates
+        except OSError:
+            pass
     else:
         man["final"] = None
         _save_manifest(out_dir, man)
