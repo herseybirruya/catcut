@@ -4,6 +4,10 @@ fallback (Windows/Linux/Intel Mac), cached in media_index.json.
 Reads the light proxy's audio track, so the raw 4K file on the SSD is never touched.
 """
 import os
+import re
+
+# what Whisper writes in Turkish over music and silence: a subtitle credit nobody has said
+CREDIT_RE = re.compile(r"\s*altyaz[ıi]\s+m\.?\s*k\.?\s*$", re.I)
 
 # Auto-rendered by the UI settings drawer. Read from settings["transcriber"]
 # (language falls back to settings["general"]["language"]).
@@ -127,7 +131,7 @@ def run(settings, mode, input_dir, workspace, index):
         segs = [{"start": round(s["start"], 2), "end": round(s["end"], 2),
                  "text": s["text"].strip()}
                 for s in res.get("segments", [])
-                if s["text"].strip() and s.get("no_speech_prob", 0) <= cfg["no_speech_threshold"]]
+                if s["text"].strip() and not CREDIT_RE.match(s["text"]) and s.get("no_speech_prob", 0) <= cfg["no_speech_threshold"]]
         clip["transcript_segments"] = segs
         clip["transcript"] = " ".join(s["text"] for s in segs)
         clip["has_speech"] = bool(segs)

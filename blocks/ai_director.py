@@ -55,6 +55,8 @@ import subprocess
 from collections import Counter
 from pathlib import Path
 
+from blocks.transcriber import CREDIT_RE
+
 ROOT = Path(__file__).resolve().parent.parent
 CHANNEL_DNA_EXAMPLE = "channel_dna.example.md"  # shipped template (personal file is git-ignored)
 DEFAULT_CHANNEL_DNA = (  # last-resort fallback when neither file exists
@@ -143,6 +145,7 @@ INTRO_ANIM_TAGS = {"cartoon", "animated", "animation"}  # marks an animated intr
 # Usable-speech filter (drops Whisper hallucinations such as repeated credits over music).
 MIN_WPS = 1.0             # words per second of a real spoken segment
 MIN_WORDS_PER_SEG = 2.0   # clip average; single-word noise streams are not speech
+SLOW_WORD_MAX_S = 2.0      # a lone word slower than MIN_WPS still counts next to a sentence
 MIN_SPEECH_COVERAGE = 0.15  # share of the clip that must be speech
 MAX_REPEATS = 2           # the same sentence more often than this = hallucination loop
 # Speech blocks = complete thoughts: consecutive sentences with short pauses.
@@ -280,15 +283,20 @@ def _usable_speech(clip):
     words = lambda s: len(s.get("text", "").split())
     norm = lambda s: re.sub(r"\W+", " ", s.get("text", "").lower()).strip()
     segs = [s for s in clip.get("transcript_segments", [])
-            if s["end"] > s["start"] and norm(s)]
+            if s["end"] > s["start"] and norm(s) and not CREDIT_RE.match(s["text"])]
     counts = Counter(norm(s) for s in segs)
-    segs = [s for s in segs if counts[norm(s)] <= MAX_REPEATS
-            and words(s) / (s["end"] - s["start"]) >= MIN_WPS]
+    heard = [s for s in segs if counts[norm(s)] <= MAX_REPEATS]
+    segs = [s for s in heard if words(s) / (s["end"] - s["start"]) >= MIN_WPS]
     if not segs or not clip.get("duration"):
         return []
     avg_words = sum(map(words, segs)) / len(segs)
     coverage = sum(s["end"] - s["start"] for s in segs) / clip["duration"]
-    return segs if avg_words >= MIN_WORDS_PER_SEG and coverage >= MIN_SPEECH_COVERAGE else []
+    if avg_words < MIN_WORDS_PER_SEG or coverage < MIN_SPEECH_COVERAGE:
+        return []
+    # one slow word right before or after a real sentence belongs to it ("... Hoşça kalın.")
+    return [s for s in heard if s in segs or s["end"] - s["start"] <= SLOW_WORD_MAX_S and any(
+        -BLOCK_GAP_S <= g["start"] - s["end"] <= BLOCK_GAP_S
+        or -BLOCK_GAP_S <= s["start"] - g["end"] <= BLOCK_GAP_S for g in segs)]
 
 
 def _blocks(segs, used=()):

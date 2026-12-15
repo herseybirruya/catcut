@@ -40,3 +40,22 @@ def test_fallback_plan_keeps_a_short_opening_line():
     summary = [{"id": "c", "dur": 13.0, "tags": [], "flags": [], "speech": [list(x) for x in LINES]}]
     scenes = d._fallback(summary, CFG, set(), 60)["chapters"][0]["scenes"]
     assert scenes[0]["start"] == 0.0
+
+
+def _usable(segs, duration=13.0):
+    clip = {"duration": duration,
+            "transcript_segments": [{"start": a, "end": b, "text": t} for a, b, t in segs]}
+    return [s["text"] for s in d._usable_speech(clip)]
+
+
+def test_a_slowly_said_word_belongs_to_the_sentence_it_touches():
+    assert _usable(LINES)[-1] == "Hoşçakalın."  # 1 word in 1.28 s
+    assert _usable(LINES[:2] + [(11.2, 12.48, "Evet.")])[-1] != "Evet."  # alone: noise, as before
+    assert _usable([(0, 3, "Evet."), (3, 6, "Hadi.")]) == []
+
+
+def test_whispers_subtitle_credit_over_music_is_not_speech():
+    from blocks import transcriber
+    for text in ("Altyazı M.K.", " altyazı m.k", "Altyazı M.K"):
+        assert transcriber.CREDIT_RE.match(text) and _usable([(0, 2, text)], 4.0) == []
+    assert not transcriber.CREDIT_RE.match("Altyazı ekledim, M.K. istedi.")
