@@ -134,6 +134,16 @@
   .pbar { height: 12px; border-radius: 999px; background: var(--field); border: 1px solid var(--line); overflow: hidden; margin-bottom: 14px; }
   .pbar > i { display: block; height: 100%; width: 0; background: var(--grad); border-radius: 999px; transition: width .6s ease; }
   .pbar.error > i { background: var(--err); }
+  /* the house cat walks on the bar while a job runs, sits down when it is done */
+  .pcat { height: 30px; margin: 0 34px -1px 6px; pointer-events: none; display: none; } .pcat.on { display: block; }
+  .pcat svg { display: block; width: 44px; height: 30px; position: relative; left: 0; transform: translateX(-50%); transition: left .6s ease; overflow: visible; }
+  .pcat .fur { fill: #120c16; stroke: #b7a3c6; stroke-width: 1; stroke-linejoin: round; } .pcat .eye { fill: #ffd35c; animation: cat-blink 4s infinite; transform-origin: 34px 9px; }
+  .pcat .tail { fill: none; stroke: #b7a3c6; stroke-width: 4.4; stroke-linecap: round; } .pcat .tail + .tail { stroke: #120c16; stroke-width: 2.8; }
+  .pcat .tails { transform-origin: 9px 14px; animation: cat-tail 1.6s ease-in-out infinite alternate; }
+  .pcat .leg { transform-box: fill-box; transform-origin: 50% 0; } .pcat.walk .leg { animation: cat-step .5s ease-in-out infinite alternate; } .pcat.walk .leg.b { animation-delay: -.5s; }
+  @keyframes cat-step { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
+  @keyframes cat-tail { from { transform: rotate(-10deg); } to { transform: rotate(12deg); } }
+  @keyframes cat-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
   .pstage { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 1rem; font-weight: 600; }
   .pstage .pct { color: var(--coral); font-variant-numeric: tabular-nums; }
   .vwrap { position: relative; }
@@ -653,6 +663,9 @@
   <section class="card dark" id="progress-card">
     <h2 data-i="progress_h"></h2>
     <div class="pstage"><span id="pstage"></span><span class="pct" id="ppct"></span></div>
+    <div class="pcat" id="pcat" aria-hidden="true"><svg viewBox="0 0 44 30"><g class="tails"><path class="tail" d="M9 15C3 14 2 8 5 4"/><path class="tail" d="M9 15C3 14 2 8 5 4"/></g>
+      <rect class="fur leg" x="10" y="18" width="4" height="11" rx="2"/><rect class="fur leg b" x="15" y="18" width="4" height="11" rx="2"/><rect class="fur leg" x="25" y="18" width="4" height="11" rx="2"/><rect class="fur leg b" x="30" y="18" width="4" height="11" rx="2"/>
+      <rect class="fur" x="7" y="11" width="28" height="11" rx="5.5"/><path class="fur" d="M28 5l1-5 4 3h4l4-3 1 5c1 6-2 10-7 10s-8-4-7-10z"/><g class="eye"><circle cx="32.5" cy="8" r="1.5"/><circle cx="37.5" cy="8" r="1.5"/></g></svg></div>
     <div class="pbar" id="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="pfill"></i></div>
     <div class="status-bar">
       <span class="badge" id="badge"></span>
@@ -1607,6 +1620,7 @@ function openStream(since) {
 }
 
 let lastSt = null;
+document.addEventListener("visibilitychange", () => { if (!document.hidden && lastStatus !== "running") document.title = "CatCut"; });
 function renderProgress(st) {
   const pct = st.status === "done" ? 100 : st.status === "idle" ? 0 : Math.max(0, Math.min(100, st.percent || 0));
   const stage = st.status === "error" ? t("stage_error") : st.status === "idle" ? t("stage_idle") : t("stage_" + (st.stage || "starting"));
@@ -1614,6 +1628,11 @@ function renderProgress(st) {
   $("pstage").textContent = stage + (step ? " · " + t(st.stage === "render" ? "step_scene" : "step_file", step[0], step[1]) : "");
   $("ppct").textContent = st.status === "idle" ? "" : "%" + pct;
   $("pfill").style.width = pct + "%";
+  $("pcat").className = "pcat" + (st.status === "running" ? " on walk" : st.status === "done" ? " on" : "");
+  $("pcat").firstElementChild.style.left = pct + "%";
+  if (st.status === "running") document.title = `%${pct} · CatCut`;
+  else if (lastStatus === "running" && document.hidden) document.title = `${st.status === "done" ? "✅" : "⚠️"} CatCut`;   // seen from another tab
+  else if (!document.hidden) document.title = "CatCut";
   $("pbar").classList.toggle("error", st.status === "error");
   $("pbar").setAttribute("aria-valuenow", String(pct));
   const ds = $("done-sum"), o = st.status === "done" && st.output, nt = st.status !== "running" && st.status !== "idle" && st.notice;
