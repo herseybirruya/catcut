@@ -557,6 +557,9 @@ def _load_tracks(workspace):
         return []
     names = [t.get("track") for t in plan.get("tracks", [])] or [plan.get("track")]
     paths = [Path(n).expanduser() for n in names if n]
+    for p in paths:
+        if not p.is_file():
+            print(f"[renderer] WARNING: music file {p} not found, skipped")
     return [p for p in paths if p.is_file()]
 
 
@@ -766,6 +769,17 @@ def _stage(cur, nxt, step, label):
     return cur
 
 
+def _move(src, dst):
+    """Put a finished file in place of the old one; False (old file kept) if that fails, e.g.
+    the old file is open in a player on Windows."""
+    try:
+        src.replace(dst)
+        return True
+    except OSError as e:
+        print(f"[renderer] could not replace {dst.name}: {e}")
+        return False
+
+
 # ---------------------------------------------------------------- chapter cache ------------
 def _file_sig(path):
     """(path, size, mtime) of a source file: any re-export/re-proxy invalidates the chapter."""
@@ -851,13 +865,13 @@ def run(settings, mode, input_dir, workspace, index):
     cfg = _cfg(settings)
     plan_path = Path(workspace) / "edit_plan.json"
     if not plan_path.exists():
-        print("[renderer] no edit_plan.json, skipping")
-        return index
+        print("[renderer] FAILED: no edit_plan.json, nothing rendered")
+        raise RuntimeError("renderer: no edit_plan.json")
     plan = json.loads(plan_path.read_text(encoding="utf-8"))
     if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
-        print("[renderer] ERROR: FFmpeg/ffprobe not found on PATH. Install FFmpeg "
+        print("[renderer] FAILED: FFmpeg/ffprobe not found on PATH. Install FFmpeg "
               "(see README.md) and run again.")
-        return index
+        raise RuntimeError("renderer: FFmpeg/ffprobe not found")
 
     draft = bool(cfg["draft_mode"])
     fps = int(cfg["fps"])
@@ -924,6 +938,7 @@ def run(settings, mode, input_dir, workspace, index):
         man["chapters"].pop(stem)
         (cache_dir / f"{stem}.wav").unlink(missing_ok=True)
     rendered, cached = [], 0  # [(chapter mp4, cached PCM audio, chapter hash)]
+    fails, warns = [], []  # what is missing (fails: no usable output; warns: degraded output)
     for n, ch in enumerate(chapters):
         track = tracks[n % len(tracks)] if tracks else None  # rotate: no immediate repeats
         stem = f"chapter_{ch['chapter_id']:02d}"
@@ -937,6 +952,9 @@ def run(settings, mode, input_dir, workspace, index):
                 if osrc:
                     overlays.append((osrc, o["clip_start"], o["offset_sec"], o["duration"],
                                      eqs.get(o["clip_id"], "")))
+                else:
+                    print(f"[renderer] WARNING: B-roll overlay {o['clip_id']} on "
+                          f"{s['scene_id']} not found, skipped")
             job = {
                 "scene_id": s["scene_id"], "clip_id": s["clip_id"], "role": s.get("role"),
                 "src": _source(s["clip_id"], index, settings, draft),
@@ -961,10 +979,7 @@ def run(settings, mode, input_dir, workspace, index):
             rendered.append((dst, audio, key))
             cached += 1
             continue
-        man["chapters"].pop(stem, None)  # changed: invalidate before touching the files
-        _save_manifest(out_dir, man)
-        dst.unlink(missing_ok=True)
-        audio.unlink(missing_ok=True)
+        n_fails, n_warns = len(fails), len(warns)
 
         parts, timeline, t, spoken = [], [], 0.0, []
         for j in jobs:
@@ -986,6 +1001,8 @@ def run(settings, mode, input_dir, workspace, index):
             meme_part, meme_dur = (_render_meme(j, seg_dir, w, h, fps, bitrate, draft,
                                                 float(cfg["target_lufs"]))
                                    if meme and not image and not sound else (None, None))
+            if meme and not image and not sound and meme_dur is None:
+                warns.append(f"meme after {j['scene_id']}")
             fade = 0.0 if meme_dur else j["fade"]  # a closing meme carries the final fade
             args = (w, h, fps, bitrate, j["mute"], fade, j["clean"])
             fx = j.get("effects", ())
@@ -994,6 +1011,7 @@ def run(settings, mode, input_dir, workspace, index):
             if dur is None and src and sfx:
                 print(f"[renderer] WARNING: sound effect {meme[0].name} failed on "
                       f"{j['scene_id']}, rendering the scene without it")
+                warns.append(f"sound effect on {j['scene_id']}")
                 dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
                                     j["eq"], draft, fx)
             elif dur is not None and sfx:
@@ -1002,6 +1020,7 @@ def run(settings, mode, input_dir, workspace, index):
             if dur is None and src and stickers:
                 print(f"[renderer] WARNING: image meme {meme[0].name} failed on "
                       f"{j['scene_id']}, rendering without it")
+                warns.append(f"image meme on {j['scene_id']}")
                 dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
                                     j["eq"], draft, fx)
             elif dur is not None and stickers:
@@ -1009,14 +1028,17 @@ def run(settings, mode, input_dir, workspace, index):
                       f"(last {min(meme[1], dur):.1f}s, overlay)")
             if dur is None and src and j["overlays"]:
                 print(f"[renderer] overlays failed on {j['scene_id']}, rendering without them")
+                warns.append(f"B-roll overlays on {j['scene_id']}")
                 dur = _render_scene(src, j["start"], j["length"], part, *args, (), j["eq"],
                                     draft, fx)
             if dur is None and src and fx:
                 print(f"[renderer] effects failed on {j['scene_id']}, rendering without them")
+                warns.append(f"effects on {j['scene_id']}")
                 dur = _render_scene(src, j["start"], j["length"], part, *args, (), j["eq"],
                                     draft)
             if dur is None:
                 print(f"[renderer] FAILED scene {j['scene_id']} ({j['clip_id']}), skipping")
+                fails.append(f"scene {j['scene_id']} ({j['clip_id']})")
                 continue
             parts.append(part)
             if j["role"] == "a_roll":
@@ -1028,10 +1050,16 @@ def run(settings, mode, input_dir, workspace, index):
                 timeline.append((t, t + meme_dur, False))
                 t += meme_dur
         cur = seg_dir / f"{stem}.mov"
-        if not parts or not _concat(parts, cur):
+        # a chapter with a lost scene is not written: the previous good one stays in place
+        if len(fails) > n_fails or not parts or not _concat(parts, cur):
             print(f"[renderer] chapter {ch['chapter_id']} failed")
+            fails.append(f"chapter {ch['chapter_id']}")
             continue
         bed = _music_bed(track, seg_dir, trim) if track else None
+        if track and not bed:
+            print(f"[renderer] music {track.name} could not be decoded, "
+                  f"chapter {ch['chapter_id']} has no music")
+            warns.append(f"music in chapter {ch['chapter_id']}")
         if bed:
             spans, skipped = _music_spans(timeline)
             # loudness-match the bed to this chapter's dialogue before mixing
@@ -1049,23 +1077,35 @@ def run(settings, mode, input_dir, workspace, index):
                   + (f" | silence trimmed: {trim[0]:.2f}s intro" if trim[0] else "")
                   + (f"{',' if trim[0] else ' | silence trimmed:'} tail after {trim[1]:.1f}s"
                      if trim[1] else ""))
-            cur = _stage(cur, seg_dir / f"{stem}_mix.mov",
+            nxt = seg_dir / f"{stem}_mix.mov"
+            cur = _stage(cur, nxt,
                          lambda d: _mix_music(cur, bed, spans, t, floor, d, level, gain),
                          "music mix")
+            if cur != nxt:
+                warns.append(f"music in chapter {ch['chapter_id']}")
         if cfg["mastering_enabled"]:
-            cur = _stage(cur, seg_dir / f"{stem}_master.mov",
+            nxt = seg_dir / f"{stem}_master.mov"
+            cur = _stage(cur, nxt,
                          lambda d: _master(cur, float(cfg["target_lufs"]), d),
                          "loudness normalization")
-        # keep the lossless master audio for later re-assembly, then the single AAC encode
-        if _run(["-i", cur, "-map", "0:a:0", *PCM, audio]) and _encode(cur, dst):
-            rendered.append((dst, audio, key))
-            man["chapters"][stem] = {"hash": key, "seconds": round(t, 3)}
+            if cur != nxt:
+                warns.append(f"loudness normalization of chapter {ch['chapter_id']}")
+        # keep the lossless master audio for later re-assembly, then the single AAC encode;
+        # both are written in seg_dir and moved into place only when both succeeded
+        new_audio, new_dst = seg_dir / audio.name, seg_dir / dst.name
+        ok = _run(["-i", cur, "-map", "0:a:0", *PCM, new_audio]) and _encode(cur, new_dst)
+        if ok:  # changed: invalidate before touching the files (a failed run keeps the entry)
+            man["chapters"].pop(stem, None)
             _save_manifest(out_dir, man)
+        if ok and _move(new_audio, audio) and _move(new_dst, dst):
+            rendered.append((dst, audio, key))
+            if len(warns) == n_warns:  # a degraded chapter is never cached as complete
+                man["chapters"][stem] = {"hash": key, "seconds": round(t, 3)}
+                _save_manifest(out_dir, man)
             print(f"[renderer] wrote {dst.relative_to(Path(workspace).parent)}")
         else:
-            dst.unlink(missing_ok=True)
-            audio.unlink(missing_ok=True)
             print(f"[renderer] chapter {ch['chapter_id']} encode failed")
+            fails.append(f"chapter {ch['chapter_id']}")
 
     # draft and final outputs live side by side: a 4K/final render never overwrites the light
     # final_draft.mp4 the UI previews and reels_maker prototypes from
@@ -1074,19 +1114,27 @@ def run(settings, mode, input_dir, workspace, index):
     if cached:
         print(f"[renderer] chapter cache: {cached}/{len(chapters)} chapter(s) reused, "
               f"{len(rendered) - cached} re-rendered")
-    if len(rendered) > 1 and final.is_file() and man.get("final") == final_key:
+    if not rendered or len(rendered) < len(chapters):  # never a shortened final
+        fails.append(f"{final.name} not updated ({len(rendered)}/{len(chapters)} chapter(s) "
+                     f"rendered, the previous {final.name} is kept)")
+    elif final.is_file() and man.get("final") == final_key:
         print(f"[renderer] {final.name} cached (unchanged)")
-    elif len(rendered) > 1:
-        man["final"] = None
-        _save_manifest(out_dir, man)
-        final.unlink(missing_ok=True)
-        if _assemble([(v, a) for v, a, _ in rendered], final, seg_dir):
-            man["final"] = final_key
-            _save_manifest(out_dir, man)
-            print(f"[renderer] wrote {final.relative_to(Path(workspace).parent)}")
     else:
-        final.unlink(missing_ok=True)  # don't leave a stale multi-chapter draft behind
         man["final"] = None
         _save_manifest(out_dir, man)
+        new_final = seg_dir / final.name
+        if _assemble([(v, a) for v, a, _ in rendered], new_final, seg_dir) \
+                and _move(new_final, final):
+            if not warns:  # degraded chapters inside: rebuild the final next time
+                man["final"] = final_key
+                _save_manifest(out_dir, man)
+            print(f"[renderer] wrote {final.relative_to(Path(workspace).parent)}")
+        else:
+            fails.append(f"{final.name} assembly (the previous {final.name} is kept)")
     shutil.rmtree(seg_dir, ignore_errors=True)
+    if warns:
+        print(f"[renderer] WARNING: rendered without: {'; '.join(warns)}")
+    if fails:
+        print(f"[renderer] FAILED: {'; '.join(fails)}")
+        raise RuntimeError(f"renderer failed: {'; '.join(fails)}")
     return index

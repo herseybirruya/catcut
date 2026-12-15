@@ -1,0 +1,234 @@
+"""renderer: a failed render never destroys the previous good output, never reports success and
+never caches a broken chapter as complete. No FFmpeg needed: every encode call is stubbed and
+writes a few bytes to the path it is given."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from blocks import renderer  # noqa: E402
+
+SETTINGS = {"video": {"auto_exposure": False}, "audio": {"mastering_enabled": False}}
+
+
+def _write(path, data=b"new"):
+    Path(path).write_bytes(data)
+    return True
+
+
+@pytest.fixture
+def project(tmp_path, monkeypatch):
+    ws, out = tmp_path / "workspace", tmp_path / "workspace" / "outputs"
+    (out / renderer.CACHE_DIR).mkdir(parents=True)
+    index = {"clips": {}}
+    for cid in ("a", "b"):
+        src = tmp_path / f"{cid}.mp4"
+        src.write_bytes(b"footage")
+        index["clips"][cid] = {"path": str(src)}
+    monkeypatch.setattr(renderer.shutil, "which", lambda name: name)
+    monkeypatch.setattr(renderer, "_ENCODER", "libx264")
+    monkeypatch.setattr(renderer, "_render_scene",
+                        lambda src, start, length, dst, *a, **k: _write(dst) and length)
+    monkeypatch.setattr(renderer, "_concat", lambda parts, dst: _write(dst))
+    monkeypatch.setattr(renderer, "_run", lambda cmd: _write(cmd[-1]))
+    monkeypatch.setattr(renderer, "_encode", lambda src, dst: _write(dst))
+    monkeypatch.setattr(renderer, "_assemble", lambda chapters, dst, seg: _write(dst, b"final"))
+    return ws, out, index
+
+
+def _plan(ws, n_chapters, **scene):
+    chapters = [{"chapter_id": i + 1,
+                 "scenes": [{"scene_id": f"s{i + 1}", "clip_id": "ab"[i % 2], "start": 0.0,
+                             "end": 2.0, "role": "a_roll", **scene}]}
+                for i in range(n_chapters)]
+    (ws / "edit_plan.json").write_text(json.dumps({"chapters": chapters}), encoding="utf-8")
+
+
+def _old_render(out):
+    """A previous good draft render (stale hashes, so every chapter is re-rendered)."""
+    (out / renderer.CACHE_MANIFEST).write_text(json.dumps({
+        "version": renderer.CACHE_VERSION, "draft_mode": True, "final": "old",
+        "chapters": {"chapter_01": {"hash": "old"}, "chapter_02": {"hash": "old"}}}),
+        encoding="utf-8")
+    for p in (out / "chapter_01.mp4", out / "chapter_02.mp4", out / renderer.DRAFT_OUTPUT,
+              out / renderer.CACHE_DIR / "chapter_01.wav", out / renderer.CACHE_DIR / "chapter_02.wav"):
+        p.write_bytes(b"old good")
+
+
+def _manifest(out):
+    return json.loads((out / renderer.CACHE_MANIFEST).read_text(encoding="utf-8"))
+
+
+def _lines(capsys, prefix):
+    return [ln for ln in capsys.readouterr().out.splitlines() if ln.startswith(prefix)]
+
+
+# render-1 + render-4: a failed re-render keeps the previous chapter files and final video
+def test_failed_encode_keeps_previous_render_and_raises(project, monkeypatch, capsys):
+    ws, out, index = project
+    _plan(ws, 2)
+    _old_render(out)
+    monkeypatch.setattr(renderer, "_encode", lambda src, dst: False)  # e.g. disk full
+    with pytest.raises(RuntimeError):
+        renderer.run(SETTINGS, {}, None, ws, index)
+    for p in (out / "chapter_01.mp4", out / "chapter_02.mp4", out / renderer.DRAFT_OUTPUT,
+              out / renderer.CACHE_DIR / "chapter_01.wav"):
+        assert p.read_bytes() == b"old good", p.name
+    assert _lines(capsys, "[renderer] FAILED")
+
+
+def test_missing_sources_keep_previous_render_and_raise(project, capsys):
+    ws, out, index = project
+    _plan(ws, 2)
+    _old_render(out)
+    for clip in index["clips"].values():  # external SSD unplugged
+        Path(clip["path"]).unlink()
+    with pytest.raises(RuntimeError):
+        renderer.run(SETTINGS, {}, None, ws, index)
+    assert (out / "chapter_01.mp4").read_bytes() == b"old good"
+    assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"old good"
+    assert _lines(capsys, "[renderer] FAILED")
+
+
+# missed item + render-4: one failed chapter must not produce (and cache) a shortened final
+def test_failed_chapter_does_not_write_a_shortened_final(project, monkeypatch, capsys):
+    ws, out, index = project
+    _plan(ws, 2)
+    _old_render(out)
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        None if "s2" in str(dst) else _write(dst) and length)
+    with pytest.raises(RuntimeError):
+        renderer.run(SETTINGS, {}, None, ws, index)
+    assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"old good"
+    assert (out / "chapter_02.mp4").read_bytes() == b"old good"
+    assert (out / "chapter_01.mp4").read_bytes() == b"new"  # the good chapter is still updated
+    assert _lines(capsys, "[renderer] FAILED")
+
+
+# render-2: a single-chapter project gets its final video
+def test_single_chapter_project_writes_the_final(project, capsys):
+    ws, out, index = project
+    _plan(ws, 1)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"final"
+    assert _manifest(out)["final"]
+    capsys.readouterr()
+    renderer.run(SETTINGS, {}, None, ws, index)  # unchanged: chapter and final come from cache
+    assert f"{renderer.DRAFT_OUTPUT} cached (unchanged)" in capsys.readouterr().out
+
+
+# render-3: a chapter that lost one of its scenes is not written and not cached
+def test_chapter_with_a_lost_scene_keeps_the_old_chapter(project, monkeypatch, capsys):
+    ws, out, index = project
+    _plan(ws, 2)
+    plan = json.loads((ws / "edit_plan.json").read_text(encoding="utf-8"))
+    plan["chapters"][0]["scenes"].append({"scene_id": "s1b", "clip_id": "b", "start": 0.0,
+                                         "end": 2.0, "role": "a_roll"})
+    (ws / "edit_plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    _old_render(out)
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        None if "s1b" in str(dst) else _write(dst) and length)
+    with pytest.raises(RuntimeError):
+        renderer.run(SETTINGS, {}, None, ws, index)
+    assert (out / "chapter_01.mp4").read_bytes() == b"old good"
+    assert _manifest(out)["chapters"]["chapter_01"]["hash"] == "old"
+    assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"old good"
+
+
+# render-1: an unplugged drive does not throw away the cache of the good render
+def test_render_survives_unplugged_sources(project, monkeypatch, capsys):
+    ws, out, index = project
+    _plan(ws, 2)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    srcs = [Path(c["path"]) for c in index["clips"].values()]
+    for p in srcs:
+        p.rename(p.with_suffix(".away"))
+    with pytest.raises(RuntimeError):
+        renderer.run(SETTINGS, {}, None, ws, index)
+    for p in srcs:
+        p.with_suffix(".away").rename(p)
+    calls = []
+    monkeypatch.setattr(renderer, "_render_scene", lambda *a, **k: calls.append(a))
+    capsys.readouterr()
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert not calls
+    assert f"{renderer.DRAFT_OUTPUT} cached (unchanged)" in capsys.readouterr().out
+
+
+def test_successful_render_replaces_the_old_files(project, capsys):
+    ws, out, index = project
+    _plan(ws, 2)
+    _old_render(out)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert (out / "chapter_02.mp4").read_bytes() == b"new"
+    assert (out / renderer.CACHE_DIR / "chapter_02.wav").read_bytes() == b"new"
+    assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"final"
+    assert not _lines(capsys, ("[renderer] FAILED", "[renderer] WARNING"))
+
+
+# render-4: a failed final assemble is reported and keeps the old final
+def test_failed_assemble_keeps_old_final_and_raises(project, monkeypatch, capsys):
+    ws, out, index = project
+    _plan(ws, 2)
+    _old_render(out)
+    monkeypatch.setattr(renderer, "_assemble", lambda chapters, dst, seg: False)
+    with pytest.raises(RuntimeError):
+        renderer.run(SETTINGS, {}, None, ws, index)
+    assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"old good"
+    assert _lines(capsys, "[renderer] FAILED")
+
+
+def test_missing_ffmpeg_raises(project, monkeypatch):
+    ws, out, index = project
+    _plan(ws, 1)
+    monkeypatch.setattr(renderer.shutil, "which", lambda name: None)
+    with pytest.raises(RuntimeError):
+        renderer.run(SETTINGS, {}, None, ws, index)
+
+
+# render-3: a degraded chapter (mastering failed) is written, warned about, but never cached
+def test_degraded_chapter_is_written_but_not_cached(project, monkeypatch, capsys):
+    ws, out, index = project
+    _plan(ws, 1)
+    settings = {**SETTINGS, "audio": {"mastering_enabled": True}}
+    monkeypatch.setattr(renderer, "_master", lambda video, lufs, dst: False)
+    renderer.run(settings, {}, None, ws, index)  # usable output: no exception
+    assert (out / "chapter_01.mp4").read_bytes() == b"new"
+    assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"final"
+    man = _manifest(out)
+    assert "chapter_01" not in man["chapters"] and not man["final"]
+    assert _lines(capsys, "[renderer] WARNING")
+
+    monkeypatch.setattr(renderer, "_master", lambda video, lufs, dst: _write(dst))
+    renderer.run(settings, {}, None, ws, index)
+    out_text = capsys.readouterr().out
+    assert "cached (unchanged)" not in out_text  # chapter AND final are rebuilt
+    assert _manifest(out)["chapters"]["chapter_01"]["hash"] and _manifest(out)["final"]
+
+
+def test_overlay_fallback_is_not_cached(project, monkeypatch, capsys):
+    ws, out, index = project
+    _plan(ws, 1, overlays=[{"clip_id": "b", "clip_start": 0.0, "offset_sec": 0.5, "duration": 1.0}])
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        None if a[7] else _write(dst) and length)  # overlays fail
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert "chapter_01" not in _manifest(out)["chapters"]
+    assert _lines(capsys, "[renderer] WARNING")
+
+
+# render-10: a missing overlay source or music file is logged
+def test_missing_overlay_source_is_logged(project, capsys):
+    ws, out, index = project
+    _plan(ws, 1, overlays=[{"clip_id": "gone", "clip_start": 0.0, "offset_sec": 0.5,
+                            "duration": 1.0}])
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert any("gone" in ln for ln in _lines(capsys, "[renderer] WARNING"))
+
+
+def test_missing_music_file_is_logged(tmp_path, capsys):
+    (tmp_path / "audio_plan.json").write_text(
+        json.dumps({"tracks": [{"track": str(tmp_path / "moved.mp3")}]}), encoding="utf-8")
+    assert renderer._load_tracks(tmp_path) == []
+    assert any("moved.mp3" in ln for ln in _lines(capsys, "[renderer] WARNING"))
