@@ -570,3 +570,22 @@ def test_the_dot_of_an_ordinal_number_does_not_end_a_sentence():
     ("Pazar çok kalabalıktı. Sonra eve döndük hemen", "Pazar çok kalabalıktı")])
 def test_a_shortened_banner_does_not_end_at_an_ordinal_or_abbreviation(title, want):
     assert reels_maker._hook_banner(title) == want
+
+
+def test_a_video_without_speech_gets_reels_from_its_scenery(ws, monkeypatch):
+    _kit_setup(ws, monkeypatch)
+    monkeypatch.setattr(reels_maker, "ffprobe_duration", lambda p: 80.0)
+    monkeypatch.setattr(reels_maker, "gemini_json", _no_ai)
+    scenes = [{**_scene(f"s{i}", "a", i * 8, i * 8 + 8), "role": "b_roll", "mute_original_audio": True,
+               "tags": ["sea", "boat"] if i < 4 else ["road"], "key_shot": i == 9} for i in range(10)]
+    (ws / "edit_plan.json").write_text(json.dumps(_plan(*scenes)), encoding="utf-8")
+    got = reels_maker.suggest_reels(ws, SETTINGS)
+    reels = got["candidates"]
+    assert len(reels) >= 2 and all(20 <= c["duration_sec"] <= 50 for c in reels)
+    assert all(c["start_sec"] % 8 == 0 and c["end_sec"] % 8 == 0 for c in reels)  # whole scenes, on the beat
+    assert reels[0]["end_sec"] == 80  # the starred shot first
+    assert any("#boat" in c["vibe_tags"] for c in reels)
+    assert not any(c.get("broll_inside") for c in reels)
+    assert got["notes"] == ["no speech in this video: the Reels come from the scenery"]
+    window = reels_maker.clean_reel_window(ws, 8, 40, SETTINGS)
+    assert (window["start_sec"], window["end_sec"], window["broll_inside"]) == (8, 40, [])

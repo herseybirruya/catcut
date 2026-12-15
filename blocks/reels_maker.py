@@ -51,6 +51,7 @@ import shutil
 import subprocess
 import sys
 import textwrap
+from collections import Counter
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -435,6 +436,33 @@ def _deterministic(speech, timeline, cfg, lo, hi, topics):
     return out
 
 
+def _scenery(timeline, cfg, lo, hi, lang):
+    """Windows of whole scenes for a video nobody speaks in, best first (0 tokens)."""
+    out, body = [], [sc for sc in timeline if sc["t0"] >= lo and sc["t1"] <= hi]
+    least = min(cfg["min_sec"], hi - lo)  # a short video is one Reel
+    for k, first in enumerate(body):
+        win = []
+        for sc in body[k:]:
+            win.append(sc)
+            if sc["t1"] - first["t0"] >= least - 0.01:
+                break
+        else:
+            continue
+        a, b = first["t0"], min(win[-1]["t1"], first["t0"] + cfg["max_sec"])
+        tags = [t for t, _ in Counter(t for sc in win for t in sc.get("tags") or []).most_common()]
+        named = [sc.get("chapter_title") or "" for sc in win]  # the AI's name of the chapter, not "Chapter 1"
+        title = next((sc["caption"] for sc in win if sc.get("caption")), "") or next(
+            (n for n in named if n and not re.fullmatch(r"\w+ \d+", n)), "") or ", ".join(
+            t.replace("_", " ") for t in tags[:3]).capitalize() or ("Manzara" if lang == "tr" else "Scenery")
+        out.append({"title": title, "hook": "", "reason": "Scenery: whole scenes, starred and varied shots first.",
+                    "vibe_tags": tags[:MAX_VIBE_TAGS], "start_sec": round(a, 2), "end_sec": round(b, 2),
+                    "score": min(90, 40 + 15 * sum(bool(sc.get("key_shot")) for sc in win) + 4 * len(tags)),
+                    "segs": [{"text": "", "scene_id": sc["scene_id"], "t0": sc["t0"], "t1": sc["t1"]} for sc in win],
+                    "source": "fallback"})
+    out.sort(key=lambda c: -c["score"])
+    return out
+
+
 def _clean_tag(t):
     t = re.sub(r"[^\w]+", "_", str(t).replace("İ", "i").lower().lstrip("#")).strip("_")
     return f"#{t}" if t else None
@@ -507,7 +535,9 @@ def _is_standalone_broll(sc):
 
 def broll_spans(timeline, a, b):
     """Merged [(t0, t1, [scene_ids])] standalone B-roll stretches overlapping [a, b] by at least
-    BROLL_MIN_S, clipped to [a, b]."""
+    BROLL_MIN_S, clipped to [a, b]. None in a video that is scenery from start to end."""
+    if all(_is_standalone_broll(sc) for sc in timeline if sc["role"] not in ("intro", "outro", "meme")):
+        return []
     spans = []
     for sc in timeline:
         if not _is_standalone_broll(sc) or _overlap(sc["t0"], sc["t1"], a, b) < BROLL_MIN_S:
@@ -635,7 +665,7 @@ def suggest_reels(workspace_dir, settings):
                      "FFmpeg with ffprobe")
     topics = _topic_words(settings)
     skip_broll = bool(cfg.get("skip_standalone_broll", True))
-    fallback = _deterministic(speech, timeline, cfg, lo, hi, topics)
+    fallback = _deterministic(speech, timeline, cfg, lo, hi, topics) if speech else _scenery(timeline, cfg, lo, hi, lang)
     if skip_broll:  # deterministic windows obey the same no-standalone-B-roll rule
         fallback = [_avoid_broll(c, timeline, speech, cfg, lo, hi) for c in fallback]
         fallback.sort(key=lambda c: (bool(c.get("broll_inside")), -c["score"]))
@@ -682,10 +712,13 @@ def suggest_reels(workspace_dir, settings):
             picked.append(row)
         print(f"[reels_maker] {len(picked)} AI candidate(s) from {model}")
     except Exception as e:
-        status = "fallback"
-        reason, note = ai_failure_note(e, "suggestions")
-        notes.append(note + " Deterministic candidates used.")
-        print(f"[reels_maker] AI suggestions failed ({reason}); deterministic fallback")
+        if speech:
+            status = "fallback"
+            reason, note = ai_failure_note(e, "suggestions")
+            notes.append(note + " Deterministic candidates used.")
+            print(f"[reels_maker] AI suggestions failed ({reason}); deterministic fallback")
+        else:
+            notes.append("no speech in this video: the Reels come from the scenery")
 
     dst = ws / "outputs" / "reels_candidates.json"
     reels_dir = dst.parent / "reels"

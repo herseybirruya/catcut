@@ -1510,6 +1510,7 @@ function renderKeyStatus() {
 // Pipeline notes are English (they are also log lines); the Turkish page shows them in Turkish.
 const NOTE_TR = [
   [/^final_4k\.mp4 not found.*/, "4K video henüz yok; taslak videodan kesildi (taslak kalitesinde). Net bir reel için önce 4K Final Render al."],
+  [/^no speech in this video: .*/, "Bu videoda konuşma yok; öneriler manzara sahnelerinden seçildi."],
   [/^final_draft\.mp4 not found.*/, "Taslak video yok; önizleme 4K videodan kesildi (biraz yavaş)."],
   [/^final_4k\.mp4 \(([\d.]+)s\) and final_draft\.mp4 \(([\d.]+)s\) differ.*/, "4K video $1 sn, taslak $2 sn: reel zamanlarının tutması için eski olanı yeniden renderla."],
   [/^only (\d+) chapter\(s\): YouTube needs >= (\d+).*/, "YouTube bölümleri göstermek için en az $2 zaman damgası ister; bu videoda $1 bölüm var. İnce Ayar'da bir sahneye başlık yazarsan orası da bölüm olur."],
@@ -3413,7 +3414,7 @@ function renderReels() {
       <div class="rt"><span>${esc(c.title)}</span>${c.source === "manual" ? manTag(c) : `<b class="score">${esc(c.score)}</b>` + delBtn(c)}</div>
       <div class="rm">${esc(t("rl_sec", Math.round(c.duration_sec || 0)))} · ${esc(c.start_ts || "")}–${esc(c.end_ts || "")}</div>
       <div class="ptags" style="margin:0">${(c.vibe_tags || []).map(v => `<span class="ptag">${esc(v)}</span>`).join("")}</div>
-      <div class="rh">“${esc(c.hook || "")}”</div></button>`).join("") + "</div>";
+      ${c.hook ? `<div class="rh">“${esc(c.hook)}”</div>` : ""}</button>`).join("") + "</div>";
   const c = curCand();
   if (c) {
     const e = ed(c), busy = !!reelBusy;
