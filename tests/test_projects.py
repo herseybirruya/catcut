@@ -312,3 +312,17 @@ def test_blank_name_running_job_and_broken_plan_are_refused(ws, monkeypatch):
     assert len(projects()) == 1
     assert open_(a).status_code == 409
     assert (ws / "archive" / a / "edit_plan.json").is_file()
+
+
+def test_moving_never_overwrites_where_rename_would(tmp_path, monkeypatch):
+    """macOS / Linux: os.rename replaces an existing file without a word."""
+    monkeypatch.setattr(ui_server.os, "rename", ui_server.os.replace)
+    src, dst = tmp_path / "src", tmp_path / "dst"
+    for d, text in ((src, "new"), (dst, "old")):
+        d.mkdir()
+        (d / "edit_plan.json").write_text(text, encoding="utf-8")
+    (src / "a.json").write_text("a", encoding="utf-8")
+    with pytest.raises(OSError):
+        ui_server._move_items(["a.json", "edit_plan.json"], src, dst)
+    assert (dst / "edit_plan.json").read_text(encoding="utf-8") == "old"
+    assert sorted(p.name for p in src.iterdir()) == ["a.json", "edit_plan.json"]
