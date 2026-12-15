@@ -1219,6 +1219,7 @@ def render_reel(workspace_dir, start_sec, end_sec, output_name, framing=DEFAULT_
                "-map", "[v]", "-map", "0:a:0?",
                "-af", f"afade=t=in:d=0.08,afade=t=out:st={max(0.0, dur - fade):.3f}:"
                       f"d={fade:.3f}",
+               "-t", f"{dur:.3f}",  # (the input -t restarts when a scene has other colour tags)
                "-r", str(FPS), "-fps_mode", "cfr", *_vcodec(quality),
                *(PREVIEW_AAC if preview else AAC),
                "-movflags", "+faststart", "-map_metadata", "-1", str(part)]

@@ -1,8 +1,10 @@
 """Publish kit + reels: regenerating never silently destroys finished work, files are written
-atomically and timelines match the render. No FFmpeg / ffprobe / Gemini needed: the module's
+atomically and timelines match the render. No Gemini needed, FFmpeg only for one test: the module's
 own probe / encode / AI helpers are stubbed."""
 import json
 import pathlib
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -495,3 +497,24 @@ def test_full_screen_reel_says_when_on_screen_text_is_cut_off(ws, monkeypatch):
     assert notes(0, 30, "crop") == [
         'on-screen text is cut off at the sides of a full-screen reel: "Varış günü"']
     assert notes(0, 30, "blur_fill") == [] and notes(0, 19, "crop") == []
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg")
+def test_reel_picture_is_as_long_as_its_sound(ws):
+    """Scenes with different colour tags make FFmpeg rebuild its filters, which restarts an
+    input-side -t for the picture only: the reel ran on, without sound, to the end of the video."""
+    out, parts = ws / "outputs", []
+    for n, tags in enumerate(([], ["-colorspace", "bt709", "-color_primaries", "bt709"])):
+        parts.append(out / f"part{n}.mov")
+        subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "lavfi", "-i", "testsrc=s=320x180:r=30:d=30",
+                        "-f", "lavfi", "-i", "sine=d=30", "-pix_fmt", "yuv420p", *tags, str(parts[n])],
+                       check=True)
+    (out / "parts.txt").write_text("".join(f"file '{p.name}'\n" for p in parts), encoding="utf-8")
+    subprocess.run(["ffmpeg", "-y", "-v", "error", "-f", "concat", "-i", "parts.txt", "-c", "copy",
+                    "final_draft.mp4"], cwd=out, check=True)
+    res = reels_maker.render_reel(ws, 17.77, 53.27, "reel_01", burn_subtitles=False, settings={},
+                                  quality="preview")
+    assert res["ok"], res
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=duration", "-of",
+                            "csv=p=0", res["path"]], capture_output=True, encoding="utf-8").stdout
+    assert [round(float(x.strip(",")), 1) for x in probe.split()] == [35.5, 35.5]
