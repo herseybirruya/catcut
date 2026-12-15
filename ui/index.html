@@ -921,7 +921,8 @@ const L = {
   pj_name_q: ["Projenin yeni adı:", "New name of the project:"], pj_meta: ["{0} sahne", "{0} scenes"], pj_4k: ["4K hazır", "4K ready"],
   pj_confirm: ["“{0}” açılsın mı?\n\nEkrandaki proje silinmez, önceki projeler arasına taşınır.", "Open “{0}”?\n\nThe project on screen is not deleted, it moves to the earlier projects."],
   pj_opened: ["“{0}” açıldı, kaldığın yerden devam edebilirsin.", "“{0}” is open, carry on where you left off."],
-  pj_render: ["Videosu kurgusundan eski: değişiklikleri renderla.", "Its video is older than its edit: render the changes."],
+  pj_render: ["Video kurgudan eski olabilir; gerekirse yeniden render al.", "The video may be older than the edit; render again if needed."],
+  pj_switched: ["Yeni klasör, yeni proje: öncekini “Önceki projeler”e taşıdım, oradan geri açabilirsin.", "New folder, new project: the previous one is under “Earlier projects”, reopen it any time."],
   pj_miss_src: ["Ham dosyası bulunamayan {0} klip var; taslak çalışır, 4K için dosyaları eski yerine koy: {1}", "{0} clip(s) have no original file; drafts work, for 4K put the files back: {1}"],
   pj_miss_all: ["Dosyası bulunamayan {0} klip var, sahneleri render edilemez: {1}", "{0} clip(s) have no file at all, their scenes cannot be rendered: {1}"],
   keys_btn: ["Klavye kısayolları", "Keyboard shortcuts"], keys_title: ["Klavye kısayolları", "Keyboard shortcuts"],
@@ -1213,13 +1214,22 @@ function applyStatic() {
 }
 
 // ---- tiny helpers -------------------------------------------------------
+// Server messages come as "türkçe / english": show only the chosen language. A " / " inside one
+// language is told apart by Turkish letters (left side has them, the start of the right side has none).
+function oneLang(msg) {
+  const tr = /[çğıöşüÇĞİÖŞÜ]/;
+  for (let i = msg.indexOf(" / "); i >= 0; i = msg.indexOf(" / ", i + 1)) {
+    if (tr.test(msg.slice(0, i)) && !tr.test(msg.slice(i + 3, i + 33))) return LANG === "en" ? msg.slice(i + 3) : msg.slice(0, i);
+  }
+  return msg;
+}
 async function api(path, opts = {}) {
   const res = await fetch(path, opts);
   if (!res.ok) {
     let msg = res.statusText;
     try {
       const d = (await res.json()).detail;
-      if (d) msg = typeof d === "string" ? d : JSON.stringify(d);
+      if (d) msg = typeof d === "string" ? oneLang(d) : JSON.stringify(d);
     } catch {}
     throw new Error(`${msg} (HTTP ${res.status})`);
   }
@@ -1558,7 +1568,7 @@ async function startJob(path, body) {
   $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
   toast(path === "/api/undo-plan" ? t("toast_undo") : path === "/api/retry-ai-edit" ? t("aw_retry_start") : body && body.final ? t("toast_4k") : path === "/api/rerender" || path === "/api/scene-edit" ? t("toast_fast") : t("toast_render"), "info");
   const r = await post(path, body);
-  if (r && r.archived_id) { await resetUiState(); loadProjects(); }   // another folder: the old project is in the archive now
+  if (r && r.archived_id) { await resetUiState(); loadProjects(); toast(t("pj_switched"), "info", { ms: 12000 }); }   // another folder: the old project is in the archive now
   lastStatus = "running";
   openStream(0);
   pollStatus();   // raw log stays collapsed; users can open it via ">_ Log"
