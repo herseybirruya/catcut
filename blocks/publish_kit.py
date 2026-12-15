@@ -87,6 +87,9 @@ LANG_NAMES = {"tr": "Turkish", "en": "English", "de": "German", "es": "Spanish",
 CHAPTERS_HEADER = {"tr": "Bölümler", "en": "Chapters", "de": "Kapitel", "es": "Capítulos",
                    "fr": "Chapitres", "it": "Capitoli", "pt": "Capítulos"}
 
+MUSIC_HEADER = {"tr": "Müzik", "en": "Music", "de": "Musik", "es": "Música", "fr": "Musique", "it": "Musica",
+                "pt": "Música"}
+
 CHAPTER_WORD = {"tr": "Bölüm", "de": "Kapitel", "es": "Capítulo", "fr": "Chapitre", "it": "Capitolo",
                 "pt": "Capítulo"}
 
@@ -1079,11 +1082,29 @@ def _clean_tags(tags, fallback, want):
     return out
 
 
-def _description(body, chapters, lang):
+def music_credits(workspace, timeline, settings):
+    """One line for each song heard in the video: many free licences ask for it. A chapter's song
+    (chosen as in renderer.py) plays over its B-roll, and under speech only if that is turned on."""
+    from blocks import renderer
+    try:
+        tracks = json.loads((Path(workspace) / "audio_plan.json").read_text(encoding="utf-8")).get("tracks") or []
+    except (OSError, ValueError, AttributeError):
+        return []
+    under_speech = (settings.get("audio") or {}).get("music_during_speech") == "duck"
+    heard = [c for c in dict.fromkeys(e["chapter_id"] for e in timeline) if under_speech or renderer._music_spans(
+        [(e["t0"], e["t1"], e["muted"]) for e in timeline if e["chapter_id"] == c])[0]]
+    songs = [tracks[(c - 1) % len(tracks)] for c in heard] if tracks else []
+    lines = [str((s.get("attribution") or {}).get("credit") or PureWindowsPath(s.get("track") or "").stem) for s in songs]
+    return list(dict.fromkeys(line.removeprefix("Music: ") for line in lines if line))
+
+
+def _description(body, chapters, lang, credits=()):
     header = CHAPTERS_HEADER.get(lang, "Chapters")
     parts = [body.strip()] if body and body.strip() else []
     if chapters:
         parts.append(f"{header}:\n{chapters_text(chapters)}")
+    if credits:
+        parts.append("\n".join([f"{MUSIC_HEADER.get(lang, 'Music')}:", *credits]))
     return "\n\n".join(parts)
 
 
@@ -1301,7 +1322,7 @@ def generate_publish_kit(workspace_dir, settings, channel_dna_path=None):
         "chapters_text": chapters_text(chapters),
         "titles": titles,
         "thumbnail_texts": thumb_texts,
-        "description": _description(body, chapters, lang),
+        "description": _description(body, chapters, lang, music_credits(ws, timeline, settings)),
         "tags": tags,
         "tags_csv": ", ".join(tags),
         "thumbnails": thumbs + caps,

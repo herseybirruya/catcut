@@ -216,6 +216,20 @@ def _kit_setup(ws, monkeypatch):
     monkeypatch.setattr(publish_kit.shutil, "which", lambda n: "/bin/" + n)
 
 
+@pytest.mark.parametrize("under_speech, want", [("off", ["Song B"]), ("duck", ['"Song A" by X (Jamendo) - https://l', "Song B"])])
+def test_songs_heard_in_the_video_are_named_in_the_description(ws, monkeypatch, under_speech, want):
+    _kit_setup(ws, monkeypatch)
+    talk = _plan(_scene("s1", "a", 0, 30))["chapters"][0]
+    views = {"chapter_id": 2, "title": "", "scenes": [{**_scene("s2", "a", 0, 30), "role": "b_roll", "mute_original_audio": True}]}
+    (ws / "edit_plan.json").write_text(json.dumps({"chapters": [talk, views]}), encoding="utf-8")
+    (ws / "audio_plan.json").write_text(json.dumps({"tracks": [
+        {"track": "C:\\m\\a.mp3", "attribution": {"credit": 'Music: "Song A" by X (Jamendo) - https://l'}},
+        {"track": "C:\\m\\Song B.mp3"}, {"track": "C:\\m\\never used.mp3"}]}), encoding="utf-8")
+    monkeypatch.setattr(publish_kit, "pick_thumbnails", lambda *a, **k: [])
+    kit = publish_kit.generate_publish_kit(ws, {**SETTINGS, "audio": {"music_during_speech": under_speech}})
+    assert kit["description"].split("\n\n")[-1].splitlines()[1:] == want
+
+
 def test_kit_keeps_old_thumbnails_when_no_new_frame_is_made(ws, monkeypatch):
     _kit_setup(ws, monkeypatch)
     th = ws / "outputs" / "thumbnails"
