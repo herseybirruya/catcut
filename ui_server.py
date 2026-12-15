@@ -391,7 +391,7 @@ def _start_process(cmd, mode, folder=None):
         RUN.exit_code = None
         RUN.lines = []
         RUN.base = 0
-        if mode not in ("rerender", "render_final"):  # render-only jobs keep the project summary
+        if mode not in ("rerender", "render_final", "retry_ai"):  # partial jobs keep the project summary
             RUN.stats = RUN.notice = None
         RUN.pipeline = (_read_or(MODES_DIR / f"{mode}.json", {}).get("pipeline", [])
                         if (MODES_DIR / f"{mode}.json").is_file() else [])
@@ -589,6 +589,16 @@ def _plan_suggestions(plan, clips):
     return out
 
 
+def _plan_origin(plan):
+    """Who cut the plan. `source` != "ai" is NEVER hidden: the UI shows a warning band with the
+    (key-free, from ai_director) fallback_reason and a "Retry AI Edit" button."""
+    source = str(plan.get("source") or "unknown")
+    out = {"source": source, "mode": plan.get("mode"), "ai_model": plan.get("ai_model")}
+    if source != "ai":
+        out["fallback_reason"] = str(plan.get("fallback_reason") or "")[:400]
+    return out
+
+
 @app.get("/api/edit-plan")
 def get_edit_plan():
     if not EDIT_PLAN.is_file():
@@ -630,7 +640,8 @@ def get_edit_plan():
             ch_t += dur
         chapters.append({"chapter_id": ch.get("chapter_id"), "title": ch.get("title", ""), "scenes": scenes,
                          "timeline_start": round(ch_global_start, 3), "timeline_end": round(t_total, 3)})
-    return {"chapters": chapters, "total_duration": round(t_total, 3), "can_undo": EDIT_PLAN_BAK.is_file()}
+    return {"chapters": chapters, "total_duration": round(t_total, 3), "can_undo": EDIT_PLAN_BAK.is_file(),
+            **_plan_origin(plan)}
 
 
 def _locate_scene(plan, ci, si):
@@ -1188,6 +1199,39 @@ def rerender(payload: dict = Body(...)):
     cmd = [str(PYTHON), "-u", "-c", RENDER_SNIPPET, "final" if final else "draft"]
     _start_process(cmd, "render_final" if final else "rerender")
     return {"started": True, "final": final, **RUN.info()}
+
+
+RETRY_AI_BLOCKS = ("ai_director", "renderer")
+
+
+@app.post("/api/retry-ai-edit")
+def retry_ai_edit(payload: dict = Body(default={})):
+    """"🔄 Retry AI Edit": re-run ONLY ai_director -> renderer on the cached media_index.json
+    (no proxies, transcription or tagging; media_index.json is never rewritten). The current
+    plan is backed up first, so Undo brings the previous (fallback) cut back."""
+    global PENDING_BATCH
+    if not PYTHON.exists():
+        raise HTTPException(500, f"Missing interpreter: {PYTHON}")
+    if RUN.info()["status"] == "running":
+        raise HTTPException(409, "A run is already in progress")
+    clips = _read_or(MEDIA_INDEX, {}).get("clips") or {}
+    if not clips:
+        raise HTTPException(400, "media_index.json bulunamadı / boş - önce bir taslak oluştur "
+                                 "(no cached media index - generate a draft first)")
+    plan = _read_or(EDIT_PLAN, {}) if EDIT_PLAN.is_file() else {}
+    mode = str(payload.get("mode") or plan.get("mode") or RUN.mode or "").strip()
+    if not mode or "/" in mode or "\\" in mode or not (MODES_DIR / f"{mode}.json").is_file():
+        raise HTTPException(400, f"Unknown mode: {mode!r}")
+    if missing := [b for b in RETRY_AI_BLOCKS if not (ROOT / "blocks" / f"{b}.py").is_file()]:
+        raise HTTPException(500, f"Missing block(s): {', '.join(missing)}")
+    if EDIT_PLAN.is_file():
+        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # Undo -> previous cut
+    PENDING_BATCH = False
+    cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--only", ",".join(RETRY_AI_BLOCKS)]
+    if RUN.input_folder and Path(RUN.input_folder).is_dir():
+        cmd += ["--input", RUN.input_folder]
+    _start_process(cmd, "retry_ai", RUN.input_folder)
+    return {"started": True, "mode": mode, **RUN.info()}
 
 
 @app.post("/api/cancel")

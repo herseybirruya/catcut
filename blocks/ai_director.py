@@ -16,7 +16,8 @@ B-roll comes in two types (editing_playbook.md, which is also sent to the LLM):
   or as the outro. Any other B-roll is folded into overlays near where it was placed.
 Optional settings intro/outro bumpers are kept out of the clip pool and added once
 (intro first, outro last). `validate_edit_plan` (0 tokens) auto-repairs and reports the plan.
-If the AI call fails, a deterministic plan is used so a draft is always produced.
+If the AI call fails (after the provider's 503/429 backoff retries), a deterministic plan is
+used so a draft is always produced; the key-free reason is saved as `fallback_reason`.
 
 Phase 1C polish:
 - Micro-cut floor: no scene below min_scene_duration_sec, no B-roll shot/cutaway below
@@ -48,6 +49,7 @@ YouTube episodes of ~15-25 min; extra chapters are merged into at most 3 episode
 """
 import json
 import math
+import os
 import re
 import subprocess
 from collections import Counter
@@ -192,6 +194,10 @@ CLOSING_CUES = {
                 "muhteşem", "çok güzel", "çok saçma", "açıkçası", "dürüst olmak", "maalesef",
                 "worth", "recommend", "honestly", "loved", "overrated"),
 }
+# Sign-off lines: allowed only in the last spoken scene of the last chapter (_strip_early_farewells).
+FAREWELL_CUES = ("görüşürüz", "görüşmek üzere", "hoşça kal", "kendinize iyi bakın",
+                 "kendine iyi bak", "sonraki videoda", "bye", "see you", "take care",
+                 "next video", "thanks for watching")
 TANGENT_RE = re.compile(r"\d|(?<!\w)(lira|tl|baht|dolar|dollar|euro|usd|fiyat|ücret|price|cost|"
                         r"bucket|bakıt|baket|kova|bu arada|by the way)")
 FINAL_TRIM_MAX_S = 15.0   # final-beat repair drops at most this much tangent tail
@@ -219,6 +225,23 @@ SUGGEST_MIN = 2
 def _cfg(settings):
     user = settings.get("ai_director", {})
     return {k: user.get(k, v["default"]) for k, v in SETTINGS_SCHEMA.items()}
+
+
+_SECRET_RE = re.compile(r"AIza[0-9A-Za-z_\-]{20,}|sk-[0-9A-Za-z_\-]{16,}|"
+                        r"(?i:((?:api[_-]?)?key|token|secret)=)[^&\s'\"]+")
+FALLBACK_REASON_MAX = 400
+
+
+def _safe_reason(e):
+    """One-line, secret-free failure reason for edit_plan.json `fallback_reason`."""
+    text = " ".join(str(e).split()) or type(e).__name__
+    for var in ("GEMINI_API_KEYS", "GEMINI_API_KEY", "ANTHROPIC_API_KEY"):
+        for k in re.split(r"[,;\s]+", os.getenv(var) or ""):
+            k = k.strip().strip("'\"")
+            if len(k) >= 8:
+                text = text.replace(k, "***")
+    text = _SECRET_RE.sub(lambda m: f"{m.group(1)}=***" if m.group(1) else "***", text)
+    return text[:FALLBACK_REASON_MAX]
 
 
 def _duration(path):
@@ -1392,6 +1415,45 @@ def _closing_kind(text, raw=""):
     return "laugh" if _expressive(raw or text) == "full" else None
 
 
+def _strip_early_farewells(chapters, speech, cfg):
+    """0-token guard for "farewells only at the very end" (the AI may ignore the prompt rule):
+    sign-off sentences (FAREWELL_CUES) are cut out of every a_roll scene except the last spoken
+    scene of the last chapter, where the final beat may still end on one. A scene is split
+    around the sentence; leftover pieces too short or without other speech are dropped.
+    Returns [{"chapter_id", "clip_id", "text"}] of the removed sentences."""
+    floor = max(MIN_SCENE_S, cfg["min_scene_duration_sec"] - cfg["speech_pad_before_sec"]
+                - cfg["speech_pad_after_sec"])  # padding is added later
+    last = next((s for s in reversed(chapters[-1]["scenes"]) if s["role"] == "a_roll"),
+                None) if chapters else None
+    removed = []
+    for ch in chapters:
+        out = []
+        for s in ch["scenes"]:
+            segs = [g for g in speech.get(s["clip_id"], [])
+                    if g["end"] > s["start"] + 1e-6 and g["start"] < s["end"] - 1e-6] \
+                if s["role"] == "a_roll" and s is not last else []
+            bye = sorted((g for g in segs if _cue(_norm(g.get("text", "")), FAREWELL_CUES)),
+                         key=lambda g: g["start"])
+            if not bye:
+                out.append(s)
+                continue
+            rest = [g for g in segs if g not in bye]
+            pieces, cur = [], s["start"]
+            for g in bye:
+                if g["start"] > cur:
+                    pieces.append((cur, g["start"]))
+                cur = max(cur, g["end"])
+                removed.append({"chapter_id": ch.get("chapter_id"), "clip_id": s["clip_id"],
+                                "text": g.get("text", "").strip()[:80]})
+            if s["end"] > cur:
+                pieces.append((cur, s["end"]))
+            for a, b in pieces:
+                if b - a >= floor - 1e-6 and _overlap(a, b, rest) > 0:
+                    out.append({**s, "start": round(a, 2), "end": round(b, 2)})
+        ch["scenes"] = out
+    return removed
+
+
 def _final_beat(chapters, index, speech, cfg, _drops=0):
     """Final-beat rule on the last chapter's last spoken scene: it must end on a wrap-up.
     Repairs, in order: trim the scene back to its last wrap-up sentence; append an unused
@@ -1952,7 +2014,15 @@ def run(settings, mode, input_dir, workspace, index):
               "FINAL BEAT: the last spoken scene before the closing visual/outro MUST be a "
               "natural wrap-up (summary takeaway, honest verdict, joke/laugh or farewell) - "
               "never an abrupt mid-detail tangent such as random prices. Starred outro/auto key "
-              "shots go around this final beat, never inside it."]
+              "shots go around this final beat, never inside it.",
+              "HOOK FIRST: the first seconds decide whether viewers stay. Open the video (and "
+              "every series episode) with a strong hook - the most intriguing, funny, surprising "
+              "or emotional line or shot that teases what is coming - never with a slow "
+              "greeting, warm-up chatter or logistics.",
+              "FAREWELLS ONLY AT THE VERY END: sign-off / goodbye lines (e.g. 'görüşürüz', "
+              "'hoşça kalın', 'kendinize iyi bakın', 'see you', 'bye', 'take care') must NEVER "
+              "be placed in the opening or in any middle part or earlier chapter. Use them only "
+              "as the closing beat of the LAST chapter, otherwise cut them."]
     channel_dna = _load_channel_dna(cfg["channel_dna_path"])
     if channel_dna:
         rules.append("CHANNEL DNA (channel_dna) defines the creator's voice: when cutting for "
@@ -1987,18 +2057,25 @@ def run(settings, mode, input_dir, workspace, index):
           f"usable speech in {len(speech)} clip(s){' (speech-dominant)' if vlog else ''}")
 
     split_s = target_s * (cfg["min_speech_ratio"] if vlog else 1.0)
+    fallback_reason, ai_info = None, {}
     try:
         from providers import get_provider
-        raw = get_provider(settings).generate_edit_plan(summary, mode, constraints)
+        provider = get_provider(settings)
+        raw = provider.generate_edit_plan(summary, mode, constraints)
+        ai_info = dict(getattr(provider, "last_plan_info", None) or {})
         source = "ai"
     except Exception as e:
-        print(f"[ai_director] AI planning failed ({e}); using deterministic fallback")
+        fallback_reason = _safe_reason(e)
+        print(f"[ai_director] WARNING: AI planning failed ({fallback_reason}); using "
+              f"deterministic fallback")
         raw, source = _fallback(summary, cfg, preferred, split_s, vlog), "fallback"
 
     has_intro = intro_dur is not None
     chapters = _clean(raw, index, cfg, speech, use_speech, single, has_intro)
     if not chapters and source == "ai":
-        print("[ai_director] AI plan had no valid scenes; using deterministic fallback")
+        fallback_reason = ("AI plan had no valid scenes after validation (unknown clip ids or "
+                           "invalid time ranges)")
+        print(f"[ai_director] WARNING: {fallback_reason}; using deterministic fallback")
         chapters = _clean(_fallback(summary, cfg, preferred, split_s, vlog), index, cfg, speech,
                           use_speech, single, has_intro)
         source = "fallback"
@@ -2020,6 +2097,12 @@ def run(settings, mode, input_dir, workspace, index):
               f"{cfg['max_speech_gap_sec']:g}s)")
     narrative = {}
     if use_speech:  # Phase 1D narrative rules (channel_dna.md section 3)
+        byes = _strip_early_farewells(chapters, speech, cfg)
+        narrative["early_farewells_removed"] = byes
+        if byes:
+            print(f"[ai_director] farewells: removed {len(byes)} sign-off line(s) outside the "
+                  f"final closing: " + "; ".join(f"ch{b['chapter_id']} \"{b['text']}\""
+                                                 for b in byes[:4]))
         narrative["final_beat"] = fb = _final_beat(chapters, index, speech, cfg)
         print(f"[ai_director] final beat: {fb['status']}"
               + (f" ({fb['kind']})" if fb.get("kind") else "")
@@ -2095,7 +2178,12 @@ def run(settings, mode, input_dir, workspace, index):
     topic_matches = [{"topic": k, "mentions": v.get("mentions", 0),
                       "cutaways": v.get("cutaways", 0), "hero": k == hero}
                      for k, v in sorted(topics.items(), key=lambda x: -x[1].get("mentions", 0))]
-    plan = validate_edit_plan({"mode": mode.get("id"), "source": source, "chapters": chapters,
+    head = {"mode": mode.get("id"), "source": source}
+    if source != "ai":  # never silent: the UI shows this in its fallback warning band
+        head["fallback_reason"] = fallback_reason or "unknown"
+    elif ai_info.get("model"):
+        head["ai_model"] = ai_info["model"]
+    plan = validate_edit_plan({**head, "chapters": chapters,
                                "key_shots": key_report, "topic_matches": topic_matches,
                                "narrative": narrative},
                               index, cfg, speech, vlog)

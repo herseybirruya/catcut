@@ -2,6 +2,9 @@
 """Orchestrator: runs the blocks listed in a mode's pipeline. Uses zero LLM tokens.
 
 Usage: python orchestrator.py --mode cinematic_vlog --input /path/to/videos
+       python orchestrator.py --mode cinematic_vlog --only ai_director,renderer
+         (re-runs just those blocks on the cached workspace/media_index.json: no proxies,
+          transcription or tagging; media_index.json is read but never rewritten)
 """
 import argparse
 import importlib
@@ -81,18 +84,25 @@ def load_block(name):
 def main():
     ap = argparse.ArgumentParser(description="AI Video Studio orchestrator")
     ap.add_argument("--mode", required=True, help="mode id, e.g. cinematic_vlog")
-    ap.add_argument("--input", required=True, help="folder with raw videos")
+    ap.add_argument("--input", help="folder with raw videos (optional with --only)")
+    ap.add_argument("--only", help="comma-separated blocks to re-run on the cached "
+                                   "media_index.json, e.g. ai_director,renderer")
     args = ap.parse_args()
 
     sys.path.insert(0, str(ROOT))
     mode_file = ROOT / "modes" / f"{args.mode}.json"
     if not mode_file.exists():
         sys.exit(f"[orchestrator] mode not found: {mode_file}")
-    input_dir = Path(args.input).expanduser()
-    if not input_dir.is_dir():
+    only = [b.strip() for b in (args.only or "").split(",") if b.strip()]
+    if not args.input and not only:
+        sys.exit("[orchestrator] --input is required (unless --only is given)")
+    input_dir = Path(args.input).expanduser() if args.input else None
+    if input_dir is not None and not input_dir.is_dir():
         sys.exit(f"[orchestrator] input folder not found: {input_dir}")
 
     settings, mode = load_json(ROOT / "settings.json"), load_json(mode_file)
+    if only:
+        return run_only(only, settings, mode, input_dir)
     index_path, index = init_index()
     raw = scan_raw(input_dir)
     stats = stats_text(raw, index)
@@ -117,6 +127,28 @@ def main():
 
     print(f"[orchestrator] stats: {stats} ham video işlendi")
     print(f"[orchestrator] done: {len(index['clips'])} clip(s) in media_index.json")
+
+
+def run_only(blocks, settings, mode, input_dir=None):
+    """Re-run selected blocks on the existing media_index.json (e.g. "Retry AI Edit":
+    ai_director -> renderer). The index is never rewritten, so cached proxies, transcripts
+    and tags stay exactly as they are."""
+    path = WORKSPACE / "media_index.json"
+    if not path.is_file():
+        sys.exit("[orchestrator] no workspace/media_index.json yet - generate a draft first")
+    index = load_json(path)
+    if not index.get("clips"):
+        sys.exit("[orchestrator] media_index.json has no clips - generate a draft first")
+    print(f"[orchestrator] re-running {', '.join(blocks)} on cached media_index.json "
+          f"({len(index['clips'])} clip(s))")
+    for name in blocks:
+        block = load_block(name)
+        if block is None:
+            sys.exit(f"[orchestrator] unknown block: {name}")
+        print(f"[orchestrator] running '{name}'")
+        index = block.run(settings, mode, input_dir, WORKSPACE, index)
+        print(f"[orchestrator] finished '{name}'")
+    print(f"[orchestrator] done: re-ran {', '.join(blocks)}")
 
 
 if __name__ == "__main__":

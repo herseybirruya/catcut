@@ -175,6 +175,18 @@
   .empty { aspect-ratio: 16/9; border-radius: 12px; border: 1px dashed var(--line); display: flex; align-items: center; justify-content: center; color: var(--muted); }
   .fresh { display: none; align-items: center; gap: 8px; margin-bottom: 12px; padding: 8px 14px; border-radius: 10px; font-size: 0.8125rem; font-weight: 600; color: #fff; background: var(--grad); width: fit-content; }
   .fresh.on { display: inline-flex; }
+  /* AI fallback warning band (edit_plan.json source != "ai"): never hidden while it applies */
+  .aiwarn { display: none; gap: 12px; align-items: flex-start; margin-bottom: 12px; padding: 12px 14px; border-radius: 12px; background: rgba(245, 166, 35, .13); border: 1px solid #f5a623; color: #ffe2ad; }
+  .aiwarn.on { display: flex; }
+  .aiwarn .aw-ic { font-size: 1.25rem; line-height: 1.2; flex: none; }
+  .aiwarn .aw-body { flex: 1; min-width: 0; }
+  .aiwarn .aw-title { font-weight: 650; color: #ffd27a; font-size: .9rem; }
+  .aiwarn .aw-reason { font-size: .78rem; color: #e8c992; margin-top: 3px; word-break: break-word; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .aiwarn .aw-hint { font-size: .78rem; color: #d9bf8f; margin-top: 3px; }
+  .aiwarn button { flex: none; align-self: center; background: #f5a623; color: #1b1205; font-weight: 700; padding: 9px 14px; border-radius: 10px; font-size: .84rem; white-space: nowrap; }
+  .aiwarn button:hover:not(:disabled) { filter: brightness(1.08); }
+  .aiwarn button:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.4); }
+  @media (max-width: 640px) { .aiwarn { flex-wrap: wrap; } .aiwarn button { width: 100%; justify-content: center; } }
   .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; align-items: center; }
   .pill { background: #221b2b; color: var(--ink); padding: 7px 14px; border-radius: 999px; font-size: 0.8125rem; border: 1px solid var(--line); }
   .pill small { color: var(--muted); margin-left: 6px; font-size: 0.6875rem; }
@@ -569,6 +581,15 @@
   <section class="card" id="preview-card">
     <h2 data-i="preview_h"></h2>
     <div class="fresh" id="fresh" data-i="fresh"></div>
+    <div class="aiwarn" id="ai-warn" role="alert">
+      <span class="aw-ic">⚠️</span>
+      <div class="aw-body">
+        <div class="aw-title" data-i="aw_title"></div>
+        <div class="aw-reason" id="ai-warn-reason"></div>
+        <div class="aw-hint" data-i="aw_hint"></div>
+      </div>
+      <button id="retry-ai-btn" data-i="aw_retry"></button>
+    </div>
     <div id="player-wrap"></div>
     <div class="nowbar" id="nowbar">
       <div class="nb-info"><span class="nb-lbl" data-i="nb_lbl"></span><span id="nb-chap"></span><span id="nb-type"></span><span class="nb-time" id="nb-time"></span><span id="nb-fx"></span><span class="moved-note" id="nb-moved" style="display:none" data-i="mv_pending"></span><span class="nb-snip" id="nb-snip"></span></div>
@@ -1030,6 +1051,16 @@ const L = {
   rl_warn: ["Uyarı: ", "Warning: "],
   pc_ph: ["Büyütmek için tıkla", "Click to enlarge"],
   t_ago_now: ["Az önce", "Just now"], t_min: ["{0} dk önce", "{0} min ago"], t_hr: ["{0} sa önce", "{0} h ago"], t_day: ["{0} gün önce", "{0} d ago"],
+  aw_title: ["AI Yönetmen devreye giremedi — yedek kronolojik kurgu kullanıldı", "AI Director could not run — the fallback chronological edit was used"],
+  aw_reason: ["Sebep: {0}", "Reason: {0}"], aw_reason_none: ["Sebep kaydedilmemiş (eski plan).", "No reason recorded (older plan)."],
+  aw_hint: ["Proxy, transkripsiyon ve etiketler yeniden yapılmaz; yalnızca AI kurgu + render tekrar çalışır.", "Proxies, transcripts and tags are not redone; only the AI edit + render run again."],
+  aw_retry: ["🔄 AI Kurguyu Tekrar Dene", "🔄 Retry AI Edit"], aw_retry_t: ["Önbellekteki media_index.json ile yalnızca ai_director → renderer çalışır", "Runs only ai_director → renderer on the cached media_index.json"],
+  aw_retry_busy_t: ["Bir iş zaten çalışıyor — bitmesini veya iptal edilmesini bekle", "A job is already running — wait for it to finish or cancel it"],
+  aw_retry_pending: ["Kaydedilmemiş {0} sahne düzenlemesi kaybolacak. AI kurgu yine de yeniden üretilsin mi?", "{0} unsaved scene edit(s) will be lost. Regenerate the AI edit anyway?"],
+  aw_retry_cancel: ["AI kurgu yeniden denemesi iptal edildi", "AI edit retry cancelled"],
+  aw_retry_start: ["AI kurgu yeniden deneniyor (ai_director → renderer)…", "Retrying the AI edit (ai_director → renderer)…"],
+  aw_retry_ok: ["AI kurgu hazır — yeni taslak yüklendi", "AI edit ready — new draft loaded"],
+  aw_retry_still: ["AI yönetmen yine devreye giremedi; yedek kurgu kullanıldı. Sebep uyarı bandında.", "The AI director failed again; the fallback edit was used. See the reason in the warning band."],
 };
 let LANG = localStorage.getItem("avs.lang") === "en" ? "en" : "tr";
 let FS = Math.min(2, Math.max(0, parseInt(localStorage.getItem("avs.fs") || "0", 10) || 0));
@@ -1046,6 +1077,7 @@ function applyStatic() {
   document.querySelectorAll("#lang-seg button").forEach(b => b.classList.toggle("on", b.dataset.lang === LANG));
   document.querySelectorAll("#fs-seg button").forEach(b => b.classList.toggle("on", Number(b.dataset.fs) === FS));
   if (typeof updateDownload === "function") updateDownload();
+  try { renderAiWarn(); } catch {}   // re-localize the fallback band (plan may not exist yet)
 }
 
 // ---- tiny helpers -------------------------------------------------------
@@ -1322,7 +1354,7 @@ function renderStatus(st) {
   $("elapsed").textContent = lastElapsed != null ? fmtTime(lastElapsed) : "";
   for (const id of ["cancel-job", "nb-cancel-job"]) $(id).classList.toggle("on", running);
   $("run-btn").disabled = running; $("final-btn").disabled = running; applyState();
-  npBtnState();
+  npBtnState(); retryBtnState();
   $("run-label").textContent = running ? t("running") : t("gen");
   if (lastStatus === "running" && !running) {
     if (st.status === "done") onJobDone(st.mode); else toast(t("job_err"), false, { ms: 9000, action: () => { setLog(true); $("progress-card").scrollIntoView({ behavior: "smooth" }); }, label: t("open_log") });
@@ -1337,7 +1369,7 @@ async function pollStatus() {
 
 async function startJob(path, body) {
   $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
-  toast(path === "/api/undo-plan" ? t("toast_undo") : body && body.final ? t("toast_4k") : path === "/api/rerender" || path === "/api/scene-edit" ? t("toast_fast") : t("toast_render"), "info");
+  toast(path === "/api/undo-plan" ? t("toast_undo") : path === "/api/retry-ai-edit" ? t("aw_retry_start") : body && body.final ? t("toast_4k") : path === "/api/rerender" || path === "/api/scene-edit" ? t("toast_fast") : t("toast_render"), "info");
   await post(path, body);
   lastStatus = "running";
   openStream(0);
@@ -1406,6 +1438,10 @@ async function onJobDone(mode) {
   } else if (mode === "rerender") {
     await loadOutputs(true, "quiet", "final_draft.mp4");
     toast(t("done_render"), true, { action: watchLatest, label: t("watch") });
+  } else if (mode === "retry_ai") {
+    await loadOutputs(true, true, "final_draft.mp4");
+    if (plan.source === "ai") toast(t("aw_retry_ok"), true, { action: watchLatest, label: t("watch") });
+    else toast(t("aw_retry_still"), false, { ms: 12000 });
   } else {
     await loadOutputs(true, true, "final_draft.mp4");
     toast(t("fresh"), true);
@@ -1674,8 +1710,35 @@ async function loadPlan(keepPending = false) {
   } else { excluded = new Set(); pendingEdits = 0; playPlan = plan; movedIds.clear(); }
   confirming = false;
   renderScenes();
+  renderAiWarn();
   updateNow();
 }
+// ---- AI fallback warning band + "Retry AI Edit" ---------------------------
+// Shown whenever the loaded edit_plan.json was NOT cut by the AI director (source != "ai").
+let retryBusy = false;
+function renderAiWarn() {
+  const box = $("ai-warn"), show = !!(plan.chapters && plan.chapters.length && plan.source !== "ai");
+  box.classList.toggle("on", show);
+  if (show) {
+    const r = (plan.fallback_reason || "").trim();
+    $("ai-warn-reason").textContent = r ? t("aw_reason", r) : t("aw_reason_none");
+  }
+  retryBtnState();
+}
+function retryBtnState() {
+  const b = $("retry-ai-btn"), running = !!(lastSt && lastSt.status === "running");
+  b.disabled = running || retryBusy;
+  b.title = running || retryBusy ? t("aw_retry_busy_t") : t("aw_retry_t");
+}
+$("retry-ai-btn").addEventListener("click", async () => {
+  if (retryBusy) return;
+  const n = pendingCount();
+  if (n && !confirm(t("aw_retry_pending", n))) { toast(t("aw_retry_cancel"), "info"); return; }
+  retryBusy = true; retryBtnState();
+  try { await startJob("/api/retry-ai-edit", { mode: plan.mode || undefined }); }
+  catch (e) { errToast(e); }
+  finally { retryBusy = false; retryBtnState(); }
+});
 function renderScenes() {
   const box = $("scenes");
   const nTot = plan.chapters.reduce((a, c) => a + c.scenes.length, 0);

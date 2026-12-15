@@ -2,6 +2,7 @@
 GEMINI_API_KEYS (comma-separated); quota/rate-limited keys rotate automatically."""
 import json
 import os
+import random
 import re
 import threading
 import time
@@ -50,7 +51,16 @@ Rules:
 - role "intro" only for a clip that clearly works as an opening/title, and only if
   has_external_intro is false.
 - Use only given clip ids; 0 <= start < end <= dur.
+- Keep the JSON compact: a scene is ONE continuous range of a clip, so merge adjacent kept
+  sentences of the same clip into one scene instead of emitting one scene per sentence.
 - Write chapter titles and reasons in language "{language}"; reasons max 10 words."""
+# Appended on the retry after a cut-off / unparsable answer (speech text is also shortened).
+COMPACT_NOTE = """
+OUTPUT BUDGET (retry - your previous answer was cut off): return SHORT JSON. Merge consecutive
+kept passages of the same clip into one scene, reasons max 4 words, no extra fields."""
+PLAN_MAX_OUTPUT_TOKENS = 65536   # 49+ clip long/series plans need far more than the default
+PLAN_FALLBACK_MODELS = ("gemini-3.1-flash-lite",)  # tried when the main model stays unavailable
+COMPACT_TEXT_CHARS = 60          # speech / summary text length in the compact retry
 
 PLAN_SCHEMA = {
     "type": "object",
@@ -87,6 +97,27 @@ BACKOFF_MAX_S = 60
 _RATE_RE = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|quota|rate.?limit", re.I)
 _HARD_RE = re.compile(r"PerDay|limit:\s*0\b", re.I)   # daily / zero quota: waiting won't help
 _DELAY_RE = re.compile(r"retry(?:Delay|\s+in)['\"]?\s*[:=]?\s*['\"]?(\d+(?:\.\d+)?)\s*s", re.I)
+# Temporary server-side errors (503 "high demand", 500/502/504, timeouts, dropped connections):
+# another key does not help, so the SAME request is retried with exponential backoff + jitter.
+TRANSIENT_RETRIES = 4       # waits ~4, 8, 16, 30 s (about 1 minute in total)
+TRANSIENT_BASE_S = 4
+TRANSIENT_MAX_S = 30
+_TRANSIENT_CODES = {500, 502, 503, 504}
+_TRANSIENT_RE = re.compile(r"\b(500|502|503|504)\b|UNAVAILABLE|DEADLINE_EXCEEDED|overloaded|"
+                           r"high demand|try again later", re.I)
+_TRANSIENT_TYPES_RE = re.compile(r"Timeout|Connect|RemoteProtocol|ServerError", re.I)
+
+
+def _is_transient(e):
+    if _is_rate_limit(e):
+        return False
+    if getattr(e, "code", None) in _TRANSIENT_CODES or isinstance(e, (TimeoutError, ConnectionError)):
+        return True
+    return bool(_TRANSIENT_TYPES_RE.search(type(e).__name__) or _TRANSIENT_RE.search(str(e)))
+
+
+class PlanOutputError(RuntimeError):
+    """The model answered, but the plan JSON is cut off, empty, blocked or off-schema."""
 
 
 def _load_keys():
@@ -128,7 +159,7 @@ class _RotatingClient:
 
 
 class GeminiProvider(BaseProvider):
-    def __init__(self, model=None):
+    def __init__(self, model=None, plan_fallback_models=None):
         load_dotenv(ROOT / ".env")
         self._keys = _load_keys()
         if not self._keys:
@@ -139,6 +170,8 @@ class GeminiProvider(BaseProvider):
         self._lock = threading.Lock()
         self.client = _RotatingClient(self)
         self.model = model or DEFAULT_MODEL
+        self.plan_fallback_models = list(plan_fallback_models or PLAN_FALLBACK_MODELS)
+        self.last_plan_info = {}   # model / attempts of the last generate_edit_plan call
 
     def _client_at(self, i):
         with self._lock:
@@ -151,8 +184,30 @@ class GeminiProvider(BaseProvider):
             text = text.replace(k, "***")
         return text
 
+    def short_error(self, e, limit=220):
+        """One-line, key-free description of an exception (safe for logs and edit_plan.json)."""
+        lines = [ln.strip() for ln in str(e).splitlines() if ln.strip()]
+        msg = lines[0] if lines else type(e).__name__
+        return self._scrub(msg)[:limit]
+
+    def _call_transient(self, fn, client, model, retries=TRANSIENT_RETRIES):
+        """fn(client), retried with backoff on temporary server errors (503/500/timeouts)."""
+        for attempt in range(retries + 1):
+            try:
+                return fn(client)
+            except Exception as e:
+                if attempt >= retries or not _is_transient(e):
+                    raise
+                wait = min(TRANSIENT_MAX_S, TRANSIENT_BASE_S * 2 ** attempt)
+                wait *= random.uniform(0.85, 1.15)
+                code = getattr(e, "code", None) or type(e).__name__
+                print(f"[gemini] {model}: temporary server error ({code}); retrying in "
+                      f"{wait:.0f}s ({attempt + 1}/{retries})")
+                time.sleep(wait)
+
     def _with_rotation(self, fn, model=None):
-        """Run fn(raw_client); on quota/rate-limit errors rotate keys, then back off."""
+        """Run fn(raw_client); temporary server errors (503...) are retried with backoff on the
+        same key, quota/rate-limit errors rotate keys, then back off."""
         n, model = len(self._keys), model or self.model
         hard = self._hard.setdefault(model, set())
         last = None
@@ -167,7 +222,7 @@ class GeminiProvider(BaseProvider):
                     print(f"[gemini] Switching to API key #{i + 1}/{n}")
                     self._idx = i
                 try:
-                    return fn(self._client_at(i))
+                    return self._call_transient(fn, self._client_at(i), model)
                 except Exception as e:
                     if not _is_rate_limit(e):
                         raise
@@ -251,14 +306,91 @@ class GeminiProvider(BaseProvider):
         }
 
     def generate_edit_plan(self, media_summary, mode_config, settings):
+        """Main model first, then PLAN_FALLBACK_MODELS. Per model: a full prompt, and if the
+        answer is cut off / not valid plan JSON one compact retry. Temporary 503s are already
+        retried with backoff inside _with_rotation. Raises RuntimeError with a key-free summary
+        of every failed attempt."""
+        models = list(dict.fromkeys([self.model, *self.plan_fallback_models]))
+        errors = []
+        self.last_plan_info = {}
+        for model in models:
+            for compact_try in (False, True):
+                tag = f"{model}{' (compact retry)' if compact_try else ''}"
+                try:
+                    data, info = self._plan_once(model, media_summary, mode_config, settings,
+                                                 compact_try)
+                except PlanOutputError as e:   # answered but unusable -> compact retry
+                    errors.append(f"{tag}: {self.short_error(e)}")
+                    print(f"[gemini] edit plan from {tag} unusable: {self.short_error(e)}")
+                    continue
+                except Exception as e:         # unavailable / quota / unknown model -> next model
+                    errors.append(f"{tag}: {self.short_error(e)}")
+                    print(f"[gemini] edit plan call to {tag} failed: {self.short_error(e)}")
+                    break
+                self.last_plan_info = {"model": model, "compact_retry": compact_try,
+                                       "failed_attempts": errors, **info}
+                if errors:
+                    print(f"[gemini] edit plan generated by {tag} after {len(errors)} failed "
+                          f"attempt(s)")
+                return data
+            if model != models[-1]:
+                print(f"[gemini] switching edit plan model -> {models[models.index(model) + 1]}")
+        raise RuntimeError("AI edit plan failed: " + " | ".join(errors))
+
+    def _plan_once(self, model, media_summary, mode_config, settings, compact_try=False):
         compact = lambda o: json.dumps(o, ensure_ascii=False, separators=(",", ":"))
         mode = {k: mode_config[k] for k in MODE_KEYS if k in mode_config}
+        clips = _compact_summary(media_summary) if compact_try else media_summary
         prompt = PLAN_PROMPT.format(mode=compact(mode), constraints=compact(settings),
-                                    clips=compact(media_summary),
+                                    clips=compact(clips),
                                     language=settings.get("language", "en"))
-        resp = self.client.models.generate_content(
-            model=self.model, contents=prompt,
-            config=types.GenerateContentConfig(response_mime_type="application/json",
-                                               response_schema=PLAN_SCHEMA, temperature=0.4),
-        )
-        return json.loads(resp.text)
+        if compact_try:
+            prompt += COMPACT_NOTE
+        cfg = types.GenerateContentConfig(response_mime_type="application/json",
+                                          response_schema=PLAN_SCHEMA, temperature=0.4,
+                                          max_output_tokens=PLAN_MAX_OUTPUT_TOKENS)
+        print(f"[gemini] edit plan request: {model}, {len(prompt):,} prompt chars"
+              f"{' (compact)' if compact_try else ''}")
+        resp = self._with_rotation(
+            lambda c: c.models.generate_content(model=model, contents=prompt, config=cfg), model)
+        cands = getattr(resp, "candidates", None) or []
+        finish = getattr(getattr(cands[0], "finish_reason", None), "name", None) if cands else None
+        if not cands:
+            fb = getattr(resp, "prompt_feedback", None)
+            raise PlanOutputError(f"no answer (blocked: {getattr(fb, 'block_reason', None)})")
+        try:
+            text = resp.text or ""
+        except Exception:   # SDK raises on blocked candidates
+            text = ""
+        usage = getattr(resp, "usage_metadata", None)
+        out_tok = getattr(usage, "candidates_token_count", None)
+        if finish == "MAX_TOKENS":
+            raise PlanOutputError(f"JSON cut off at max_output_tokens ({len(text):,} chars, "
+                                  f"{out_tok} output tokens)")
+        if finish and finish not in ("STOP", "FINISH_REASON_UNSPECIFIED"):
+            raise PlanOutputError(f"generation stopped: finish_reason={finish}")
+        if not text.strip():
+            raise PlanOutputError(f"empty answer (finish_reason={finish})")
+        try:
+            data = json.loads(text)
+        except json.JSONDecodeError as e:
+            raise PlanOutputError(f"invalid JSON ({e.msg} at char {e.pos} of {len(text):,}, "
+                                  f"finish_reason={finish})") from None
+        if not isinstance(data, dict) or not isinstance(data.get("chapters"), list) \
+                or not any(isinstance(c, dict) and c.get("scenes") for c in data["chapters"]):
+            raise PlanOutputError("JSON does not match the plan schema (no chapters/scenes)")
+        return data, {"output_tokens": out_tok, "prompt_chars": len(prompt)}
+
+
+def _compact_summary(media_summary):
+    """Same clips with shortened speech / visual text (timestamps are kept exactly)."""
+    cut = lambda s: s if len(s) <= COMPACT_TEXT_CHARS else s[:COMPACT_TEXT_CHARS].rstrip() + "…"
+    out = []
+    for c in media_summary:
+        c = dict(c)
+        if c.get("summary"):
+            c["summary"] = cut(str(c["summary"]))
+        if c.get("speech"):
+            c["speech"] = [[a, b, cut(str(t))] for a, b, t in c["speech"]]
+        out.append(c)
+    return out
