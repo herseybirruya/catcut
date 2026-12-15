@@ -48,6 +48,44 @@ PENDING_BATCH = False
 
 app = FastAPI(title="AI Video Studio UI")
 
+# CSRF / DNS-rebinding guard for state-changing requests. "testserver" is the Host that
+# FastAPI's TestClient sends; it is not resolvable from a browser.
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "testserver"}
+UNSAFE_METHODS = {"POST", "PUT", "PATCH", "DELETE"}
+
+
+def _hostname(value, is_url):
+    """'127.0.0.1:8000' / 'http://localhost:8001/x' -> lowercase hostname, or None."""
+    from urllib.parse import urlsplit
+    try:
+        return urlsplit(value if is_url else "//" + value).hostname
+    except ValueError:
+        return None
+
+
+class LocalOriginGuard:
+    """Pure ASGI middleware (keeps SSE streaming untouched): rejects POST/PUT/PATCH/DELETE
+    with 403 unless Host is local and any Origin / Referer header is local too."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and scope["method"].upper() in UNSAFE_METHODS:
+            headers = {k.decode("latin-1").lower(): v.decode("latin-1") for k, v in scope["headers"]}
+            ok = _hostname(headers.get("host", ""), False) in LOCAL_HOSTS
+            for name in ("origin", "referer"):
+                if ok and name in headers:
+                    ok = _hostname(headers[name], True) in LOCAL_HOSTS
+            if not ok:
+                resp = JSONResponse({"detail": "Forbidden: non-local origin"}, status_code=403)
+                await resp(scope, receive, send)
+                return
+        await self.app(scope, receive, send)
+
+
+app.add_middleware(LocalOriginGuard)
+
 
 # --------------------------------------------------------------------------
 # Run state (single background orchestrator process)

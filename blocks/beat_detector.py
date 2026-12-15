@@ -15,6 +15,7 @@ Attribution (artist, title, license URL) is saved in audio_plan.json. Zero LLM t
 """
 import json
 import os
+import re
 import subprocess
 from pathlib import Path
 
@@ -177,6 +178,16 @@ def _client_id():
     return os.getenv("JAMENDO_CLIENT_ID", "").strip()
 
 
+_CLIENT_ID_RE = re.compile(r"(client_id=)[^&\s'\"<>)]+", re.IGNORECASE)
+
+
+def _mask(text, client_id=""):
+    """Hide the Jamendo client_id in error text (requests puts the full query URL in
+    HTTPError / ConnectionError messages) before it reaches stdout -> /api/logs."""
+    text = _CLIENT_ID_RE.sub(r"\1***", str(text))
+    return text.replace(client_id, "***") if client_id else text
+
+
 def _jamendo_search(client_id, vibe, strict):
     import requests
     spec = VIBES[vibe]
@@ -242,14 +253,14 @@ def _jamendo_pick(cfg, vibe, count=1):
             print(f"[beat_detector] Jamendo returned no downloadable '{vibe}' tracks")
             return []
     except Exception as e:
-        print(f"[beat_detector] Jamendo request failed ({e}), using local music")
+        print(f"[beat_detector] Jamendo request failed ({_mask(e, client_id)}), using local music")
         return []
     picks = []
     for t in results[:max(1, count)]:
         try:
             picks.append(_jamendo_download(cfg, t, vibe, strict))
         except Exception as e:
-            print(f"[beat_detector] Jamendo download failed ({e})")
+            print(f"[beat_detector] Jamendo download failed ({_mask(e, client_id)})")
     return picks
 
 
