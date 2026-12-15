@@ -834,7 +834,8 @@ def _load_manifest(out_dir, draft):
         for old in out_dir.glob("chapter_*.mp4"):
             old.unlink(missing_ok=True)
     shutil.rmtree(cache, ignore_errors=True)
-    return {"version": CACHE_VERSION, "draft_mode": draft, "chapters": {}, "final": None}
+    return {"version": CACHE_VERSION, "draft_mode": draft, "chapters": {}, "final": None,
+            "degraded": (man or {}).get("degraded", [])}  # outlives a mode switch
 
 
 def _save_manifest(out_dir, man):
@@ -940,7 +941,9 @@ def run(settings, mode, input_dir, workspace, index):
     # draft and final outputs live side by side: a 4K/final render never overwrites the light
     # final_draft.mp4 the UI previews and reels_maker prototypes from
     final = out_dir / (DRAFT_OUTPUT if draft else FINAL_OUTPUT)
-    had_final = final.is_file()  # a previous good video of this kind exists
+    # a previous complete video of this kind exists (one written without a scene is listed
+    # in the manifest as degraded and is not worth protecting)
+    had_final = final.is_file() and final.name not in man.get("degraded", [])
     rendered, cached = [], 0  # [(chapter mp4, cached PCM audio, chapter hash)]
     fails, warns = [], []  # what is missing (fails: no usable output; warns: degraded output)
     for n, ch in enumerate(chapters):
@@ -1044,7 +1047,7 @@ def run(settings, mode, input_dir, workspace, index):
                 print(f"[renderer] FAILED scene {j['scene_id']} ({j['clip_id']}), skipping")
                 # an older good chapter / final is kept instead; with none to protect (first
                 # render) the scene is only missed, so a draft is still produced
-                (fails if dst.is_file() or had_final else warns).append(f"scene {j['scene_id']} ({j['clip_id']})")
+                (fails if man["chapters"].get(stem) or had_final else warns).append(f"scene {j['scene_id']} ({j['clip_id']})")
                 continue
             parts.append(part)
             if j["role"] == "a_roll":
@@ -1128,9 +1131,12 @@ def run(settings, mode, input_dir, workspace, index):
         new_final = seg_dir / final.name
         if _assemble([(v, a) for v, a, _ in rendered], new_final, seg_dir) \
                 and _move(new_final, final):
-            if not warns:  # degraded chapters inside: rebuild the final next time
+            man["degraded"] = [n for n in man.get("degraded", []) if n != final.name]
+            if warns:  # degraded chapters inside: rebuild the final next time
+                man["degraded"].append(final.name)
+            else:
                 man["final"] = final_key
-                _save_manifest(out_dir, man)
+            _save_manifest(out_dir, man)
             print(f"[renderer] wrote {final.relative_to(Path(workspace).parent)}")
         else:
             fails.append(f"{final.name} assembly (the previous {final.name} is kept)")

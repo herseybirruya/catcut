@@ -264,3 +264,26 @@ def test_lost_scene_does_not_replace_a_good_final_without_chapter_files(project,
     with pytest.raises(RuntimeError):
         renderer.run(SETTINGS, {}, None, ws, index)
     assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"old good"
+
+
+# a draft that was written without a scene is not "a good render to protect" on the next run
+def test_degraded_draft_can_be_rendered_again(project, monkeypatch, capsys):
+    ws, out, index = project
+    _plan(ws, 2)
+    plan = json.loads((ws / "edit_plan.json").read_text(encoding="utf-8"))
+    plan["chapters"][0]["scenes"].append({"scene_id": "s1b", "clip_id": "b", "start": 0.0,
+                                         "end": 2.0, "role": "a_roll"})
+    (ws / "edit_plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        None if "s1b" in str(dst) else _write(dst) and length)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    renderer.run(SETTINGS, {}, None, ws, index)  # same lost scene: still a warning, no raise
+    assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"final"
+    monkeypatch.setattr(renderer, "_render_scene",
+                        lambda src, start, length, dst, *a, **k: _write(dst) and length)
+    renderer.run(SETTINGS, {}, None, ws, index)  # the scene is back: now a complete render...
+    monkeypatch.setattr(renderer, "_render_scene", lambda *a, **k: None)
+    plan["chapters"][0]["scenes"][0]["end"] = 1.5
+    (ws / "edit_plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    with pytest.raises(RuntimeError):  # ...which is protected again
+        renderer.run(SETTINGS, {}, None, ws, index)
