@@ -140,3 +140,30 @@ def test_renderer_warnings_reach_the_ui_notice(ws):
 def test_mode_name_cannot_point_outside_the_modes_folder(ws):
     r = client.post("/api/run", json={"mode": "..\\settings", "input_folder": "."})
     assert r.status_code == 400
+
+
+# ---- reels: kept candidates keep their previews and can be removed by hand ------------
+
+@pytest.fixture
+def reels(ws, monkeypatch):
+    d = ws / "outputs" / "reels"
+    d.mkdir()
+    monkeypatch.setattr(ui_server, "REELS_DIR", d)
+    monkeypatch.setattr(ui_server, "REELS_FILE", ws / "outputs" / "reels_candidates.json")
+    return d
+
+
+def test_resuggest_keeps_previews_of_kept_candidates(reels):
+    for name in ("reel_01_preview.mp4", "reel_02_preview.mp4"):
+        (reels / name).write_bytes(b"x")
+    assert ui_server._clear_stale_previews(keep={"reel_01"}) == 1
+    assert (reels / "reel_01_preview.mp4").is_file() and not (reels / "reel_02_preview.mp4").exists()
+
+
+def test_any_reel_candidate_can_be_deleted(reels):
+    ui_server.REELS_FILE.write_text(json.dumps({"candidates": [{"id": "reel_01", "source": "ai"}]}),
+                                    encoding="utf-8")
+    (reels / "reel_01.mp4").write_bytes(b"x")
+    assert client.delete("/api/reels/reel_01").status_code == 200
+    assert json.loads(ui_server.REELS_FILE.read_text(encoding="utf-8"))["candidates"] == []
+    assert not (reels / "reel_01.mp4").exists()

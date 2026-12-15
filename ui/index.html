@@ -1012,8 +1012,8 @@ const L = {
   mk_src_t: ["Reels kesiti yalnızca final_draft / final_4k videosunda alınabilir", "Reels can only be marked on final_draft / final_4k"],
   mk_reset: ["Video değişti — reels işaretlemesi sıfırlandı", "Video changed — reel marking reset"],
   rl_manual: ["Manuel", "Manual"],
-  rl_del_t: ["Manuel kesiti sil", "Delete manual clip"],
-  rl_del_confirm: ["“{0}” manuel kesiti ve render dosyaları silinsin mi?", "Delete manual clip “{0}” and its rendered files?"],
+  rl_del_t: ["Kesiti sil", "Delete clip"],
+  rl_del_confirm: ["“{0}” kesiti ve render dosyaları silinsin mi?", "Delete clip “{0}” and its rendered files?"],
   rl_deleted: ["Manuel kesit silindi", "Manual clip deleted"],
   rl_del_fail: ["Silinemedi: ", "Could not delete: "],
   rl_del_kept: ["Silme iptal edildi", "Delete cancelled"],
@@ -2771,9 +2771,10 @@ function renderReels() {
   const list = (REELS && REELS.candidates) || [];
   let h = `<div class="phead"><button class="secondary sm" id="reels-suggest" data-act="suggest">${reelBusy === "suggest" ? spin() + " " + esc(t("rl_suggest_busy")) : esc(t("rl_suggest"))}</button></div>`;
   if (!list.length) { body.innerHTML = h + `<div class="pempty">${esc(t("rl_none"))}</div>`; pubBtnState(); return; }
-  const manTag = (c) => `<b class="mbadge">${esc(t("rl_manual"))}</b><span class="rdel${reelBusy ? " off" : ""}" role="button" aria-label="${esc(t("rl_del_t"))}" data-act="del-reel" data-id="${esc(c.id)}" title="${esc(reelBusy ? t("rl_busy_t") : t("rl_del_t"))}">✕</span>`;
+  const delBtn = (c) => `<span class="rdel${reelBusy ? " off" : ""}" role="button" aria-label="${esc(t("rl_del_t"))}" data-act="del-reel" data-id="${esc(c.id)}" title="${esc(reelBusy ? t("rl_busy_t") : t("rl_del_t"))}">✕</span>`;
+  const manTag = (c) => `<b class="mbadge">${esc(t("rl_manual"))}</b>` + delBtn(c);
   h += `<div class="rcands">` + list.map(c => `<button class="rcand${c.id === selReel ? " sel" : ""}${c.source === "manual" ? " manual" : ""}" data-act="pick" data-id="${esc(c.id)}">
-      <div class="rt"><span>${esc(c.title)}</span>${c.source === "manual" ? manTag(c) : `<b class="score">${esc(c.score)}</b>`}</div>
+      <div class="rt"><span>${esc(c.title)}</span>${c.source === "manual" ? manTag(c) : `<b class="score">${esc(c.score)}</b>` + delBtn(c)}</div>
       <div class="rm">${esc(t("rl_sec", Math.round(c.duration_sec || 0)))} · ${esc(c.start_ts || "")}–${esc(c.end_ts || "")}</div>
       <div class="ptags" style="margin:0">${(c.vibe_tags || []).map(v => `<span class="ptag">${esc(v)}</span>`).join("")}</div>
       <div class="rh">“${esc(c.hook || "")}”</div></button>`).join("") + "</div>";

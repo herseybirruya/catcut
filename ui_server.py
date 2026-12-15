@@ -1611,8 +1611,10 @@ def suggest_reels_route():
     try:
         from blocks import reels_maker
         with REELS_FILE_LOCK:
-            reels_maker.suggest_reels(WORKSPACE, _read_or(SETTINGS_FILE, {}))
-        removed = _clear_stale_previews()
+            res = reels_maker.suggest_reels(WORKSPACE, _read_or(SETTINGS_FILE, {}))
+        # candidates carried over from the previous list (they have created_at) keep their previews
+        removed = _clear_stale_previews({c.get("id") for c in res.get("candidates", [])
+                                         if c.get("created_at")})
     except FileNotFoundError as e:
         raise HTTPException(400, f"Önce bir taslak oluştur / Generate a draft first: {e}")
     except Exception as e:
@@ -1625,14 +1627,15 @@ def suggest_reels_route():
 STALE_PREVIEW_RE = re.compile(r"^reel_\d+_preview\.(mp4|ass|srt)$")  # never reel_custom_*
 
 
-def _clear_stale_previews():
-    """Fresh suggestions reuse reel_01, reel_02, ... ids: delete their old preview renders
-    (+ .ass/.srt sidecars) so no candidate shows a video of a different clip. Manual
-    reel_custom_* files and final renders are left alone."""
+def _clear_stale_previews(keep=()):
+    """Fresh suggestions may reuse a free reel_NN id: delete old preview renders (+ .ass/.srt
+    sidecars) so no candidate shows a video of a different clip. Previews of the candidate ids
+    in `keep`, manual reel_custom_* files and final renders are left alone."""
     removed = 0
     if REELS_DIR.is_dir():
         for f in REELS_DIR.iterdir():
-            if f.is_file() and STALE_PREVIEW_RE.match(f.name):
+            if f.is_file() and STALE_PREVIEW_RE.match(f.name) \
+                    and f.name.split("_preview.")[0] not in keep:
                 try:
                     f.unlink()
                     removed += f.suffix == ".mp4"
@@ -1725,7 +1728,8 @@ def add_custom_reel(payload: dict = Body(...)):
 
 @app.delete("/api/reels/{candidate_id}")
 def delete_reel(candidate_id: str):
-    """Delete a MANUAL candidate and its preview/final renders (+ .ass/.srt sidecars)."""
+    """Delete a candidate and its preview/final renders (+ .ass/.srt sidecars). Any candidate:
+    edited and rendered ones survive a re-suggest, so this is the only way to drop them."""
     if not re.fullmatch(r"[\w.-]+", candidate_id):
         raise HTTPException(400, "Geçersiz aday / Invalid candidate id")
     if not REELS_LOCK.acquire(blocking=False):
@@ -1738,8 +1742,6 @@ def delete_reel(candidate_id: str):
             c = next((x for x in data.get("candidates", []) if x.get("id") == candidate_id), None)
             if c is None:
                 raise HTTPException(404, f"Aday bulunamadı / Candidate not found: {candidate_id}")
-            if not _is_manual(c):
-                raise HTTPException(400, "Sadece manuel kesitler silinebilir / Only manual clips can be deleted")
             data["candidates"] = [x for x in data["candidates"] if x is not c]
             _write_json(REELS_FILE, data)
         stem, removed = _reel_stem(candidate_id), 0
