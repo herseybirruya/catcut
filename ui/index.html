@@ -215,7 +215,7 @@
   .aiwarn { display: none; gap: 12px; align-items: flex-start; margin-bottom: 12px; padding: 12px 14px; border-radius: 12px; background: rgba(245, 166, 35, .13); border: 1px solid #f5a623; color: #ffe2ad; }
   .aiwarn.on { display: flex; }
   .aiwarn .aw-ic { font-size: 1.25rem; line-height: 1.2; flex: none; }
-  .aiwarn .aw-body { flex: 1; min-width: 0; }
+  .aiwarn { flex-wrap: wrap; } .aiwarn .aw-body { flex: 1 1 calc(100% - 48px); min-width: 0; }
   .aiwarn .aw-title { font-weight: 650; color: #ffd27a; font-size: .9rem; }
   .aiwarn .aw-reason { font-size: .78rem; color: #e8c992; margin-top: 3px; word-break: break-word; }
   .aiwarn .aw-raw { font-size: .74rem; color: #d9bf8f; margin-top: 5px; } .aiwarn .aw-raw summary { cursor: pointer; width: fit-content; }
