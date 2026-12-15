@@ -467,7 +467,8 @@ def _scene_numbers(subject, count):
         return None
     if not re.match(SCENE, s) and "#" not in words[-1]:
         return None  # "3 sahne sil" = any three scenes, not "3. sahne"
-    return list(dict.fromkeys(n for m in spans for n in range(int(m[1]), int(m[2] or m[1]) + 1)))
+    ends = [sorted((int(m[1]), int(m[2] or m[1]))) for m in spans]  # "5-3" = 3-5
+    return list(dict.fromkeys(n for a, b in ends for n in range(a, b + 1)))
 
 
 def _topic_words(subject, ctx):

@@ -83,6 +83,7 @@ SUN_FIRST = ["in", "sun1", "sun2", "boat", "t1", "t2", "road", "bye", "out"]
     ("ÜÇÜNCÜ SAHNEYİ SİL", _without("sun1")), ("Remove scene 3.", _without("sun1")),
     ("delete the third scene", _without("sun1")), ("sahne 3'ü sil", _without("sun1")),
     ("1. ve 3. sahneleri sil", _without("boat", "sun1")), ("remove scenes 3-5", _without("sun1", "t2", "sun2")),
+    ("5-3. sahneleri sil", _without("sun1", "t2", "sun2")),
     ("lütfen ilk sahneyi sil", _without("boat")), ("son iki sahneyi sil", _without("road", "bye")),
     ("gün batımı olan sahneleri öne al", SUN_FIRST), ("GÜN BATIMI OLAN SAHNELERİ ÖNE AL", SUN_FIRST),
     ("gun batimi sahnelerini en basa al", SUN_FIRST), ("move the sunset scenes to the front", SUN_FIRST),
