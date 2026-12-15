@@ -19,7 +19,7 @@ def clip(tmp_path, monkeypatch):
     monkeypatch.setattr(ui_server, "_resolve_clip_file", lambda cid: src)
     calls = []
 
-    def grab(path, t, dst):
+    def grab(path, t, dst, look=""):
         calls.append(t)
         Path(dst).write_bytes(b"jpg")
         return True
@@ -57,3 +57,14 @@ def test_proxy_cleanup_removes_the_frames(clip):
     client.get("/api/frame/abc?t=1")
     proxy_maker.cleanup(ui_server.WORKSPACE)
     assert not list((ui_server.WORKSPACE / "proxies").rglob("*.jpg"))
+
+
+def test_a_frame_can_be_shown_with_a_colour_look(clip, monkeypatch):
+    from blocks.renderer import LOOKS
+    used = []
+    monkeypatch.setattr(ui_server, "_grab_frame", lambda p, t, dst, look="": used.append(look) or bool(Path(dst).write_bytes(b"jpg")))
+    for look in ("none", "vivid_travel"):
+        for _ in range(2):  # each look has its own cached file
+            assert client.get(f"/api/frame/abc?t=1&look={look}").status_code == 200
+    assert used == ["", LOOKS["vivid_travel"]["filter"]]
+    assert client.get("/api/frame/abc?t=1&look=../x").status_code == 400

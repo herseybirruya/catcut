@@ -444,6 +444,10 @@
   .hint { font-size: 0.75rem; color: var(--muted); }
 
   .projs { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; margin: 12px 0 6px; }
+  .looks { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 12px 0 4px; }
+  .looks button { padding: 0 0 7px; border: 2px solid var(--line); border-radius: 10px; background: var(--field); color: var(--muted); font-size: .75rem; font-weight: 500; overflow: hidden; display: block; text-align: center; }
+  .looks button.on { border-color: var(--coral); color: var(--ink); } .looks button:disabled { opacity: .5; }
+  .looks img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; margin-bottom: 6px; background: #2a2033; }
   .proj { display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
   .proj img, .proj .noimg { width: 92px; aspect-ratio: 16/9; object-fit: cover; border-radius: 7px; flex: none; background: #2a2033; }
   .proj .noimg { display: grid; place-items: center; font-size: 1.3rem; }
@@ -708,6 +712,11 @@
       <button class="secondary" id="cap-btn" data-i="cap_btn"></button>
       <span class="markgrp"><button class="secondary" id="mark-btn"></button><button class="ghost" id="mark-x" style="display:none" data-i-title="mk_cancel_t">✕</button></span>
     </div>
+    <details class="fold" id="look-fold" style="display:none">
+      <summary><svg class="i"><use href="#i-chev"/></svg><span id="look-sum"></span></summary>
+      <div class="looks" id="looks" role="group" data-i-aria="look_h"></div>
+      <div class="hint" data-i="look_hint"></div>
+    </details>
     <div class="final4k" id="final4k" style="display:none">
       <div class="f4txt"><b data-i="f4_title"></b><small id="f4-meta"></small></div>
       <button class="secondary" id="f4-reveal" data-i="f4_reveal" data-i-title="f4_reveal_t"></button>
@@ -949,6 +958,8 @@ const L = {
   pub_srt_stale: ["{0} indirildi ama kurgu son videodan sonra değişti: önce renderla, sonra yeniden indir.", "{0} downloaded, but the edit changed after the last video: render first, then download again."],
   pub_srt_none: ["Videoda konuşma yok, altyazı çıkmadı.", "Nobody speaks in this video, so there are no subtitles."],
   step_scene: ["sahne {0} / {1}", "scene {0} of {1}"], step_file: ["dosya {0} / {1}", "file {0} of {1}"],
+  look_h: ["Renk görünümü", "Colour look"], look_hint: ["Örnekler kendi görüntündendir. Açılış/kapanış ve meme'lere uygulanmaz.", "Samples are your own footage. Not applied to the intro, outro or memes."],
+  look_done: ["Görünüm seçildi: {0}. Videoda görmek için değişiklikleri renderla.", "Look picked: {0}. Render the changes to see it."],
   rv_ph: ["Ne değişsin? Örnek: 3. sahneyi sil", "What should change? Example: delete scene 3"], rv_btn: ["Öneri al", "Suggest"], rv_busy: ["Düşünüyor…", "Thinking…"],
   rv_ex: ["3. sahneyi sil|Videoyu 2 dakikaya indir|Gün batımı sahnelerini öne al|İlk sahneyi kısalt", "Delete scene 3|Make the video 2 minutes|Move the sunset scenes to the front|Shorten the first scene"],
   rv_sum: ["Şunlar değişecek. İstemediğinin işaretini kaldır. Süre: {0} → {1}", "These will change. Untick what you don't want. Length: {0} → {1}"],
@@ -1377,6 +1388,7 @@ async function loadSettings() {
   const dm = getPath(s, "renderer.draft_mode"); draftMode = dm == null ? true : !!dm; applyState();
   memeCap = Number(getPath(s, "renderer.meme_max_sec")) || 3; imageMemeSec = Number(getPath(s, "renderer.image_meme_sec")) || 2.5;
   targetLength = getPath(s, "ai_director.target_length") || "short"; renderTlen();
+  lookNow = getPath(s, "visuals.lut_preset") || "none"; renderLooks();
   $("qs").innerHTML = "";
   for (const q of QUICK) {
     let val = getPath(s, q.path);
@@ -2016,6 +2028,7 @@ async function loadPlan(keepPending = false) {
   confirming = false;
   rev = null; renderRev();   // a proposal belongs to the plan it was made for
   renderScenes();
+  renderLooks();
   renderAiWarn();
   updateNow();
 }
@@ -2143,6 +2156,27 @@ function renderScenes() {
   }
   applyState();
 }
+// ---- colour look: samples made from this project's own footage --------------
+let looks = [], lookNow = "none";
+async function loadLooks() { try { looks = await api("/api/looks"); } catch { looks = []; } renderLooks(); }
+function lookSample() {   // a scene from the middle of the cut; conversations first (skin tones tell the most)
+  const s = plan.chapters.flatMap(c => c.scenes).filter(x => x.role !== "intro" && x.role !== "outro"), talk = s.filter(x => x.role === "a_roll"), l = talk.length ? talk : s;
+  return l[Math.floor(l.length / 2)];
+}
+function renderLooks() {
+  const sc = lookSample(), on = looks.find(l => l.id === lookNow), name = (l) => l ? l[LANG === "en" ? "en" : "tr"] : lookNow;
+  $("look-fold").style.display = sc && looks.length ? "" : "none";
+  $("look-sum").textContent = t("look_h") + ": " + name(on);
+  $("looks").innerHTML = !sc || !$("look-fold").open ? "" : looks.map(l => `<button type="button" data-look="${esc(l.id)}" class="${l.id === lookNow ? "on" : ""}" aria-pressed="${l.id === lookNow}"><img alt="" src="/api/frame/${encodeURIComponent(sc.clip_id)}?t=${((sc.clip_start + sc.clip_end) / 2).toFixed(1)}&look=${encodeURIComponent(l.id)}">${esc(name(l))}</button>`).join("");
+}
+$("look-fold").addEventListener("toggle", renderLooks);
+$("looks").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-look]"); if (!b || b.dataset.look === lookNow) return;
+  if ($("badge").classList.contains("running")) { toast(t("np_busy_t"), "info"); return; }
+  try { await post("/api/settings", { visuals: { lut_preset: b.dataset.look } }); } catch (err) { errToast(err); return; }
+  lookNow = b.dataset.look; pendingEdits++; renderLooks(); applyState(); updateNow();
+  toast(t("look_done", b.textContent.trim()), true);
+});
 // ---- plain-sentence edits: proposal first, nothing changes until "Apply" ---
 let rev = null, revBusy = false;
 async function planSaved(msg) { pendingEdits++; await loadPlan(true); toast(msg, true); applyState(); updateNow(); }
@@ -3401,7 +3435,7 @@ if (matchMedia("(min-width: 1200px)").matches) $("scenes-drawer").open = true;
     try { LANG = getPath(await api("/api/settings"), "general.language") === "en" ? "en" : "tr"; } catch {}
   }
   applyStatic(); $("run-label").textContent = t("gen"); $("badge").textContent = t("st_idle"); renderProgress({ status: "idle" });
-  await Promise.allSettled([loadModes(), loadSettings(), loadOutputs(), loadPlan(), loadClips(), loadKeyStatus(), loadKit(), loadReels(), loadProjects()]);
+  await Promise.allSettled([loadModes(), loadSettings(), loadOutputs(), loadPlan(), loadClips(), loadKeyStatus(), loadKit(), loadReels(), loadProjects(), loadLooks()]);
   loaded = true; applyState(); if (!outputs.length) showVideo();
   renderPublish(); updateCapBtn(); npBtnState();
   // Attach to an already-running/finished run (e.g. after page reload).

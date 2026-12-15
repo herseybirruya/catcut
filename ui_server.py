@@ -1636,10 +1636,10 @@ def stream_proxy(clip_id: str, request: Request):
 FRAME_SLOTS = threading.Semaphore(3)  # a long plan asks for dozens of frames at once
 
 
-def _grab_frame(src, t, dst):
-    """One small JPEG at `t` seconds. False when ffmpeg is missing or fails."""
+def _grab_frame(src, t, dst, look=""):
+    """One small JPEG at `t` seconds, through the `look` filter. False when ffmpeg is missing or fails."""
     cmd = ["ffmpeg", "-y", "-v", "error", "-ss", f"{t:.1f}", "-i", str(src), "-frames:v", "1",
-           "-vf", "scale=320:180:force_original_aspect_ratio=increase,crop=320:180",
+           "-vf", "scale=320:180:force_original_aspect_ratio=increase,crop=320:180" + (look and "," + look),
            "-q:v", "5", "-f", "image2", str(dst)]
     try:
         return subprocess.run(cmd, capture_output=True, timeout=30).returncode == 0
@@ -1648,18 +1648,21 @@ def _grab_frame(src, t, dst):
 
 
 @app.get("/api/frame/{clip_id}")
-def clip_frame(clip_id: str, t: float = 0.0):
+def clip_frame(clip_id: str, t: float = 0.0, look: str = "none"):
     """Scene card thumbnail, made once. Kept under proxies/ so the same cleanup removes it."""
+    from blocks.renderer import LOOKS
+    if look not in LOOKS:
+        raise HTTPException(400, "Unknown look")
     if not 0 <= t < 1e6:  # also false for nan
         raise HTTPException(400, "Invalid time")
     src, t = _resolve_clip_file(clip_id), round(t, 1)
     folder = WORKSPACE / "proxies" / "frames"
-    dst = folder / f"{clip_id}_{int(src.stat().st_mtime)}_{int(round(t * 10))}.jpg"
+    dst = folder / f"{clip_id}_{int(src.stat().st_mtime)}_{int(round(t * 10))}{'' if look == 'none' else '_' + look}.jpg"
     if not dst.is_file():
         folder.mkdir(parents=True, exist_ok=True)
         tmp = dst.with_name(f"{dst.stem}.{threading.get_ident()}.tmp")
         with FRAME_SLOTS:
-            ok = _grab_frame(src, t, tmp) and tmp.is_file()
+            ok = _grab_frame(src, t, tmp, LOOKS[look]["filter"]) and tmp.is_file()
         if not ok:
             tmp.unlink(missing_ok=True)
             raise HTTPException(404, "No frame at this time")
