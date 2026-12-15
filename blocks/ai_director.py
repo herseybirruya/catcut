@@ -186,7 +186,7 @@ REACTION_RE = re.compile(r"(?<!\w)(a{3,}h*|o+ha+|h?a?(ha){2,}h?|(he){2,}|(hi){2,
                          r"\w*(?P<ch>[^\W\d_])(?P=ch){2,}\w*)(?!\w)")  # + elongated: çoook
 REACTION_TAG_RE = re.compile(r"[\[(*][^\])*]*(laugh|gül|kahkaha|scream|çığlık|bağır)")
 CLOSING_CUES = {
-    "farewell": ("görüşürüz", "görüşmek üzere", "hoşça kal", "kendinize iyi bakın",
+    "farewell": ("görüşürüz", "görüşmek üzere", "hoşça kal", "hoşçakal", "kendinize iyi bakın",
                  "sonraki videoda", "teşekkür", "bye", "see you", "take care", "next video",
                  "thanks for watching"),
     "takeaway": ("sonuç olarak", "kısacası", "özetle", "genel olarak", "toparlarsak",
@@ -196,7 +196,7 @@ CLOSING_CUES = {
                 "worth", "recommend", "honestly", "loved", "overrated"),
 }
 # Sign-off lines: allowed only in the last spoken scene of the last chapter (_strip_early_farewells).
-FAREWELL_CUES = ("görüşürüz", "görüşmek üzere", "hoşça kal", "kendinize iyi bakın",
+FAREWELL_CUES = ("görüşürüz", "görüşmek üzere", "hoşça kal", "hoşçakal", "kendinize iyi bakın",
                  "kendine iyi bak", "sonraki videoda", "bye", "see you", "take care",
                  "next video", "thanks for watching")
 TANGENT_RE = re.compile(r"\d|(?<!\w)(lira|tl|baht|dolar|dollar|euro|usd|fiyat|ücret|price|cost|"
@@ -351,8 +351,10 @@ def _fallback(summary, cfg, preferred, chapter_s, n_chapters=1, speech_only=Fals
     b_roll (speech_only: B-roll is left to _fill, which interleaves it between spoken passages).
     More footage than n_chapters * chapter_s is thinned evenly over the whole folder."""
     budget = chapter_s * n_chapters
+    floor = max(MIN_SCENE_S, cfg["min_scene_duration_sec"] - cfg["speech_pad_before_sec"]
+                - cfg["speech_pad_after_sec"])  # padding is added later
     talk = {c["id"]: [(a, b) for a, b in _blocks([{"start": s, "end": e} for s, e, _ in c["speech"]])
-                      if b - a >= MIN_BLOCK_S] for c in summary if c.get("speech")}
+                      if b - a >= floor] for c in summary if c.get("speech")}
 
     def candidates(per_clip):
         out = []
@@ -914,9 +916,9 @@ def _tighten_speech(chapters, speech, cfg):
     return trimmed
 
 
-def _pad_speech(chapters, index, cfg):
-    """Grow a_roll by the pad margins so sentence endings breathe; never past the clip bounds
-    or into another scene's footage of the same clip. The final line gets fade-out room."""
+def _pad_speech(chapters, index, cfg, speech):
+    """Grow a_roll by the pad margins so sentence endings breathe; never past the clip bounds,
+    into another scene's footage of the same clip or into a sentence that is not in the cut. The final line gets fade-out room."""
     final = chapters[-1]["scenes"][-1] if chapters and chapters[-1]["scenes"] else None
     every = [s for ch in chapters for s in ch["scenes"]]
     for s in every:
@@ -924,6 +926,7 @@ def _pad_speech(chapters, index, cfg):
             continue
         others = [(o["start"], o["end"]) for o in every
                   if o is not s and o["clip_id"] == s["clip_id"]]
+        others += [(g["start"], g["end"]) for g in speech.get(s["clip_id"], [])]
         lo = max([e for b, e in others if e <= s["start"]] + [0.0])
         hi = min([b for b, e in others if b >= s["end"]] + [index["clips"][s["clip_id"]]["duration"]])
         after = max(cfg["speech_pad_after_sec"], OUTRO_TAIL_S) if s is final else cfg["speech_pad_after_sec"]
@@ -2175,7 +2178,7 @@ def run(settings, mode, input_dir, workspace, index):
         narrative["openings"] = op = _preserve_openings(chapters, speech, cfg)
         print(f"[ai_director] opening context: {op['pulled_back']} pulled back, "
               f"{op['setup_inserted']} setup sentence(s) restored, {len(op['flagged'])} flagged")
-    _pad_speech(chapters, index, cfg)
+    _pad_speech(chapters, index, cfg, speech)
     topics, lex = {}, {}
     if vlog:
         lex = _topic_lexicon(cfg, index, speech)

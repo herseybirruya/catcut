@@ -1,0 +1,42 @@
+"""Where the planner cuts around spoken lines, on lines as Whisper really writes them."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from blocks import ai_director as d  # noqa: E402
+
+CFG = {k: v["default"] for k, v in d.SETTINGS_SCHEMA.items()}
+LINES = [(0.0, 1.68, "Plajda son akşamımız."),
+         (3.28, 6.08, "Gün batımı gerçekten anlatıldığı gibiymiş."),
+         (7.04, 11.2, "İzlediğiniz için teşekkürler, bir sonraki videoda görüşürüz."),
+         (11.2, 12.48, "Hoşçakalın.")]
+SPEECH = {"c": [{"start": a, "end": b, "text": t} for a, b, t in LINES]}
+INDEX = {"clips": {"c": {"duration": 13.0}}}
+
+
+def _plan(start, end):
+    return [{"scenes": [{"scene_id": "c1_s01", "clip_id": "c", "start": start, "end": end,
+                         "role": "a_roll"}]}]
+
+
+def test_goodbye_written_as_one_word_closes_the_video():
+    chapters = _plan(7.04, 12.48)
+    assert d._final_beat(chapters, INDEX, SPEECH, CFG)["kind"] == "farewell"
+    assert chapters[0]["scenes"][0]["end"] == 12.48  # not trimmed back to the line before it
+
+
+def test_padding_never_runs_into_a_neighbouring_sentence():
+    chapters = _plan(7.04, 11.2)
+    d._pad_speech(chapters, INDEX, CFG, SPEECH)
+    s = chapters[0]["scenes"][0]
+    assert s["end"] == 11.2 and 6.08 <= s["start"] < 7.04
+    chapters = _plan(11.2, 12.48)
+    d._pad_speech(chapters, INDEX, CFG, SPEECH)
+    s = chapters[0]["scenes"][0]
+    assert s["start"] == 11.2 and s["end"] == 13.0  # fade-out room up to the clip's end
+
+
+def test_fallback_plan_keeps_a_short_opening_line():
+    summary = [{"id": "c", "dur": 13.0, "tags": [], "flags": [], "speech": [list(x) for x in LINES]}]
+    scenes = d._fallback(summary, CFG, set(), 60)["chapters"][0]["scenes"]
+    assert scenes[0]["start"] == 0.0
