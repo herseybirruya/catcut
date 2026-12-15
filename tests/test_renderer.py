@@ -956,17 +956,29 @@ EBUR = """[Parsed_ebur128_0 @ 0x1] Summary:
 """
 
 
+LOUDNORM = "loudnorm=I=-14:TP=-1.5:LRA=11"
+
+
 @pytest.mark.parametrize("i, lra, peak, flt", [
     ("-20.0", "6.1", "-9.0", "volume=6.00dB"),  # room above the peaks: a plain gain
-    ("-20.0", "6.1", "-3.0", "loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=-20.0:measured_TP=-3.0:"
-                             "measured_LRA=6.1:measured_thresh=-30.0,aresample=48000"),
-    ("-20.0", "15.0", "-9.0", "loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=-20.0:measured_TP=-9.0:"
-                              "measured_LRA=15.0:measured_thresh=-30.0,aresample=48000"),
-    ("-70.0", "0.0", "-inf", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000")])  # silence
+    ("-20.0", "6.1", "-3.0", f"{LOUDNORM}:measured_I=-20:offset=0.8,aresample=48000"),
+    ("-20.0", "15.0", "-9.0", f"{LOUDNORM}:measured_I=-20:offset=0.8,aresample=48000"),
+    ("-70.0", "0.0", "-inf", f"{LOUDNORM},aresample=48000")])  # silence
 def test_master_uses_a_plain_gain_when_the_peaks_allow_it(monkeypatch, i, lra, peak, flt):
     cmds = []
+    monkeypatch.setattr(renderer, "_measure_loudnorm", lambda *a: ":measured_I=-20:offset=0.8")
     monkeypatch.setattr(renderer.subprocess, "run", lambda cmd, **k: SimpleNamespace(
         stderr=EBUR.format(i=i, lra=lra, peak=peak)))
     monkeypatch.setattr(renderer, "_run", lambda args: cmds.append(args) or True)
     assert renderer._master("in.mov", -14.0, "out.mov")
     assert cmds[0][cmds[0].index("-af") + 1] == flt
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_chapter_with_loud_knocks_is_not_left_too_quiet(tmp_path):
+    src, dst = tmp_path / "in.mov", tmp_path / "out.mov"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=s=64x64:r=10:d=30", "-f", "lavfi", "-i",
+                    "anoisesrc=r=48000:c=pink:a=0.02:d=30:seed=3,volume='if(lt(mod(t,5),0.02),40,1)':eval=frame",
+                    "-c:a", "pcm_s16le", str(src)], check=True)
+    assert renderer._master(src, -14.0, dst)
+    assert abs(renderer._loudness(["-i", dst]) + 14) < 1

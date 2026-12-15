@@ -1000,17 +1000,32 @@ def _mix_music(video, bed, spans, total, floor, dst, level=1.0, gain_db=0.0):
 
 
 # ---------------------------------------------------------------- mastering / encode -------
+def _measure_loudnorm(video, target):
+    """loudnorm's own measurement as options for its second pass, "" if silent / failed. Slow, but
+    its target_offset is needed: without it a chapter with loud knocks ends up to 6 LU too quiet."""
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-vn", "-af",
+                          f"{target}:print_format=json", "-f", "null", "-"],
+                         capture_output=True, encoding="utf-8", errors="replace").stderr
+    try:
+        m = json.loads(err[err.rindex("{"):err.rindex("}") + 1])
+        if float(m["input_i"]) <= -70:
+            return ""
+        return (f":measured_I={m['input_i']}:measured_TP={m['input_tp']}:measured_LRA={m['input_lra']}:"
+                f"measured_thresh={m['input_thresh']}:offset={m['target_offset']}:linear=true")
+    except (ValueError, KeyError):
+        return ""
+
+
 def _master(video, lufs, dst):
     """Bring a chapter to the target loudness, the same for every chapter regardless of its
-    speech/music balance: a plain gain when its peaks and range allow it, else loudnorm (which
-    would itself pick that same gain, only much slower). Single-pass if measuring fails. PCM out."""
-    flt = f"loudnorm=I={lufs:g}:TP={TRUE_PEAK_DB}:LRA={LRA},aresample={SR}"
+    speech/music balance: a plain gain when its peaks and range allow it, else two-pass loudnorm
+    (which would itself pick that same gain, only much slower). Single-pass if measuring fails. PCM out."""
+    target = f"loudnorm=I={lufs:g}:TP={TRUE_PEAK_DB}:LRA={LRA}"
     m = _measure_audio(["-i", video], peak=True)
     if m and m["LRA"] <= LRA and m["Peak"] + lufs - m["I"] <= TRUE_PEAK_DB:
         flt = f"volume={lufs - m['I']:.2f}dB"
-    elif m:
-        flt = flt.replace(",", f":measured_I={m['I']}:measured_TP={m['Peak']}:measured_LRA={m['LRA']}:"
-                               f"measured_thresh={m['Threshold']},")
+    else:
+        flt = f"{target}{_measure_loudnorm(video, target) if m else ''},aresample={SR}"
     return _run(["-i", video, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
                  "-af", flt, *PCM, dst])
 
