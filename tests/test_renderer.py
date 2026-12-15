@@ -6,6 +6,7 @@ import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from types import SimpleNamespace
 
@@ -126,7 +127,9 @@ def test_single_chapter_project_writes_the_final(project, capsys):
 def test_one_chapter_takes_its_space_only_once(tmp_path, monkeypatch):
     chapter, whole, again = tmp_path / "chapter_01_4k.mp4", tmp_path / "final_4k.mp4", tmp_path / "again.mp4"
     chapter.write_bytes(b"video")
+    os.utime(chapter, (1, 1))
     assert renderer._assemble([(chapter, None)], whole, tmp_path) and whole.samefile(chapter)
+    assert whole.stat().st_mtime > time.time() - 60  # newer than the plan: the video is up to date
     (tmp_path / "new.mp4").write_bytes(b"next")      # a new chapter never changes the finished video
     assert renderer._move(tmp_path / "new.mp4", chapter) and whole.read_bytes() == b"video"
 

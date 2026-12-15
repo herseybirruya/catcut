@@ -926,7 +926,7 @@ def _music_spans(timeline):
             spans[-1][1] = b
         else:
             spans.append([a, b])
-    keep = [(a, b) for a, b in spans if b - a >= MUSIC_MIN_S]
+    keep = [(a, b) for a, b in spans if b - a >= MUSIC_MIN_S - 1e-3]
     return keep, len(spans) - len(keep)
 
 
@@ -1162,6 +1162,7 @@ def _assemble(chapters, dst, seg_dir):
     if len(chapters) == 1:
         try:
             os.link(chapters[0][0], dst)
+            os.utime(dst)  # a cached chapter is older than the plan, the video made of it is not
             return True
         except OSError:  # a disk without hard links: write it
             pass
@@ -1327,7 +1328,7 @@ def run(settings, mode, input_dir, workspace, index):
             if j and j["mute"]:
                 run.append(j)
             if run and (not j or not j["mute"] or j.get("meme")):
-                if sum(x["length"] for x in run) < MUSIC_MIN_S:
+                if sum(x["length"] for x in run) < MUSIC_MIN_S - 1e-3:
                     for x in run:
                         x["mute"] = False
                 run = []

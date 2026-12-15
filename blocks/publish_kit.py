@@ -1087,12 +1087,13 @@ def music_credits(workspace, timeline, settings):
     (chosen as in renderer.py) plays over its B-roll, and under speech only if that is turned on."""
     from blocks import renderer
     try:
-        tracks = json.loads((Path(workspace) / "audio_plan.json").read_text(encoding="utf-8")).get("tracks") or []
+        plan = json.loads((Path(workspace) / "audio_plan.json").read_text(encoding="utf-8"))
+        tracks = [s for s in plan.get("tracks") or [plan] if s.get("track") and Path(s["track"]).expanduser().is_file()]
     except (OSError, ValueError, AttributeError):
         return []
     under_speech = (settings.get("audio") or {}).get("music_during_speech") == "duck"
     heard = [c for c in dict.fromkeys(e["chapter_id"] for e in timeline) if under_speech or renderer._music_spans(
-        [(e["t0"], e["t1"], e["muted"]) for e in timeline if e["chapter_id"] == c])[0]]
+        [(e["t0"], e["t1"], e["muted"] and e["role"] == "b_roll") for e in timeline if e["chapter_id"] == c])[0]]
     songs = [tracks[(c - 1) % len(tracks)] for c in heard] if tracks else []
     lines = [str((s.get("attribution") or {}).get("credit") or PureWindowsPath(s.get("track") or "").stem) for s in songs]
     return list(dict.fromkeys(line.removeprefix("Music: ") for line in lines if line))

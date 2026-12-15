@@ -223,8 +223,10 @@ def test_songs_heard_in_the_video_are_named_in_the_description(ws, monkeypatch, 
     views = {"chapter_id": 2, "title": "", "scenes": [{**_scene("s2", "a", 0, 30), "role": "b_roll", "mute_original_audio": True}]}
     (ws / "edit_plan.json").write_text(json.dumps({"chapters": [talk, views]}), encoding="utf-8")
     (ws / "audio_plan.json").write_text(json.dumps({"tracks": [
-        {"track": "C:\\m\\a.mp3", "attribution": {"credit": 'Music: "Song A" by X (Jamendo) - https://l'}},
-        {"track": "C:\\m\\Song B.mp3"}, {"track": "C:\\m\\never used.mp3"}]}), encoding="utf-8")
+        {"track": str(ws / "gone.mp3")}, {"track": str(ws / "a.mp3"), "attribution": {"credit": 'Music: "Song A" by X (Jamendo) - https://l'}},
+        {"track": str(ws / "Song B.mp3")}, {"track": str(ws / "never used.mp3")}]}), encoding="utf-8")
+    for name in ("a", "Song B", "never used"):  # a deleted song is skipped by the renderer too
+        (ws / f"{name}.mp3").write_bytes(b"x")
     monkeypatch.setattr(publish_kit, "pick_thumbnails", lambda *a, **k: [])
     kit = publish_kit.generate_publish_kit(ws, {**SETTINGS, "audio": {"music_during_speech": under_speech}})
     assert kit["description"].split("\n\n")[-1].splitlines()[1:] == want
@@ -589,3 +591,11 @@ def test_a_video_without_speech_gets_reels_from_its_scenery(ws, monkeypatch):
     assert got["notes"] == ["no speech in this video: the Reels come from the scenery"]
     window = reels_maker.clean_reel_window(ws, 8, 40, SETTINGS)
     assert (window["start_sec"], window["end_sec"], window["broll_inside"]) == (8, 40, [])
+
+
+def test_music_credits_choose_what_the_renderer_plays(ws):
+    (ws / "old.mp3").write_bytes(b"x")
+    (ws / "audio_plan.json").write_text(json.dumps({"track": str(ws / "old.mp3")}), encoding="utf-8")  # old format
+    scene = {"chapter_id": 1, "t0": 10.1, "t1": 10.1 + 3.0, "muted": True, "role": "b_roll"}  # 3 s, a hair less in floats
+    assert publish_kit.music_credits(ws, [scene], {}) == ["old"]
+    assert publish_kit.music_credits(ws, [{**scene, "role": "a_roll"}], {}) == []  # speech is never muted
