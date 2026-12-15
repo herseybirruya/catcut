@@ -59,6 +59,28 @@ def test_a_split_scene_shows_its_text_once(plan):
     assert ["caption" in s for s in plan()] == [True, False, False, False]
 
 
+def test_a_misheard_sentence_is_corrected_everywhere(plan):
+    fix = lambda **kw: client.post("/api/transcript", json={"clip_id": "a", "index": 1, "old": "Sonra üç gün kaldık.",
+                                                            "text": " Sonra  Phuket'te kaldık, 300 baht. ", **kw})
+    assert client.get("/api/scene-context/0/1").json()["said"] == [
+        {"index": 1, "start": 11, "end": 14, "text": "Sonra üç gün kaldık."}]
+    assert fix().json() == {"text": "Sonra Phuket'te kaldık, 300 baht."}
+    clip = json.loads(ui_server.MEDIA_INDEX.read_text(encoding="utf-8"))["clips"]["a"]
+    assert clip["transcript"] == "Burada motor kiralamak 250 baht. Sonra Phuket'te kaldık, 300 baht."
+    scene = client.get("/api/edit-plan").json()["chapters"][0]["scenes"][1]
+    assert scene["price"] == "300 baht" and "Phuket" in json.dumps(scene)
+    assert fix().status_code == 409                         # another tab changed it meanwhile
+    assert fix(old="Sonra Phuket'te kaldık, 300 baht.", text="").json() == {"text": ""}  # nobody said that
+    assert client.get("/api/scene-context/0/1").json()["said"][0]["text"] == ""          # can be typed in again
+
+
+@pytest.mark.parametrize("bad, code", [({"clip_id": "zz"}, 404), ({"index": 9}, 404), ({"index": "x"}, 400),
+                                       ({"index": -1}, 404), ({"text": "x" * 501}, 400), ({"text": None}, 400)])
+def test_bad_sentence_corrections_are_refused(plan, bad, code):
+    body = {"clip_id": "a", "index": 1, "old": "Sonra üç gün kaldık.", "text": "x", **bad}
+    assert client.post("/api/transcript", json=body).status_code == code
+
+
 def test_a_spoken_price_is_offered(plan):
     scenes = client.get("/api/edit-plan").json()["chapters"][0]["scenes"]
     assert [s["price"] for s in scenes] == ["250 baht", ""]

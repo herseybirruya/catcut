@@ -1000,6 +1000,33 @@ def _next_scene_id(plan, sc):
     return sid
 
 
+SENTENCE_MAX = 500
+
+
+@app.post("/api/transcript")
+@_locked
+def fix_transcript(payload: dict = Body(...)):
+    """Body: {clip_id, index, old, text}. Corrects one misheard sentence of a clip ("" = nobody said it).
+    The times stay. Cards, prices, subtitles and the next titles / Reels are made from the new text."""
+    text, index = payload.get("text"), payload.get("index")
+    if not isinstance(text, str) or not isinstance(index, int) or len(text) > SENTENCE_MAX:
+        raise HTTPException(400, f"Cümle en çok {SENTENCE_MAX} karakter olabilir / "
+                                 f"A sentence can have {SENTENCE_MAX} characters at most")
+    _check_idle_and_plan()
+    data = read_json(MEDIA_INDEX)
+    clip = data["clips"].get(str(payload.get("clip_id"))) or {}
+    segs = clip.get("transcript_segments", [])
+    if not 0 <= index < len(segs):
+        raise HTTPException(404, "Cümle bulunamadı, sayfayı yenile / Sentence not found, refresh the page")
+    if payload.get("old") != (segs[index].get("text") or "").strip():
+        raise HTTPException(409, "Bu cümle bu arada değişmiş, pencereyi kapatıp yeniden aç / "
+                                 "This sentence has changed meanwhile, close the window and open it again")
+    segs[index]["text"] = text = " ".join(text.split())
+    clip["transcript"] = " ".join(s["text"] for s in segs if s["text"])
+    _write_json(MEDIA_INDEX, data)
+    return {"text": text}
+
+
 @app.get("/api/scene-context/{chapter_idx}/{scene_idx}")
 def scene_context(chapter_idx: int, scene_idx: int):
     if chapter_idx < 0 or scene_idx < 0 or not EDIT_PLAN.is_file():
@@ -1052,6 +1079,7 @@ def scene_context(chapter_idx: int, scene_idx: int):
         "clip_start": start, "clip_end": end, "clip_duration": dur,
         "win_start": win_start, "win_end": win_end,
         "prev_used_end": prev_used_end, "next_used_start": next_used_start, "used_ranges": used,
+        "said": [{"index": i, **seg(x)} for i, x in enumerate(segs) if x.get("end", 0) > start and x.get("start", 0) < end],
         "before_segments": before, "after_segments": after, "overlays": overlays,
         "effects": _clean_effects(sc.get("effects")),
         "caption": sc.get("caption"), "price": _price_tag(clip, start, end),
