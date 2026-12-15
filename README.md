@@ -28,7 +28,8 @@ complicated multi-track timeline.
 
 macOS on Apple Silicon gets hardware-accelerated encoding (VideoToolbox) and fast local
 transcription (`mlx-whisper`). On Windows and Linux, CatCut automatically falls back to the
-standard `libx264` encoder, and transcription falls back to `faster-whisper`.
+standard `libx264` encoder, and transcription falls back to `faster-whisper`. Without an NVIDIA
+graphics card and its CUDA libraries, `faster-whisper` runs on the processor, which is slower.
 
 `start.py` also runs a pre-flight check for FFmpeg/`ffprobe` and `libass` (needed for burned-in
 subtitles) and tells you how to fix anything missing before the server starts.
@@ -63,7 +64,8 @@ picks the next free port (8001–8010) and tells you which one. Options:
 
 **3. Make your first draft**
 
-Paste your Gemini key in **⚙️ Settings** (see below), choose your footage folder, pick a mode
+Paste your Gemini key in **⚙️ Settings** (see below), choose your footage folder (`.mp4`, `.mov`,
+`.m4v`, `.mkv`, `.webm` or `.avi` clips; subfolders are included), pick a mode
 (for example *Cinematic Vlog*) and click **Generate Draft**. The result is saved to
 `workspace/outputs/final_draft.mp4`.
 
@@ -175,7 +177,8 @@ your folder ──► proxy_maker ─► transcriber ─► media_tagger ─► 
 - `orchestrator.py` runs the blocks listed in `modes/<mode>.json`, in order (0 LLM tokens).
 - All blocks share two JSON files in `workspace/`: `media_index.json` (per-clip metadata,
   transcripts, tags, quality flags) and `edit_plan.json` (the scene cards).
-- Every block exposes a `SETTINGS_SCHEMA`, so the Settings drawer builds itself.
+- Every block declares its settings and their defaults in a `SETTINGS_SCHEMA`; `settings.json` holds
+  the values you changed.
 - Proxies live in `workspace/proxies/` and can be removed with one click. Your 4K originals are
   never copied.
 
@@ -200,6 +203,14 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
   a price, the scene card offers it as a one-click tag.
 - **Colour looks:** pick a look from real sample frames of your own footage. The default changes nothing.
 - **Cat walk:** an optional scene effect. CatCut's black cat walks across the bottom of the picture.
+- **Like paw:** another optional effect. The cat's paw presses a like button in the corner. The scene
+  card suggests it when you ask viewers to like or subscribe.
+- **YouTube chapters from your titles:** a scene with an on-screen title starts a chapter in the
+  description of the publish kit.
+- **iPhone HDR footage:** HLG and PQ clips are converted to standard colours, so they do not look
+  washed out next to the other clips.
+- **Faster edits:** a draft renders only the scenes you changed. While large files are converted, the
+  progress bar shows the percentage.
 - **Subtitles for YouTube:** the publish kit offers an `.srt` file that matches the final cut.
 - **Earlier projects:** reopen an archived project with its plan and renders.
 - **Native folder picker:** click **📁 Browse** (`📁 Seç` in Turkish) to choose your footage folder with the system dialog instead of typing a path.
@@ -229,6 +240,11 @@ If the quota still runs out, just run again: finished clips are not re-processed
 - **"missing dependencies"**: activate the virtual environment and run
   `python -m pip install -r requirements.txt`. If a `.venv` exists, `start.py` uses it
   automatically.
+- **A clip is missing from the draft**: the message under the progress bar names files that could not
+  be read, that were copied only in part, or that have an unsupported format such as `.mts`. Copy the
+  file from the card again, or convert it to MP4.
+- **The first render after an update is slow**: CatCut makes every scene again once. The next renders
+  are fast.
 - **Port already in use**: `start.py` moves to the next free port by itself. Use `--port` to
   choose a different range.
 

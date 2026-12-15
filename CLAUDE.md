@@ -27,6 +27,7 @@ Talk to the owner in Turkish. Code, comments and commit messages follow what the
 | `blocks/beat_detector.py` | music choice and beats (`audio_plan.json`) |
 | `blocks/ai_director.py` | edit plan (`edit_plan.json`) and the local fallback plan |
 | `blocks/renderer.py` | FFmpeg render and chapter cache |
+| `blocks/color.py` | colour tags and the HDR to SDR conversion, for proxies, renders and thumbnails |
 | `blocks/publish_kit.py`, `blocks/reels_maker.py`, `blocks/meme_library.py` | YouTube kit, Reels, memes |
 | `providers/gemini_provider.py` | the only AI provider |
 | `tests/` | pytest; needs no FFmpeg and no network |
@@ -41,6 +42,8 @@ Talk to the owner in Turkish. Code, comments and commit messages follow what the
 - Nothing the user paid for in time or tokens is deleted. New Project moves the old project to `workspace/archive/`; only `POST /api/cache/clear` deletes.
 - Write files atomically (temp file, then `os.replace`) and always pass `encoding="utf-8"`. No `text=True` on subprocess calls: use `encoding="utf-8", errors="replace"`.
 - Write a new output under a temporary name and move it into place on success. Never delete the old result first.
+- `workspace/rendered_plan.json` is a copy of the plan the shown draft was made from. "Needs a render" and the Undo backup are decided by comparing it with `edit_plan.json`, never by file dates. `workspace/project.json` holds the folder, name and colour look.
+- Server errors a click can cause are written as `"türkçe / english"` (Turkish letters on the left, none at the start of the right): `oneLang` in the UI shows one of them.
 - Every button gives visible feedback (AGENTS.md section 6).
 - `blocks/revision_agent.py` edits the plan from a typed sentence and lists swap candidates. Common sentences become patches locally; only the rest goes to the AI provider.
 - Not built yet, so do not assume they exist: a Claude provider, a settings drawer generated from block schemas.
