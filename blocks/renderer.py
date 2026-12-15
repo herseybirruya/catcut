@@ -1432,6 +1432,7 @@ def run(settings, mode, input_dir, workspace, index):
                 timeline.append((t, t + meme_dur, False))
                 t += meme_dur
         cur = seg_dir / f"{stem}.mov"
+        print("[renderer] joining the scenes")  # the UI says so instead of "scene N/N"
         # a chapter with a lost scene is not written: the previous good one stays in place
         joined = len(fails) == n_fails and parts and _concat(parts, cur)
         if not joined:

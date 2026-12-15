@@ -355,3 +355,14 @@ def test_looks_are_listed_for_the_ui():
     looks = TestClient(ui_server.app).get("/api/looks").json()
     assert [k["id"] for k in looks] == list(renderer.LOOKS) and looks[0]["id"] == "none"
     assert all(set(k) == {"id", "tr", "en"} and k["tr"] and k["en"] for k in looks)
+
+
+def test_joining_the_scenes_is_not_shown_as_the_last_scene():
+    run = ui_server.RunState()
+    run.status, run.mode = "running", "rerender"
+    run.reset_progress("renderer")
+    run.append("[renderer] (4/5) scene s4")
+    run.append("[renderer] joining the scenes")
+    assert (run.info()["stage"], run.info()["step"], run.info()["step_left"]) == ("join", None, None)
+    run.append("[renderer] (5/5) scene s5")  # the next chapter
+    assert (run.info()["stage"], run.info()["step"]) == ("render", [5, 5])

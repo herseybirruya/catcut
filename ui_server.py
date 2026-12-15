@@ -133,11 +133,13 @@ class RunState:
     def _enter(self, stage):
         self.stage, self.sub, self.step = stage, 0.0, None
         self.began = self.seen_at = time.time()
+        self.joining = False
         self.worked = 0.0  # share of the block that took time (not what was ready from before)
 
     def _advance(self, i, total, inside):
         """The "(i/N)" line is printed when clip i starts: i-1 clips are done."""
         now, sub = time.time(), (i - 1 + inside / 100) / total
+        self.joining = False
         if self.step is None:  # loading a model, measuring light...: not the pace of the clips
             self.began = self.seen_at = now
         if sub > self.sub:
@@ -148,7 +150,7 @@ class RunState:
 
     def _step_left(self):
         """Seconds the current block still needs at the pace so far; None = no honest guess."""
-        if self.status != "running" or not self.worked or self.seen_at - self.began < 15:
+        if self.status != "running" or self.joining or not self.worked or self.seen_at - self.began < 15:
             return None
         left = (self.seen_at - self.began) / self.worked * (1 - self.sub) - (time.time() - self.seen_at)
         return round(left) if left >= 20 else None
@@ -176,7 +178,7 @@ class RunState:
         if self.status == "done":
             return "done"
         if self.stage == "renderer":
-            return "render"
+            return "join" if self.joining else "render"
         if self.stage == "ai_director":
             return "director"
         return "analysis" if self.stage else ("starting" if self.status == "running" else None)
@@ -192,6 +194,8 @@ class RunState:
             m = CLIP_PROGRESS_RE.match(line)
             if m and m.group(1) == self.stage and int(m.group(3)) > 0:
                 self._advance(int(m.group(2)), int(m.group(3)), int(m.group(4) or 0))
+            if line.startswith("[renderer] joining"):
+                self.joining = True
             m = re.match(r"\[orchestrator\] stats: (.+)$", line)
             if m:
                 self.stats = m.group(1).strip()
@@ -234,7 +238,7 @@ class RunState:
                 "exit_code": self.exit_code,
                 "log_count": self.base + len(self.lines),
                 "stage": self._stage_group(),
-                "step": self.step if self.status == "running" else None,
+                "step": self.step if self.status == "running" and not self.joining else None,
                 "step_left": self._step_left(),
                 "percent": self._percent(),
                 "output": _latest_output(self.mode) if self.status == "done" else None,
