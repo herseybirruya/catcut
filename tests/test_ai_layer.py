@@ -62,7 +62,7 @@ def provider(monkeypatch):
     return gp.GeminiProvider()
 
 
-GOOD = Resp(json.dumps({"tags": ["sunset"], "visual_summary": "gün batımı", "flags": []}))
+GOOD = Resp(json.dumps({"tags": ["sunset", "İskele"], "visual_summary": "gün batımı", "flags": []}))
 BAD_KEY = ApiError(400, "INVALID_ARGUMENT. API key not valid. Please pass a valid API key.")
 
 
@@ -70,7 +70,7 @@ def test_invalid_key_moves_on_to_the_next_key(provider, tmp_path):
     proxy = tmp_path / "p.mp4"
     proxy.write_bytes(b"x")
     provider._clients = {0: Client(BAD_KEY), 1: Client(GOOD)}
-    assert provider.analyze_clip(proxy)["tags"] == ["sunset"]
+    assert provider.analyze_clip(proxy)["tags"] == ["sunset", "iskele"]
     assert provider._idx == 1
 
 

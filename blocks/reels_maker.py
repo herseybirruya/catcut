@@ -59,7 +59,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from blocks.publish_kit import (LANG_NAMES, ai_failure_note, block_cfg, build_timeline, ffprobe_duration,  # noqa: E402
+from blocks.publish_kit import (LANG_NAMES, _display_upper, ai_failure_note, block_cfg, build_timeline, ffprobe_duration,  # noqa: E402
                                 fmt_ts, gemini_json, load_channel_dna, load_inputs,
                                 load_playbook, load_settings, primary_language, sync_notes,
                                 timed_words, timeline_speech)
@@ -201,7 +201,7 @@ SUGGEST_SCHEMA = {
 def _context(workspace, settings):
     plan, index, final = load_inputs(workspace)
     timeline = build_timeline(plan, settings)
-    speech = timeline_speech(timeline, workspace, index)
+    speech = [{**s, "lang": primary_language(settings)} for s in timeline_speech(timeline, workspace, index)]
     body = [sc for sc in timeline if sc["role"] not in ("intro", "outro")]
     lo = body[0]["t0"] if body else 0.0
     hi = body[-1]["t1"] if body else (timeline[-1]["t1"] if timeline else 0.0)
@@ -313,7 +313,7 @@ def _strip_lead(seg):
     frac = before / max(len(seg["text"].strip()), 1)
     off = max(0.0, (seg["t1"] - seg["t0"]) * frac - HOOK_BACKOFF_S)
     text = " ".join(words[k:])
-    return off, {**seg, "t0": round(seg["t0"] + off, 3), "text": text[:1].upper() + text[1:]}
+    return off, {**seg, "t0": round(seg["t0"] + off, 3), "text": _display_upper(text[:1], seg.get("lang")) + text[1:]}
 
 
 def _anchor_hook(hook, start, speech):

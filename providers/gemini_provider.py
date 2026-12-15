@@ -355,7 +355,7 @@ class GeminiProvider(BaseProvider):
             raise RuntimeError(f"Gemini returned an empty answer for this clip "
                                f"(blocked: {getattr(fb, 'block_reason', None)})")
         data = json.loads(text)
-        tags = [t.strip().lower().lstrip("#").replace(" ", "_") for t in data.get("tags", [])]
+        tags = [t.strip().replace("İ", "i").lower().lstrip("#").replace(" ", "_") for t in data.get("tags", [])]
         tags = list(dict.fromkeys(t for t in tags if t))
         priv = [t for t in PRIVACY_TAGS if t in tags]
         tags = [t for t in tags if t not in PRIVACY_TAGS][:max_tags] + priv

@@ -1071,7 +1071,7 @@ def _top_tags(timeline, n=12):
 def _clean_tags(tags, fallback, want):
     out, seen, size = [], set(), 0
     for t in list(tags) + list(fallback):
-        t = re.sub(r"\s+", " ", str(t).replace("_", " ").lstrip("#")).strip().lower()[:60]
+        t = re.sub(r"\s+", " ", re.sub("[_,]", " ", str(t)).lstrip("#")).strip().replace("İ", "i").lower()[:60]
         if not t or t in seen:
             continue
         if size + len(t) + 1 > TAGS_MAX_CHARS or len(out) >= want:

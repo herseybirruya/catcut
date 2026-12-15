@@ -599,3 +599,11 @@ def test_music_credits_choose_what_the_renderer_plays(ws):
     scene = {"chapter_id": 1, "t0": 10.1, "t1": 10.1 + 3.0, "muted": True, "role": "b_roll"}  # 3 s, a hair less in floats
     assert publish_kit.music_credits(ws, [scene], {}) == ["old"]
     assert publish_kit.music_credits(ws, [{**scene, "role": "a_roll"}], {}) == []  # speech is never muted
+
+
+def test_turkish_capital_i_in_tags_and_hooks(ws, monkeypatch):
+    assert publish_kit._clean_tags(["#İstanbul_gezisi", "deniz, kum", "Island"], [], 5) == ["istanbul gezisi", "deniz kum", "island"]
+    seg = {"text": "Yani ilk gün böyle geçti.", "t0": 0.0, "t1": 4.0}
+    assert reels_maker._strip_lead({**seg, "lang": "tr"})[1]["text"] == "İlk gün böyle geçti."
+    _kit_setup(ws, monkeypatch)
+    assert all(s["lang"] == "tr" for s in reels_maker._context(ws, SETTINGS)[1])

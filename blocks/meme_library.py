@@ -260,7 +260,7 @@ def _gemini_tags(provider, jpeg, n):
             response_mime_type="application/json", response_schema=schema, temperature=0.2,
             media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW))
     data = json.loads(resp.text)
-    tags = [str(t).strip().lower().lstrip("#").replace(" ", "_") for t in data.get("tags", [])]
+    tags = [str(t).strip().replace("İ", "i").lower().lstrip("#").replace(" ", "_") for t in data.get("tags", [])]
     tags = list(dict.fromkeys(t for t in tags if t))[:n]
     label = " ".join(str(data.get("label", "")).split())[:60]
     if not label or not tags:
