@@ -1294,7 +1294,7 @@ def cancel_run():
 
 @app.get("/api/status")
 def get_status():
-    return RUN.info()
+    return {**RUN.info(), "root": str(ROOT)}  # root: lets start.py recognise its own server
 
 
 @app.get("/api/logs")

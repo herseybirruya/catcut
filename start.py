@@ -10,6 +10,7 @@ answers. If the dependencies are missing from the current interpreter but the pr
 .venv has them, it re-launches itself with the .venv Python.
 """
 import argparse
+import json
 import os
 import shutil
 import socket
@@ -17,6 +18,7 @@ import subprocess
 import sys
 import threading
 import time
+import urllib.request
 import webbrowser
 from pathlib import Path
 
@@ -40,6 +42,21 @@ def pick_port(start):
     for port in range(start, start + PORT_SPAN + 1):
         if port_free(port):
             return port
+    return None
+
+
+def running_copy(first, span=PORT_SPAN):
+    """URL of a CatCut server that already serves THIS folder, or None. A second server on
+    the same workspace would race the first one on media_index.json and the proxy files."""
+    for port in range(first, first + span + 1):
+        if port_free(port):
+            continue
+        try:
+            with urllib.request.urlopen(f"http://{HOST}:{port}/api/status", timeout=1) as r:
+                if Path(json.load(r).get("root") or "?") == ROOT:
+                    return f"http://{HOST}:{port}"
+        except (OSError, ValueError, AttributeError):  # another app, or not JSON
+            pass
     return None
 
 
@@ -131,6 +148,14 @@ def main():
                  "    python -m pip install -r requirements.txt")
 
     preflight_ffmpeg()
+
+    url = running_copy(args.port)
+    if url:
+        print(f"[start] CatCut is already running at {url} - using it instead of starting a "
+              "second copy on the same workspace")
+        if not args.no_browser:
+            webbrowser.open(url)
+        return
 
     port = pick_port(args.port)
     if port is None:
