@@ -1258,7 +1258,7 @@ RETRY_AI_BLOCKS = ("ai_director", "renderer")
 @_locked
 def retry_ai_edit(payload: dict = Body(default={})):
     """"🔄 Retry AI Edit": re-run ONLY ai_director -> renderer on the cached media_index.json
-    (no proxies, transcription or tagging; media_index.json is never rewritten). The current
+    (no proxies, transcription or tagging; tags and transcripts are never rewritten). The current
     plan is backed up first, so Undo brings the previous (fallback) cut back."""
     global PENDING_BATCH
     if not PYTHON.exists():

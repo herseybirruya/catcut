@@ -291,6 +291,26 @@ def _clip_luma(cid, index):
     return yavg
 
 
+def _save_luma(workspace, index):
+    """Keep new measurements in media_index.json, whoever started the render. The file is read
+    again and only the `luma` fields are copied, so nothing else in it can be overwritten."""
+    path = Path(workspace) / "media_index.json"
+    try:
+        disk = json.loads(path.read_text(encoding="utf-8"))
+        new = {cid: c["luma"] for cid, c in index["clips"].items()
+               if c.get("luma") and cid in disk["clips"]
+               and disk["clips"][cid].get("luma") != c["luma"]}
+        if not new:
+            return
+        for cid, luma in new.items():
+            disk["clips"][cid]["luma"] = luma
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(disk, indent=2, ensure_ascii=False), encoding="utf-8")
+        tmp.replace(path)
+    except (OSError, ValueError, KeyError) as e:  # only costs a new measurement next time
+        print(f"[renderer] brightness cache not saved: {e}")
+
+
 def _exposure_plan(chapters, index):
     """{clip_id: eq filter} evening out normal-light clips around the time-weighted median
     luminance of the plan. Night/party/animated (tags) or low-light clips are protected."""
@@ -917,6 +937,7 @@ def run(settings, mode, input_dir, workspace, index):
     eqs = {}
     if cfg["auto_exposure"]:
         eqs, ref, protected = _exposure_plan(chapters, index)
+        _save_luma(workspace, index)
         print(f"[renderer] auto-exposure: reference YAVG "
               f"{'-' if ref is None else f'{ref:.0f}'} | {len(eqs)} clip(s) corrected"
               + (f" ({', '.join(f'{c} {e[3:]}' for c, e in eqs.items())})" if eqs else "")

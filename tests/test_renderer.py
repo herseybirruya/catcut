@@ -287,3 +287,23 @@ def test_degraded_draft_can_be_rendered_again(project, monkeypatch, capsys):
     (ws / "edit_plan.json").write_text(json.dumps(plan), encoding="utf-8")
     with pytest.raises(RuntimeError):  # ...which is protected again
         renderer.run(SETTINGS, {}, None, ws, index)
+
+
+# render-9 + boru-hatti-15: luma is measured once per clip, whoever runs the renderer
+def test_luma_is_kept_on_disk_without_touching_other_index_data(project, monkeypatch):
+    ws, out, index = project
+    _plan(ws, 2)
+    disk = {"clips": {c: {**v, "tags": ["#yeni"]} for c, v in index["clips"].items()}, "note": "ö"}
+    (ws / "media_index.json").write_text(json.dumps(disk), encoding="utf-8")
+    measured = []
+    monkeypatch.setattr(renderer, "_measure_luma", lambda p: measured.append(p) or 120.0)
+    settings = {**SETTINGS, "video": {"auto_exposure": True}}
+    renderer.run(settings, {}, None, ws, index)  # its in-memory index has no tags
+
+    saved = json.loads((ws / "media_index.json").read_text(encoding="utf-8"))
+    assert saved["clips"]["a"].pop("luma")["yavg"] == 120.0 and saved["clips"]["b"].pop("luma")
+    assert saved == disk
+    measured.clear()
+    renderer.run(settings, {}, None, ws, json.loads(
+        (ws / "media_index.json").read_text(encoding="utf-8")))
+    assert not measured

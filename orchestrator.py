@@ -4,7 +4,7 @@
 Usage: python orchestrator.py --mode cinematic_vlog --input /path/to/videos
        python orchestrator.py --mode cinematic_vlog --only ai_director,renderer
          (re-runs just those blocks on the cached workspace/media_index.json: no proxies,
-          transcription or tagging; media_index.json is read but never rewritten)
+          transcription or tagging; only the renderer adds its brightness cache to the index)
 """
 import argparse
 import importlib
@@ -131,8 +131,8 @@ def main():
 
 def run_only(blocks, settings, mode, input_dir=None):
     """Re-run selected blocks on the existing media_index.json (e.g. "Retry AI Edit":
-    ai_director -> renderer). The index is never rewritten, so cached proxies, transcripts
-    and tags stay exactly as they are."""
+    ai_director -> renderer). The index is not saved here, so cached proxies, transcripts
+    and tags stay exactly as they are (the renderer adds only its own `luma` fields)."""
     path = WORKSPACE / "media_index.json"
     if not path.is_file():
         sys.exit("[orchestrator] no workspace/media_index.json yet - generate a draft first")
