@@ -259,6 +259,16 @@
   .scene button.rm:hover { border-color: var(--coral); color: var(--ink); }
   .nowbar { display: none; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); flex-direction: column; gap: 8px; }
   .nowbar.on { display: flex; }
+  .strip { display: flex; gap: 2px; height: 22px; }
+  .strip i { flex: 1 1 0; min-width: 2px; border-radius: 3px; cursor: pointer; background: #4b3d58; opacity: .75; transition: opacity .12s, transform .12s; }
+  .strip i.a_roll { background: var(--cherry); } .strip i.b_roll { background: #e9a15f; }
+  .strip i.newch { margin-left: 8px; }
+  .strip i:hover { opacity: 1; transform: scaleY(1.15); }
+  .strip i.on { opacity: 1; box-shadow: 0 0 0 2px var(--field), 0 0 0 4px var(--ink); position: relative; z-index: 1; }
+  .strip i.off { background: repeating-linear-gradient(45deg, #4b3d58 0 4px, transparent 4px 8px); }
+  .strip-key { display: flex; gap: 14px; flex-wrap: wrap; font-size: .6875rem; color: var(--muted); }
+  .strip-key span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; background: #4b3d58; }
+  .strip-key .k-a::before { background: var(--cherry); } .strip-key .k-b::before { background: #e9a15f; }
   .nowbar .nb-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.8125rem; min-width: 0; }
   .nowbar .nb-lbl { font-size: 0.6875rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--coral); }
   .nowbar .nb-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.78125rem; }
@@ -600,6 +610,8 @@
     </div>
     <div id="player-wrap"></div>
     <div class="nowbar" id="nowbar">
+      <div class="strip" id="strip" aria-hidden="true"></div>
+      <div class="strip-key" aria-hidden="true"><span class="k-a" data-i="sk_a"></span><span class="k-b" data-i="sk_b"></span><span data-i="sk_x"></span></div>
       <div class="nb-info"><span class="nb-lbl" data-i="nb_lbl"></span><span id="nb-chap"></span><span id="nb-type"></span><span class="nb-time" id="nb-time"></span><span id="nb-fx"></span><span class="moved-note" id="nb-moved" style="display:none" data-i="mv_pending"></span><span class="nb-snip" id="nb-snip"></span></div>
       <div class="nb-ctl">
         <div class="nb-grp left">
@@ -869,6 +881,7 @@ const L = {
   stage_director: ["AI Yönetmen", "AI Director"], stage_render: ["Render", "Render"], stage_done: ["Tamamlandı", "Done"],
   stage_idle: ["Hazır — taslak oluşturmak için başla", "Ready — start by generating a draft"], stage_error: ["Hata oluştu — Log'a bak", "Something went wrong — check the Log"],
   preview_h: ["Taslak Önizleme", "Draft Preview"], fresh: ["Yeni taslak hazır • Az önce güncellendi", "New draft ready • Just updated"],
+  sk_a: ["Konuşma", "Talking"], sk_b: ["Manzara", "B-roll"], sk_x: ["Açılış / kapanış", "Opening / closing"],
   nb_lbl: ["Şu An İzlediğin Sahne", "Scene Now Playing"], nb_prev: ["← Önceki", "← Previous"], nb_next: ["Sonraki →", "Next →"], nb_first_t: ["Bu ilk sahne", "This is the first scene"], nb_last_t: ["Bu son sahne", "This is the last scene"],
   nb_front: ["← Öne Taşı", "← Move Earlier"], nb_back: ["Sonraya Taşı →", "Move Later →"],
   nb_front_t: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"], nb_front_t0: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"],
@@ -1999,12 +2012,30 @@ function nowIndex(list, t) {
   if (i < 0 && list.length && t >= list[list.length - 1].b - 0.02) i = list.length - 1;  // outro tail etc.
   return i;
 }
+// Whole video at a glance: one block per scene, width = duration, click = jump there.
+let stripKey = "";
+function renderStrip(list, on) {
+  const box = $("strip"), key = LANG + current + list.map(x => `${x.s.scene_id}:${x.a}:${x.b}:${+excluded.has(x.s.scene_id)}`).join();
+  if (key !== stripKey) {
+    stripKey = key; box.innerHTML = "";
+    list.forEach((x, i) => {
+      const el = document.createElement("i");
+      el.className = x.s.role + (excluded.has(x.s.scene_id) ? " off" : "") + (i && list[i - 1].s.chapter_id !== x.s.chapter_id ? " newch" : "");
+      el.style.flexGrow = Math.max(0.1, x.b - x.a);
+      el.title = `${fmtClock(x.a)} · ${x.s.type} · ${x.s.duration}s\n${sceneText(x.s)}`;
+      el.addEventListener("click", () => { const v = curVideo(); if (v) { v.currentTime = x.a + 0.01; updateNow(); } });
+      box.appendChild(el);
+    });
+  }
+  [...box.children].forEach((el, i) => el.classList.toggle("on", i === on));
+}
 function updateNow() {
   const bar = $("nowbar"), v = curVideo(), list = nowScenes();
   if (!v || !list.length) { bar.classList.remove("on"); setPlaying(null); return; }
   bar.classList.add("on");
   const i = nowIndex(list, v.currentTime || 0);
   const it = list[i] || list[0], sc = it.s;
+  renderStrip(list, Math.max(0, i));
   $("nb-chap").textContent = t("chapter") + " " + sc.chapter_id;
   $("nb-type").innerHTML = `<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span>`;
   $("nb-time").textContent = `${fmtClock(it.a)}–${fmtClock(it.b)} (${sc.duration}s)`;
