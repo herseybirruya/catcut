@@ -1029,20 +1029,26 @@ def write_srt(cues, dst):
     dst.write_text(srt_text(cues), encoding="utf-8")
 
 
-def video_captions(workspace_dir, settings=None):
+def video_captions(workspace_dir, settings=None, translate=None):
     """.srt text for the whole video (YouTube captions): sentences in blocks of at most two
-    42-character lines, timed on the edit plan like the chapters. "" when nobody speaks."""
+    42-character lines, timed on the edit plan like the chapters. "" when nobody speaks.
+    translate: list of sentences -> list of the same length in another language."""
     settings = settings if settings is not None else load_settings()
-    cues = []
+    sentences = []  # (text, its timed words)
     for s in _context(Path(workspace_dir), settings)[1]:
         words = iter(timed_words(s["text"], s["t0"], s["t1"]))
-        for sentence in SENTENCE_GAP.split(s["text"]):
-            lines = textwrap.wrap(sentence, CAPTION_LINE, break_long_words=False,
-                                  break_on_hyphens=False)
-            for i in range(0, len(lines), 2):
-                part = "\n".join(lines[i:i + 2])
-                timed = [next(words) for _ in part.split()]
-                cues.append((timed[0][0], timed[-1][1], part))
+        sentences += [(x, [next(words) for _ in x.split()]) for x in SENTENCE_GAP.split(s["text"]) if x.strip()]
+    if translate:
+        sentences = [(new, timed_words(new, timed[0][0], timed[-1][1])) for new, (_, timed)
+                     in zip(translate([x for x, _ in sentences]), sentences)]
+    cues = []
+    for sentence, timed in sentences:
+        words = iter(timed)
+        lines = textwrap.wrap(sentence, CAPTION_LINE, break_long_words=False, break_on_hyphens=False)
+        for i in range(0, len(lines), 2):
+            part = "\n".join(lines[i:i + 2])
+            times = [next(words) for _ in part.split()]
+            cues.append((times[0][0], times[-1][1], part))
     return srt_text(cues)
 
 

@@ -621,3 +621,77 @@ def test_meme_files_with_turkish_names_keep_their_name_and_mood():
         assert m._filename_tags(name("ALKIŞ.mp3"), 5)[0] == "applause"
         assert m._filename_tags(name("gülme krizi.mp4"), 5)[0] == "laugh"
     assert m._filename_tags(Path("awkward_blink.mp4"), 5) == ["awkward", "reaction", "funny"]
+
+
+# ---------------------------------------------------------------- translated captions -------
+def _fake_translator(monkeypatch, skip=()):
+    asked = []
+
+    def gemini(settings, prompt, schema, temperature=0.6):
+        lines = json.loads(prompt[prompt.index("["):])
+        asked.append([x["text"] for x in lines])
+        return {"lines": [{"n": x["n"], "text": "EN " + x["text"]} for x in lines if x["text"] not in skip]
+                + [{"n": 999, "text": "nobody asked"}]}, "m"
+    monkeypatch.setattr(publish_kit, "gemini_json", gemini)
+    return asked
+
+
+def test_translated_captions_keep_the_times_and_ask_only_for_new_sentences(ws, monkeypatch):
+    asked = _fake_translator(monkeypatch)
+    _spoken(ws, "Merhaba dünya. Burası çok güzel.", 0, 8, _scene("s1", "a", 0, 8))
+    srt, missing = publish_kit.translated_captions(ws, SETTINGS, "en")
+    assert missing == 0 and asked == [["Merhaba dünya.", "Burası çok güzel."]]
+    original, blocks = (x.strip().split("\n\n") for x in (reels_maker.video_captions(ws, SETTINGS), srt))
+    assert [b.split("\n", 2)[2] for b in blocks] == ["EN Merhaba dünya.", "EN Burası çok güzel."]
+    ends = lambda b: (b[0].split("\n")[1][:12], b[-1].split("\n")[1][-12:])
+    assert ends(blocks) == ends(original)
+    publish_kit.translated_captions(ws, SETTINGS, "en")
+    assert len(asked) == 1   # nothing new: no second request
+    _spoken(ws, "Merhaba dünya. Burası pahalı.", 0, 8, _scene("s1", "a", 0, 8))
+    publish_kit.translated_captions(ws, SETTINGS, "en")
+    assert asked[1:] == [["Burası pahalı."]]
+
+
+def test_a_sentence_the_ai_left_out_stays_in_the_original_language(ws, monkeypatch):
+    asked = _fake_translator(monkeypatch, skip=("Burası çok güzel.",))
+    _spoken(ws, "Merhaba dünya. Burası çok güzel.", 0, 8, _scene("s1", "a", 0, 8))
+    srt, missing = publish_kit.translated_captions(ws, SETTINGS, "en")
+    assert missing == 1 and "\nBurası çok güzel.\n" in srt and asked[1:] == [["Burası çok güzel."]]
+
+
+def test_sentences_done_before_the_quota_ran_out_are_kept(ws, monkeypatch):
+    asked = _fake_translator(monkeypatch)
+    monkeypatch.setattr(publish_kit, "TRANSLATE_BATCH", 1)
+    ok = publish_kit.gemini_json
+
+    def quota(*a, **k):
+        if asked:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+        return ok(*a, **k)
+    monkeypatch.setattr(publish_kit, "gemini_json", quota)
+    _spoken(ws, "Merhaba dünya. Burası çok güzel.", 0, 8, _scene("s1", "a", 0, 8))
+    with pytest.raises(RuntimeError):
+        publish_kit.translated_captions(ws, SETTINGS, "en")
+    monkeypatch.setattr(publish_kit, "gemini_json", ok)
+    publish_kit.translated_captions(ws, SETTINGS, "en")
+    assert asked == [["Merhaba dünya."], ["Burası çok güzel."]]
+
+
+def test_translated_captions_endpoint(ws, monkeypatch):
+    import ui_server
+    from fastapi.testclient import TestClient
+    client = TestClient(ui_server.app)
+    monkeypatch.setattr(ui_server, "WORKSPACE", ws)
+    monkeypatch.setattr(ui_server, "_project_folder", lambda: Path("/x/Tayland Günü"))
+    monkeypatch.setattr(ui_server, "_read_or", lambda p, d: SETTINGS)
+    _fake_translator(monkeypatch)
+    _spoken(ws, "Merhaba dünya.", 0, 8, _scene("s1", "a", 0, 8))
+    r = client.post("/api/captions/translate").json()
+    assert r["filename"] == "tayland_gunu_en.srt" and "EN Merhaba dünya." in r["text"] and r["missing"] == 0
+
+    def no_key(*a, **k):
+        raise RuntimeError("GEMINI_API_KEY missing")
+    monkeypatch.setattr(publish_kit, "gemini_json", no_key)
+    (ws / "outputs" / "captions_en.json").unlink()
+    r = client.post("/api/captions/translate")
+    assert r.status_code == 400 and "Ayarlar" in r.json()["detail"]

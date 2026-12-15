@@ -221,6 +221,8 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
 - **Faster edits:** a draft renders only the scenes you changed. While large files are converted, the
   progress bar shows the percentage.
 - **Subtitles for YouTube:** the publish kit offers an `.srt` file that matches the final cut.
+  **English subtitles** translates the same file with Gemini for viewers abroad. Only the text is sent, and each
+  sentence is translated once.
 - **Misheard words:** speech recognition gets place names wrong. Correct the sentence in the **Fine-Tune**
   window, section G. The subtitle file and the scene cards use the new text at once.
 - **Find a scene:** with 12 or more scenes, a search box above the cards looks through the spoken words,

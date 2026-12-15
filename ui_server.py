@@ -2162,8 +2162,40 @@ def get_captions():
     was edited after the last render, so the times belong to the next video."""
     from blocks import publish_kit, reels_maker
     settings = _read_or(SETTINGS_FILE, {})
+    return _captions(settings, publish_kit.primary_language(settings),
+                     lambda: reels_maker.video_captions(WORKSPACE, settings))
+
+
+@app.post("/api/captions/translate")
+def translate_captions():
+    """The same file in English, plus `missing`: sentences the AI did not translate."""
+    from blocks import publish_kit
+    settings, missing = _read_or(SETTINGS_FILE, {}), 0
+
+    def make():
+        nonlocal missing
+        text, missing = publish_kit.translated_captions(WORKSPACE, settings, "en")
+        return text
+    if not KIT_LOCK.acquire(blocking=False):
+        raise HTTPException(409, "Yayın paketi hazırlanıyor, bitmesini bekle / The publish kit is busy, wait for it")
     try:
-        text = reels_maker.video_captions(WORKSPACE, settings)
+        return {**_captions(settings, "en", make), "missing": missing}
+    except HTTPException:
+        raise
+    except Exception as e:
+        if "API_KEY missing" in str(e):
+            raise HTTPException(400, "Çeviri için Gemini anahtarı gerekiyor, Ayarlar'dan gir / "
+                                "Translating needs a Gemini key, add it in Settings")
+        raise HTTPException(502, f"Altyazı çevrilemedi, biraz sonra yeniden dene: {str(e)[:200]} / "
+                            f"The subtitles could not be translated, try again later: {str(e)[:200]}")
+    finally:
+        KIT_LOCK.release()
+
+
+def _captions(settings, lang, make):
+    from blocks import publish_kit
+    try:
+        text = make()
         plan = read_json(WORKSPACE / "edit_plan.json")
     except FileNotFoundError as e:
         raise HTTPException(400, f"Önce bir taslak oluştur / Generate a draft first: {e}")
@@ -2173,7 +2205,6 @@ def get_captions():
                                         if video.is_file() else None))
     folder = _project_folder()
     slug = _slug(folder.name) if folder else ""
-    lang = publish_kit.primary_language(settings)
     return {"filename": f"{slug or 'video'}_{lang}.srt", "text": text, "stale": stale}
 
 

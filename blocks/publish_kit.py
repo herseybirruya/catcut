@@ -370,6 +370,52 @@ def gemini_json(settings, prompt, schema, temperature=0.6):
             time.sleep(GEMINI_BACKOFF_S * (attempt + 1))
 
 
+TRANSLATE_BATCH = 100  # sentences in one request
+TRANSLATE_PROMPT = """Translate the subtitles of a travel video into natural, spoken {lang}.
+The lines follow each other in one video: use the lines around a line to understand it. Speech
+recognition wrote them, so fix an obviously misheard word. Keep names of people, places and
+dishes, numbers and currencies. Keep each line about as long as the original and never join or
+split lines. Return every line with its own "n".
+
+"""
+TRANSLATE_SCHEMA = {"type": "object", "required": ["lines"], "properties": {"lines": {
+    "type": "array", "items": {"type": "object", "required": ["n", "text"], "properties": {
+        "n": {"type": "integer"}, "text": {"type": "string"}}}}}}
+
+
+def translated_captions(workspace, settings, lang="en"):
+    """(.srt text of the whole video in `lang`, sentences left in the original language). Every
+    sentence is translated once: the answers are kept in outputs/captions_<lang>.json."""
+    from blocks import reels_maker
+    path = Path(workspace) / "outputs" / f"captions_{lang}.json"
+    try:
+        known = json.loads(path.read_text(encoding="utf-8"))
+        known = known if isinstance(known, dict) else {}
+    except (OSError, ValueError):
+        known = {}
+    missing = []
+
+    def translate(sentences):
+        for _ in range(2):  # the second round asks for the lines the first answer left out
+            todo = [s for s in dict.fromkeys(sentences) if s not in known]
+            for i in range(0, len(todo), TRANSLATE_BATCH):
+                part = todo[i:i + TRANSLATE_BATCH]
+                answer, _model = gemini_json(
+                    settings, TRANSLATE_PROMPT.format(lang={"en": "English"}.get(lang, lang)) + json.dumps(
+                        [{"n": n, "text": s} for n, s in enumerate(part, 1)], ensure_ascii=False), TRANSLATE_SCHEMA, 0.2)
+                for x in answer.get("lines") or []:
+                    text = " ".join(str(x.get("text") or "").split())
+                    if text and isinstance(x.get("n"), int) and 1 <= x["n"] <= len(part):
+                        known[part[x["n"] - 1]] = text
+                tmp = path.with_suffix(".tmp")  # after every request: a used-up quota loses nothing
+                tmp.write_text(json.dumps(known, indent=1, ensure_ascii=False), encoding="utf-8")
+                tmp.replace(path)
+        missing.extend(s for s in sentences if s not in known)
+        return [known.get(s, s) for s in sentences]
+
+    return reels_maker.video_captions(workspace, settings, translate), len(missing)
+
+
 def ai_failure_note(e, what):
     """Short, actionable status note for a failed Gemini call."""
     reason = str(e).splitlines()[0][:160] if str(e) else type(e).__name__
