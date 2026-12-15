@@ -174,6 +174,7 @@ def test_any_reel_candidate_can_be_deleted(reels):
 def test_draft_for_another_folder_leaves_no_cross_project_undo(ws, tmp_path):
     old, new = tmp_path / "trip_a", tmp_path / "trip_b"
     old.mkdir(), new.mkdir()
+    (new / "b.mp4").write_bytes(b"raw")
     ui_server.MEDIA_INDEX.write_text(json.dumps({"clips": {"c1": {"path": str(old / "a.mp4")}}}),
                                      encoding="utf-8")
     ui_server.EDIT_PLAN.write_text('{"chapters": ["cut of trip a"]}', encoding="utf-8")
@@ -188,6 +189,7 @@ def test_draft_for_another_folder_leaves_no_cross_project_undo(ws, tmp_path):
 def test_draft_for_a_subfolder_leaves_no_cross_project_undo(ws, tmp_path, monkeypatch):
     trip = tmp_path / "trip"
     (trip / "day2").mkdir(parents=True)
+    (trip / "day2" / "b.mp4").write_bytes(b"raw")
     monkeypatch.setattr(ui_server.RUN, "input_folder", str(trip))
     ui_server.EDIT_PLAN.write_text('{"chapters": ["whole trip"]}', encoding="utf-8")
     r = client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(trip / "day2")})

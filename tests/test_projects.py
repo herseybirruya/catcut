@@ -150,12 +150,88 @@ def test_plan_only_archive_gets_its_clips_from_the_cache(ws):
     assert str(raw) in index["aaa"]["path"]
 
 
+def new_folder(ws, name="trip_b", clip="b.mp4"):
+    d = ws.parent / name
+    d.mkdir(exist_ok=True)
+    (d / clip).write_bytes(b"raw")
+    return d
+
+
+def draft(folder):
+    return client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(folder)})
+
+
+def test_folder_switch_moves_the_whole_project(ws):
+    make_project(ws, "trip_a", "aaa")
+    (ui_server.OUTPUTS_DIR / "final_4k.mp4").write_bytes(b"hours of rendering")
+    r = draft(new_folder(ws))
+    assert r.status_code == 200, r.text
+    (p,) = projects()
+    assert r.json()["archived_id"] == p["id"] and p["has_draft"] and p["has_final"] and p["cover_url"]
+    assert list(ui_server.OUTPUTS_DIR.iterdir()) == [] and not ui_server.EDIT_PLAN.exists()
+    assert "aaa" in proxy_maker.load_clip_cache(ws)
+    # the new draft stopped half-way: the old project must not be archived again under its name
+    r = draft(new_folder(ws, "trip_c"))
+    assert r.status_code == 200 and r.json()["archived_id"] is None
+    assert len(list((ws / "archive").iterdir())) == 1
+    assert open_(p["id"]).status_code == 200
+    assert (ui_server.OUTPUTS_DIR / "final_4k.mp4").read_bytes() == b"hours of rendering"
+
+
+def test_same_folder_spelled_differently_is_not_a_switch(ws):
+    raw = make_project(ws, "trip_a", "aaa")
+    spellings = [str(raw), str(raw) + "/", str(raw.parent / "x" / ".." / "trip_a"),
+                 ui_server.os.path.relpath(raw) if raw.drive == Path.cwd().drive else str(raw)]
+    if (raw.parent / "TRIP_A").exists():  # case-insensitive disk (Windows, macOS)
+        spellings.append(str(raw.parent / "TRIP_A"))
+    (raw.parent / "x").mkdir()
+    for s in spellings:
+        r = draft(s)
+        assert r.status_code == 200 and r.json()["archived_id"] is None, s
+        # clip ids come from the path text: another spelling would analyse every clip again
+        assert ui_server.RUN.input_folder == str(raw)
+    assert projects() == [] and ui_server.EDIT_PLAN_BAK.is_file()
+
+
+def test_switch_that_cannot_start_changes_nothing(ws, monkeypatch):
+    make_project(ws, "trip_a", "aaa")
+    empty = ws.parent / "empty"
+    empty.mkdir()
+    before = tree(ws)
+    assert draft(empty).status_code == 400  # no clips
+    assert draft(ws.parent / "nope").status_code == 400
+    assert tree(ws) == before
+
+    def refuse(*a, **k):
+        raise ui_server.HTTPException(500, "Could not start process")
+    monkeypatch.setattr(ui_server, "_start_process", refuse)
+    old_folder = ui_server.RUN.input_folder
+    assert draft(new_folder(ws)).status_code == 500
+    after = tree(ws)
+    after.pop("clip_cache.json")
+    assert after == before and projects() == [] and ui_server.RUN.input_folder == old_folder
+
+
+def test_switch_with_a_locked_file_changes_nothing_and_says_what_to_do(ws, monkeypatch):
+    make_project(ws, "trip_a", "aaa")
+    before, real = tree(ws), ui_server.os.rename
+
+    def rename(src, dst):
+        if Path(src) == ws / "outputs":
+            raise PermissionError("in use")
+        return real(src, dst)
+    monkeypatch.setattr(ui_server.os, "rename", rename)
+    r = draft(new_folder(ws))
+    assert r.status_code == 409 and "sayfayı yenile" in r.text and "reload" in r.text
+    after = tree(ws)
+    after.pop("clip_cache.json")
+    assert after == before and projects() == []
+
+
 def test_folder_switch_keeps_what_the_old_cut_needs(ws):
     raw = make_project(ws, "trip_a", "aaa")
     (ws / "audio_plan.json").write_text('{"tracks": ["song"]}', encoding="utf-8")
-    new = ws.parent / "trip_b"
-    new.mkdir()
-    r = client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(new)})
+    r = draft(new_folder(ws))
     assert r.status_code == 200, r.text
     (p,) = projects()
     assert p["name"] == "trip_a" and p["input_folder"] == str(raw)
@@ -172,9 +248,7 @@ def test_rename_survives_open_and_re_archive_but_not_a_new_folder(ws):
     assert (ws / "archive" / a).is_dir()
     assert open_(a).status_code == 200
     assert projects() == []
-    new = ws.parent / "trip_b"
-    new.mkdir()
-    assert client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(new)}).status_code == 200
+    assert draft(new_folder(ws)).status_code == 200
     assert [p["name"] for p in projects()] == ["Bizim tatil"]
     make_project(ws, "trip_b", "bbb")
     archive(ws)

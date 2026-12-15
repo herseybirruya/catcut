@@ -384,30 +384,65 @@ def run_pipeline(payload: dict = Body(...)):
             update_settings({"ai_director": {"target_length": length}})
 
     _need_free_outputs()
-    global PENDING_BATCH
-    if RUN.status != "running" and EDIT_PLAN.is_file():
-        last, new = _project_folder(), folder_path.resolve()
-        last = last and last.resolve()
-        # after a restart `last` is only the common parent of the indexed clips, so a folder
-        # above it still counts as the same project; a subfolder does not (its siblings' clips
-        # leave the index)
-        if last and last != new and new not in last.parents:
-            # another folder: its clips leave the index, so its plan must not come back via
-            # Undo. The cut and the files it needs are kept in the archive (not the renders).
-            kept = _new_archive_dir()
-            kept.mkdir(parents=True)
-            for name in ARCHIVE_ITEMS:
-                if (WORKSPACE / name).is_file():
-                    shutil.copy2(WORKSPACE / name, kept / name)
-            _write_project_meta(kept, _project_folder(), PENDING_BATCH)
-            (WORKSPACE / PROJECT_META).unlink(missing_ok=True)  # its name belongs to the old project
-            EDIT_PLAN_BAK.unlink(missing_ok=True)
-        else:
-            shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # ai_director overwrites the plan: Undo -> this cut
-        PENDING_BATCH = False
+    _need_idle()
+    last, switch = _project_folder() if EDIT_PLAN.is_file() else None, False
+    if last:
+        known = _same_project_folder(last, folder_path)
+        switch, folder_path = known is None, known or folder_path
     cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--input", str(folder_path)]
+    if switch:
+        archived = _switch_project(folder_path, lambda: _start_process(cmd, mode, str(folder_path)))
+        return {"started": True, "archived_id": archived, **RUN.info()}
+    global PENDING_BATCH
+    if EDIT_PLAN.is_file():
+        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # ai_director overwrites the plan: Undo -> this cut
+        PENDING_BATCH = False
     _start_process(cmd, mode, str(folder_path))
-    return {"started": True, **RUN.info()}
+    return {"started": True, "archived_id": None, **RUN.info()}
+
+
+def _same_project_folder(last, new):
+    """`last` (or a folder above it) when `new` is that folder however it is spelled, else None.
+    The known spelling is returned because clip ids are made from the path text. A folder above
+    counts as the same project: after a restart `last` is only the common parent of the indexed
+    clips. A subfolder does not: its siblings' clips leave the index."""
+    last = last.resolve()
+    for p in (last, *last.parents):
+        try:
+            if os.path.samefile(p, new):
+                return p
+        except OSError:  # the old folder is gone or its drive is unplugged
+            pass
+    return None
+
+
+def _switch_project(new_folder, start):
+    """Another folder without New Project: archive the whole current project (its clips leave the
+    index and the new draft would overwrite its renders), then start(). If the job cannot start,
+    the project comes back. Returns the archive id."""
+    global PENDING_BATCH
+    from blocks.proxy_maker import VIDEO_EXTS
+    if not any(p.suffix.lower() in VIDEO_EXTS and not p.name.startswith(".") for p in new_folder.rglob("*")):
+        raise HTTPException(400, "Bu klasörde .mp4 / .mov video yok, hiçbir şey değişmedi / "
+                                 "No .mp4 / .mov video in this folder, nothing was changed")
+    with _project_locks():
+        items, temps, skipped = _current_items(new_folder)
+        if skipped:
+            raise HTTPException(409, f"Şu anki proje arşivlenemiyor, taslak başlatılmadı / The current project "
+                                     f"cannot be archived, the draft was not started: {', '.join(skipped)}")
+        folder = _project_folder()
+        put = _put_away(items)
+        _write_project_meta(put, folder, PENDING_BATCH)
+        OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
+        try:
+            start()
+        except HTTPException:
+            _bring_back(items, put)
+            raise
+        for name in temps:
+            shutil.rmtree(WORKSPACE / name, ignore_errors=True)
+        PENDING_BATCH = False
+    return put.name
 
 
 def _spawn_kwargs():
@@ -2123,6 +2158,9 @@ def open_outputs():
 PROJECT_META = "project.json"  # {name?, input_folder, pending_edits}
 ARCHIVE_ITEMS = ("media_index.json", "edit_plan.json", "edit_plan.bak.json", "key_shots.json",
                  "audio_plan.json", "last_run.log", "outputs", PROJECT_META)
+IN_USE_TR = ("Bir dosya kullanımda olabilir: sayfayı yenile, videoyu açan başka program varsa kapat, "
+             "sonra tekrar dene.")
+IN_USE_EN = "A file may be in use: reload the page, close any other program showing the video, then try again."
 TEMP_DIRS = ("tmp_fx_preview",)  # throwaway effect previews: safe to delete
 
 
@@ -2237,9 +2275,19 @@ def _put_away(items):
         _move_items(items, WORKSPACE, archive)
     except OSError as e:
         archive.rmdir()
-        raise HTTPException(409, f"Arşivlenemedi, hiçbir şey değişmedi (bir dosya kullanımda olabilir) / "
-                                 f"Could not archive, nothing was changed (a file may be in use): {e}")
+        raise HTTPException(409, f"Şu anki proje arşivlenemedi, hiçbir şey değişmedi. {IN_USE_TR} / Could not "
+                                 f"archive the current project, nothing was changed. {IN_USE_EN} ({e})")
     return archive
+
+
+def _bring_back(items, archive):
+    """Undo _put_away."""
+    if PROJECT_META not in items:
+        (archive / PROJECT_META).unlink(missing_ok=True)
+    if OUTPUTS_DIR.is_dir() and "outputs" in items:
+        OUTPUTS_DIR.rmdir()  # the empty one made for the next project
+    _move_items(items, archive, WORKSPACE)
+    archive.rmdir()
 
 
 def _forget_run():
@@ -2448,11 +2496,10 @@ def open_project(payload: dict = Body(...)):
             _move_items([n for n in ARCHIVE_ITEMS if os.path.lexists(d / n)], d, WORKSPACE)
         except OSError as e:
             if put:
-                _move_items(items, put, WORKSPACE)
-                put.rmdir()
+                _bring_back(items, put)
             OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
-            raise HTTPException(409, f"Proje açılamadı, hiçbir şey değişmedi (bir dosya kullanımda olabilir) / "
-                                     f"Could not open the project, nothing was changed (a file may be in use): {e}")
+            raise HTTPException(409, f"Proje açılamadı, hiçbir şey değişmedi. {IN_USE_TR} / Could not open the "
+                                     f"project, nothing was changed. {IN_USE_EN} ({e})")
         if put:
             _write_project_meta(put, current_folder, PENDING_BATCH)
         for name in temps:
