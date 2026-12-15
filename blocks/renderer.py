@@ -1028,14 +1028,16 @@ def _move(src, dst):
 
 # ---------------------------------------------------------------- chapter cache ------------
 def _file_sig(path):
-    """(path, size, mtime) of a source file: any re-export/re-proxy invalidates the chapter."""
+    """(path, size, mtime) of a source file: any re-export/re-proxy invalidates the chapter.
+    A converted file (HDR, BT.601) adds its colour filter, which names the table version."""
     if not path:
         return None
     try:
         st = Path(path).stat()
     except OSError:
         return [str(path), None, None]
-    return [str(path), st.st_size, round(st.st_mtime, 3)]
+    sdr = color.sdr_filter(path)
+    return [str(path), st.st_size, round(st.st_mtime, 3), *([sdr] if sdr else [])]
 
 
 def _digest(obj):

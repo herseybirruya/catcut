@@ -20,7 +20,7 @@ import subprocess
 from pathlib import Path
 
 LUT_DIR = Path(__file__).resolve().parent.parent / "workspace" / "luts"
-# Bump LUT_VERSION with every change of to_sdr, together with renderer.CACHE_VERSION.
+# Bump LUT_VERSION with every change of to_sdr (it is part of the render cache keys).
 LUT_VERSION, LUT_SIZE = 1, 49
 HDR = {"arib-std-b67": "hlg", "smpte2084": "pq"}  # ffprobe color_transfer
 PEAK, WHITE = 1000.0, 203.0  # nits

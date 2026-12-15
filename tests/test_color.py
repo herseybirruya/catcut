@@ -187,3 +187,17 @@ def test_brightness_is_measured_on_the_converted_picture(tagged, luts, monkeypat
     assert renderer._measure_luma(tagged(**HLG)) == 120
     vf = cmds[-1][cmds[-1].index("-vf") + 1]
     assert vf.index("lut3d") < vf.index("format=yuv420p") < vf.index("signalstats")
+
+
+def test_cache_keys_contain_the_conversion(tagged, luts, monkeypatch):
+    """A part made with the pale fallback, or with an older table, is not reused later."""
+    sdr, hdr = tagged("a.mov"), tagged("b.mov", **HLG)
+    def fail(kind):
+        raise OSError("disk full")
+    with monkeypatch.context() as m:
+        m.setattr(color, "_lut", fail)
+        before = renderer._file_sig(sdr), renderer._file_sig(hdr)
+    after = renderer._file_sig(sdr), renderer._file_sig(hdr)
+    assert before[0] == after[0] and before[1] != after[1]
+    monkeypatch.setattr(color, "LUT_VERSION", 99)
+    assert renderer._file_sig(sdr) == after[0] and renderer._file_sig(hdr) != after[1]
