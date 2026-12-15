@@ -64,6 +64,8 @@
   .secondary:hover:not(:disabled) { background: rgba(232, 93, 74, .12); }
   .ghost { background: transparent; padding: 8px 12px; border-radius: 9px; border: 1px solid var(--line); color: var(--muted); font-size: 0.8125rem; }
   .ghost:hover { color: var(--ink); border-color: var(--muted); }
+  a.ghost { display: inline-block; text-decoration: none; cursor: pointer; }
+  a.ghost[aria-disabled="true"] { opacity: .4; cursor: not-allowed; pointer-events: none; }
   .frow { display: flex; gap: 8px; align-items: stretch; }
   .frow input { flex: 1; min-width: 0; }
   #pick-folder-btn { flex: none; white-space: nowrap; border-radius: 10px; padding: 0 14px; font-weight: 600; }
@@ -81,8 +83,9 @@
   .hctl > .seg, .hctl > #settings-btn { box-sizing: border-box; height: 38px; min-height: 38px; max-height: 38px; margin: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--field); }
   .hctl > .seg { align-items: stretch; }
   .hctl > .seg button { height: 100%; padding: 0 12px; line-height: 1; }
-  #settings-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 6px; padding: 0 16px; line-height: 1; color: var(--ink); font-size: 13.5px; font-weight: 600; }
-  .hctl > #settings-btn { background: color-mix(in srgb, var(--field) 88%, var(--ink)); border-color: color-mix(in srgb, var(--line) 55%, var(--muted)); }
+  #settings-btn { position: relative; display: inline-flex; align-items: center; justify-content: center; padding: 0; width: 38px; height: 38px; line-height: 1; color: var(--ink); }
+  #settings-btn svg.i { width: 20px; height: 20px; display: block; }
+  .hctl > #settings-btn { width: 38px; min-width: 38px; padding: 0; }
   #settings-btn:hover { border-color: var(--coral); color: var(--coral); }
   .kdot { display: none; position: absolute; top: -3px; right: -3px; width: 10px; height: 10px; border-radius: 50%; background: #f0b04a; box-shadow: 0 0 0 2px var(--bg), 0 0 8px rgba(240,176,74,.7); }
   .kdot.on { display: block; }
@@ -497,7 +500,7 @@
       <div class="seg fs" id="fs-seg" role="group" data-i-title="fs_title">
         <button type="button" data-fs="0">A</button><button type="button" data-fs="1">A+</button><button type="button" data-fs="2">A++</button>
       </div>
-      <button type="button" id="settings-btn" data-i-title="settings_t"><span data-i="settings_btn"></span><i class="kdot" id="settings-dot"></i></button>
+      <button type="button" id="settings-btn" data-i-title="settings_t" data-i-aria="settings_t"><svg class="i" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33h0a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51h0a1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82v0a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg><i class="kdot" id="settings-dot"></i></button>
     </div>
   </header>
 
@@ -581,6 +584,7 @@
     <div class="meta" id="video-meta"></div>
     <div class="pills" id="pills"></div>
     <div class="pills">
+      <a class="ghost" id="dl-btn" download aria-disabled="true" style="display:none"></a>
       <button class="ghost" id="open-btn"><svg class="i"><use href="#i-folder"/></svg><span data-i="open_finder"></span></button>
       <button class="secondary" id="final-btn" data-i="final_btn"></button>
       <button class="secondary" id="cap-btn" data-i="cap_btn"></button>
@@ -743,7 +747,7 @@ const L = {
   np_done: ["🧹 Temizlendi: {0} dosya, {1} boşaldı. Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Cleared {0} files, freed {1}. Pick the new folder and hit Generate Draft."],
   np_fail: ["Yeni proje başlatılamadı: ", "Could not start a new project: "],
   gen: ["Taslak Oluştur", "Generate Draft"], running: ["Çalışıyor…", "Running…"],
-  settings_btn: ["⚙️ Ayarlar", "⚙️ Settings"], settings_t: ["Hızlı ayarlar ve API anahtarları", "Quick settings and API keys"],
+  settings_btn: ["⚙️ Ayarlar", "⚙️ Settings"], settings_t: ["Ayarlar", "Settings"],
   key_dot_t: ["Gemini API anahtarı henüz yok — buraya yapıştır", "No Gemini API key yet — paste it here"],
   quick: ["Hızlı Ayarlar", "Quick Settings"], saved: ["kaydedildi", "saved"],
   key_lbl: ["Gemini API Key", "Gemini API Key"], key_ph: ["AIza… (yapıştır)", "AIza… (paste here)"], key_save: ["Anahtarı Kaydet", "Save Key"],
@@ -790,6 +794,7 @@ const L = {
   nb_rm: ["✂️ Bu Sahneyi Çıkar", "✂️ Remove This Scene"], nb_tune: ["🔧 İnce Ayar", "🔧 Fine-Tune"], undo_back: ["Geri Al", "Undo"],
   moved: ["Sahne taşındı • Toplu render için hazır", "Scene moved • Ready for batch render"], move_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
   undo: ["↶ Önceki Plana Dön", "↶ Restore Previous Plan"], undo_long: ["↶ Önceki Plana Dön (Geri Al)", "↶ Restore Previous Plan (Undo)"], cancel: ["Vazgeç", "Cancel"],
+  dl_btn: ["⬇️ İndir", "⬇️ Download"], dl_t: ["{0} dosyasını indir", "Download {0}"],
   open_finder: ["Çıktı Klasörünü Aç", "Open Output Folder"], done_sum: ["Tamamlandı · {0} · {1} ({2})", "Finished · {0} · {1} ({2})"], final_btn: ["4K Final Render Al", "Render 4K Final"],
   scenes_h: ["Sahneler • Tembel Revize", "Scenes • Lazy Revision"], open_edit: ["Aç / Düzenle", "Open / Edit"],
   all_scenes: ["Tüm Sahneler ({0} sahne)", "All Scenes ({0} scenes)"], to_remove: ["· {0} çıkarılacak", "· {0} to remove"],
@@ -992,9 +997,11 @@ function applyStatic() {
   document.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.dataset.i); });
   document.querySelectorAll("[data-ihtml]").forEach(el => { el.innerHTML = t(el.dataset.ihtml); });
   document.querySelectorAll("[data-i-title]").forEach(el => { el.title = t(el.dataset.iTitle); });
+  document.querySelectorAll("[data-i-aria]").forEach(el => { el.setAttribute("aria-label", t(el.dataset.iAria)); });
   document.querySelectorAll("[data-i-ph]").forEach(el => { el.placeholder = t(el.dataset.iPh); });
   document.querySelectorAll("#lang-seg button").forEach(b => b.classList.toggle("on", b.dataset.lang === LANG));
   document.querySelectorAll("#fs-seg button").forEach(b => b.classList.toggle("on", Number(b.dataset.fs) === FS));
+  if (typeof updateDownload === "function") updateDownload();
 }
 
 // ---- tiny helpers -------------------------------------------------------
@@ -1228,11 +1235,12 @@ function renderProgress(st) {
   $("pfill").style.width = pct + "%";
   $("pbar").classList.toggle("error", st.status === "error");
   $("pbar").setAttribute("aria-valuenow", String(pct));
-  const ds = $("done-sum"), o = st.status === "done" && st.output;
-  ds.classList.toggle("on", !!o);
-  if (o) {
+  const ds = $("done-sum"), o = st.status === "done" && st.output, nt = st.status !== "running" && st.status !== "idle" && st.notice;
+  ds.classList.toggle("on", !!(o || nt));
+  if (o || nt) {
     const clock = fmtTime(st.elapsed != null ? st.elapsed : 0);
-    $("done-txt").innerHTML = esc(t("done_sum", clock, "@@F@@", fmtSize(o.size))).replace("@@F@@", `<code>${esc(o.name)}</code>`);
+    $("done-txt").innerHTML = (o ? esc(t("done_sum", clock, "@@F@@", fmtSize(o.size))).replace("@@F@@", `<code>${esc(o.name)}</code>`) : "")
+      + (o && st.project_stats ? " · " + esc(st.project_stats) : "") + (nt ? `${o ? "<br>" : ""}⚠️ ${esc(nt)}` : "");
   }
 }
 function renderStatus(st) {
@@ -1372,8 +1380,17 @@ function renderPills() {
     $("pills").appendChild(b);
   }
 }
+function updateDownload() {
+  const a = $("dl-btn"); if (!a) return;
+  if (!current) { a.style.display = "none"; a.setAttribute("aria-disabled", "true"); a.removeAttribute("href"); a.removeAttribute("download"); return; }
+  a.style.display = ""; a.removeAttribute("aria-disabled");
+  a.href = "/api/download/" + encodeURIComponent(current);
+  a.setAttribute("download", current);
+  a.textContent = t("dl_btn"); a.title = t("dl_t", current);
+}
 function showVideo() {
   const wrap = $("player-wrap");
+  updateDownload();
   if (!current) {
     resetMark("mk_reset");
     wrap.innerHTML = `<div class="empty">${t("no_output")}</div>`;

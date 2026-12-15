@@ -6,6 +6,7 @@ Usage: python orchestrator.py --mode cinematic_vlog --input /path/to/videos
 import argparse
 import importlib
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -26,6 +27,48 @@ def init_index():
         path.write_text(json.dumps({"clips": {}}, indent=2))
         print(f"[orchestrator] initialized {path.relative_to(ROOT)}")
     return path, load_json(path)
+
+
+def save_index(path, index):
+    """Atomic write so a kill mid-write never truncates media_index.json."""
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(index, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+VIDEO_EXTS = {".mp4", ".mov"}  # same scan rule as blocks/proxy_maker.py
+
+
+def scan_raw(input_dir):
+    """Raw video files of the input folder -> [(resolved_path, size_bytes)]. Only stat(), no copy."""
+    out = []
+    for p in sorted(input_dir.rglob("*")):
+        if p.suffix.lower() in VIDEO_EXTS and not p.name.startswith("."):
+            try:
+                out.append((p.resolve(), p.stat().st_size))
+            except OSError:
+                pass
+    return out
+
+
+def fmt_size(n):
+    return f"{n / 1e9:.1f} GB" if n >= 1e9 else f"{n / 1e6:.0f} MB"
+
+
+def fmt_duration(sec):
+    sec = int(round(sec))
+    h, m, s = sec // 3600, sec % 3600 // 60, sec % 60
+    return (f"{h} sa {m} dk {s} sn" if h else f"{m} dk {s} sn" if m else f"{s} sn")
+
+
+def stats_text(raw, index):
+    """'18 klip · 4.2 GB · 24 dk 15 sn' (duration from media_index once probed)."""
+    by_path = {c.get("path"): c for c in index.get("clips", {}).values()}
+    dur = sum(float(by_path.get(str(p), {}).get("duration") or 0) for p, _ in raw)
+    parts = [f"{len(raw)} klip", fmt_size(sum(b for _, b in raw))]
+    if dur > 0:
+        parts.append(fmt_duration(dur))
+    return " · ".join(parts)
 
 
 def load_block(name):
@@ -51,6 +94,9 @@ def main():
 
     settings, mode = load_json(ROOT / "settings.json"), load_json(mode_file)
     index_path, index = init_index()
+    raw = scan_raw(input_dir)
+    stats = stats_text(raw, index)
+    print(f"[orchestrator] stats: {stats} ham video bulundu")
 
     for name in mode["pipeline"]:
         block = load_block(name)
@@ -60,8 +106,13 @@ def main():
         print(f"[orchestrator] running '{name}'")
         index = block.run(settings, mode, input_dir, WORKSPACE, index)
         # Save after each block so progress survives a later failure.
-        index_path.write_text(json.dumps(index, indent=2, ensure_ascii=False))
+        save_index(index_path, index)
+        new = stats_text(raw, index)
+        if new != stats:  # e.g. durations known after proxy_maker
+            stats = new
+            print(f"[orchestrator] stats: {stats} ham video bulundu")
 
+    print(f"[orchestrator] stats: {stats} ham video işlendi")
     print(f"[orchestrator] done: {len(index['clips'])} clip(s) in media_index.json")
 
 

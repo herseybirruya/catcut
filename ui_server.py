@@ -14,6 +14,7 @@ import subprocess
 import sys
 import threading
 import time
+import unicodedata
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -60,6 +61,8 @@ class RunState:
         self.pipeline = []  # block names of the current run, in order
         self.stage = None  # block currently running
         self.cancelled = False
+        self.stats = None   # "18 klip · 4.2 GB · 24 dk 15 sn ham video işlendi" (orchestrator)
+        self.notice = None  # quota stop / resume summary (media_tagger RESUME line)
 
     def _percent(self):
         """Rough progress estimate from the block the orchestrator is on."""
@@ -89,6 +92,12 @@ class RunState:
             m = re.match(r"\[orchestrator\] running '([\w]+)'", line)
             if m:
                 self.stage = m.group(1)
+            m = re.match(r"\[orchestrator\] stats: (.+)$", line)
+            if m:
+                self.stats = m.group(1).strip()
+            m = re.match(r"\[media_tagger\] RESUME: (.+)$", line)
+            if m:
+                self.notice = m.group(1).strip()
             self.lines.append(line)
             if len(self.lines) > MAX_LOG_LINES:
                 drop = len(self.lines) - MAX_LOG_LINES
@@ -118,6 +127,8 @@ class RunState:
                 "stage": self._stage_group(),
                 "percent": self._percent(),
                 "output": _latest_output(self.mode) if self.status == "done" else None,
+                "project_stats": self.stats,
+                "notice": self.notice,
             }
 
 
@@ -314,6 +325,8 @@ def _start_process(cmd, mode, folder=None):
         RUN.exit_code = None
         RUN.lines = []
         RUN.base = 0
+        if mode not in ("rerender", "render_final"):  # render-only jobs keep the project summary
+            RUN.stats = RUN.notice = None
         RUN.pipeline = (_read_or(MODES_DIR / f"{mode}.json", {}).get("pipeline", [])
                         if (MODES_DIR / f"{mode}.json").is_file() else [])
         # renderer-only jobs never print the orchestrator banner
@@ -1159,6 +1172,40 @@ def stream_video(filename: str, request: Request):
     return _ranged_response(safe_output(filename), request)
 
 
+_TR_ASCII = str.maketrans({"ı": "i", "İ": "I", "ğ": "g", "Ğ": "G", "ş": "s", "Ş": "S", "ß": "ss"})
+
+
+def _slug(name):
+    """'Test Videolar/ Şubat' -> 'test_videolar_subat' (ASCII, safe in any header / filesystem)."""
+    s = unicodedata.normalize("NFKD", str(name).translate(_TR_ASCII))
+    s = s.encode("ascii", "ignore").decode().lower()
+    return re.sub(r"[^a-z0-9]+", "_", s).strip("_")[:60].strip("_")
+
+
+def _project_folder():
+    """Input folder of the current/last run; after a server restart, the common parent
+    of the raw clips in media_index.json."""
+    folder = RUN.info().get("input_folder")
+    if folder:
+        return Path(folder)
+    paths = [c.get("path") for c in _read_or(MEDIA_INDEX, {}).get("clips", {}).values() if c.get("path")]
+    try:
+        common = Path(os.path.commonpath(paths)) if paths else None
+    except ValueError:  # mixed drives (Windows)
+        return None
+    return common.parent if common and common.suffix else common
+
+
+@app.get("/api/download/{filename}")
+def download_video(filename: str):
+    """Same file as /api/video/, but as an attachment named '<folder_slug>_<file>.mp4'
+    (e.g. test_videolar_final_4k.mp4). Files on disk keep their fixed names."""
+    path = safe_output(filename)
+    folder = _project_folder()
+    slug = _slug(folder.name) if folder else ""
+    return FileResponse(path, media_type="video/mp4", filename=f"{slug}_{path.name}" if slug else path.name)
+
+
 def _resolve_clip_file(clip_id):
     """clip_id -> playable file: proxy, else original; intro/outro from settings."""
     candidates = []
@@ -1786,6 +1833,7 @@ def reset_project(payload: dict = Body(default={})):
             RUN.status, RUN.mode, RUN.input_folder = "idle", None, None
             RUN.started_at = RUN.finished_at = RUN.exit_code = RUN.stage = None
             RUN.pipeline, RUN.cancelled = [], False
+            RUN.stats = RUN.notice = None
             RUN.base += len(RUN.lines)
             RUN.lines = []
     finally:
