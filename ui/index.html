@@ -225,7 +225,7 @@
   .aiwarn { display: none; gap: 12px; align-items: flex-start; margin-bottom: 12px; padding: 12px 14px; border-radius: 12px; background: rgba(245, 166, 35, .13); border: 1px solid #f5a623; color: #ffe2ad; }
   .aiwarn.on { display: flex; }
   .aiwarn .aw-ic { font-size: 1.25rem; line-height: 1.2; flex: none; }
-  .aiwarn { flex-wrap: wrap; } .aiwarn .aw-body { flex: 1 1 calc(100% - 48px); min-width: 0; }
+  .aiwarn { flex-wrap: wrap; } .aiwarn .aw-body { flex: 1 1 calc(100% - 3.4rem); min-width: 0; }
   .aiwarn .aw-title { font-weight: 650; color: #ffd27a; font-size: .9rem; }
   .aiwarn .aw-reason { font-size: .78rem; color: #e8c992; margin-top: 3px; word-break: break-word; }
   .aiwarn .aw-raw { font-size: .74rem; color: #d9bf8f; margin-top: 5px; } .aiwarn .aw-raw summary { cursor: pointer; width: fit-content; }
@@ -498,7 +498,7 @@
   details.fold > summary svg.i { transition: transform .15s; transform: rotate(-90deg); }
   details.fold[open] > summary svg.i { transform: none; }
   #pub-card .phead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 0 4px; }
-  #pub-card .phead .sp { flex: 1; }
+  #pub-card .phead .sp { flex: 1; } #pub-tabs { flex-wrap: wrap; }
   #pub-card .secondary.sm, #pub-card .primary.sm { white-space: nowrap; }
   .pbadge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border-radius: 999px; font-size: .72rem; font-weight: 600; background: #261c2e; color: var(--muted); border: 1px solid var(--line); }
   .pbadge.ok { color: var(--ok); border-color: rgba(92,201,143,.4); }
@@ -518,7 +518,7 @@
   .langpill button.on { background: var(--coral); color: #fff; }
   .pcopy { background: transparent; border: 1px solid var(--line); color: var(--coral); padding: 5px 12px; border-radius: 8px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
   .pcopy:hover { border-color: var(--coral); background: rgba(232,93,74,.12); }
-  .tagbar { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 5px 8px 5px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: .8rem; }
+  .tagbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; padding: 5px 8px 5px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: .8rem; }
   .tagbar .sp { flex: 1; }
   .tagbar .pcopy { padding: 3px 10px; font-size: .74rem; }
   .tagbar .tgl { background: transparent; border: 0; color: var(--muted); font-size: .72rem; cursor: pointer; text-decoration: underline; }
@@ -939,7 +939,7 @@ const L = {
   tlen_short_d: ["Sıkı, hızlı tempo; 3–6 dk bölümler. Sadece en iyi anlar kalır.", "Tight, fast pacing; 3–6 min chapters. Only the best moments stay."],
   tlen_medium_d: ["Dengeli tempo; ~6–8 dk bölümler, hikâyeler bütün kalır.", "Balanced pacing; ~6–8 min chapters, stories stay complete."],
   tlen_long_d: ["Rahat, sohbet tadında; ~10–15 dk bölümler. Konuşmalar aşırı kırpılmaz.", "Relaxed, conversational; ~10–15 min chapters. Conversations are not over-trimmed."],
-  tlen_series_d: ["Her biri ~15–25 dk olan 2–3 ayrı YouTube bölümü; her bölüm kendi chapter_XX.mp4 dosyası.", "2–3 separate YouTube episodes of ~15–25 min each; every episode is its own chapter_XX.mp4."],
+  tlen_series_d: ["Her biri ~15–25 dk olan 2–3 ayrı YouTube bölümü; her bölüm ayrı bir video dosyası olur.", "2–3 separate YouTube episodes of ~15–25 min each; every episode is its own video file."],
   tlen_saved: ["Hedef süre: {0}", "Target length: {0}"],
   pick_btn: ["📁 Seç", "📁 Browse"], pick_t: ["Klasörü sistem penceresinden seç", "Choose the folder from a system dialog"],
   pick_busy: ["Seçim penceresi açık…", "Picker open…"], pick_ok: ["📁 Klasör seçildi: {0}", "📁 Folder selected: {0}"],
@@ -1166,7 +1166,7 @@ const L = {
   pub_copy_all: ["Tümünü Kopyala", "Copy All"],
   pub_tags: ["Etiketler", "Tags"],
   pub_copy_tags: ["Etiketleri Kopyala", "Copy Tags"],
-  pub_thumbs: ["Kapak Kareleri (Thumbnails)", "Thumbnails"],
+  pub_thumbs: ["Kapak Kareleri", "Thumbnails"],
   pub_title_copy_t: ["Kopyalamak için tıkla", "Click to copy"],
   pub_tags_n: ["Etiketler ({0})", "Tags ({0})"],
   pub_tags_show: ["Göster", "Show"], pub_tags_hide: ["Gizle", "Hide"],
