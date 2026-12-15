@@ -183,7 +183,9 @@
   .aiwarn .aw-ic { font-size: 1.25rem; line-height: 1.2; flex: none; }
   .aiwarn .aw-body { flex: 1; min-width: 0; }
   .aiwarn .aw-title { font-weight: 650; color: #ffd27a; font-size: .9rem; }
-  .aiwarn .aw-reason { font-size: .78rem; color: #e8c992; margin-top: 3px; word-break: break-word; font-family: ui-monospace, "SF Mono", Menlo, monospace; }
+  .aiwarn .aw-reason { font-size: .78rem; color: #e8c992; margin-top: 3px; word-break: break-word; }
+  .aiwarn .aw-raw { font-size: .74rem; color: #d9bf8f; margin-top: 5px; } .aiwarn .aw-raw summary { cursor: pointer; width: fit-content; }
+  .aiwarn .aw-raw code { display: block; margin-top: 4px; word-break: break-word; }
   .aiwarn .aw-hint { font-size: .78rem; color: #d9bf8f; margin-top: 3px; }
   .aiwarn button { flex: none; align-self: center; background: #f5a623; color: #1b1205; font-weight: 700; padding: 9px 14px; border-radius: 10px; font-size: .84rem; white-space: nowrap; }
   .aiwarn button:hover:not(:disabled) { filter: brightness(1.08); }
@@ -535,7 +537,7 @@
     <div class="field">
       <label class="f" for="folder" data-i="folder_lbl"></label>
       <div class="frow">
-        <input type="text" id="folder" spellcheck="false" placeholder="/path/to/your/footage">
+        <input type="text" id="folder" spellcheck="false" data-i-ph="folder_ph">
         <button type="button" class="ghost" id="pick-folder-btn" data-i-title="pick_t"><span data-i="pick_btn"></span></button>
         <button type="button" class="ghost" id="new-proj-btn"><span data-i="np_btn"></span></button>
       </div>
@@ -590,7 +592,9 @@
         <div class="aw-title" data-i="aw_title"></div>
         <div class="aw-reason" id="ai-warn-reason"></div>
         <div class="aw-hint" data-i="aw_hint"></div>
+        <details class="aw-raw" id="ai-warn-raw"><summary data-i="aw_detail"></summary><code></code></details>
       </div>
+      <button id="ai-key-btn" data-i="aw_key_btn" style="display:none"></button>
       <button id="retry-ai-btn" data-i="aw_retry"></button>
     </div>
     <div id="player-wrap"></div>
@@ -785,7 +789,8 @@ const PREFERRED = ["final_draft.mp4"];  // always matches edit_plan.json
 const L = {
   lang_title: ["Dil", "Language"], fs_title: ["Yazı boyutu", "Text size"],
   subtitle: ["Yerel AI Video Stüdyosu", "Local AI Video Studio"],
-  run_h: ["Çalıştır", "Run"], folder_lbl: ["Girdi klasörü", "Input folder"], mode_lbl: ["Mod", "Mode"],
+  run_h: ["Çalıştır", "Run"], folder_lbl: ["Girdi klasörü", "Input folder"], folder_ph: ["Ham videolarının klasörü", "The folder with your raw videos"],
+  bump_intro: ["Açılış videosu", "Opening clip"], bump_outro: ["Kapanış videosu", "Closing clip"], mode_lbl: ["Mod", "Mode"],
   tlen_lbl: ["Hedef Süre", "Target Length"],
   tlen_short: ["Kısa (~8–12 dk)", "Short (~8–12 min)"],
   tlen_medium: ["Orta (~15–25 dk)", "Medium (~15–25 min)"],
@@ -829,7 +834,7 @@ const L = {
   key_saved_toast: ["API anahtarı kaydedildi", "API key saved"], key_empty: ["Önce anahtarı yapıştır", "Paste the key first"], key_fail: ["Anahtar kaydedilemedi: ", "Could not save key: "],
   key_badge: ["🔒 Yerel & Güvenli", "🔒 Local & Private"], key_badge_t: ["Anahtarın nasıl saklandığını göster", "Show how your key is stored"],
   mkey_lbl: ["Müzik API Key (Jamendo Client ID)", "Music API Key (Jamendo Client ID)"], mkey_ph: ["Client ID (yapıştır)", "Client ID (paste here)"],
-  mkey_none: ["Müzik kaynağı api/hybrid: anahtar yoksa yerel müzik kullanılır.", "Music source is api/hybrid: without a key, local music is used."],
+  mkey_none: ["Müzik anahtarı yok: kendi müzik klasörün kullanılır.", "No music key: your own music folder is used."],
   ki_title: ["🔒 API anahtarın güvende", "🔒 Your API key stays private"],
   ki_1: ["Anahtarın <b>yalnızca kendi bilgisayarındaki</b> yerel <code>.env</code> dosyasında saklanır (macOS ve Linux'ta <code>chmod 600</code>: sadece sen okuyabilirsin; Windows'ta kullanıcı klasörünün izinleri geçerlidir).", "Your key is stored <b>only on your own machine</b> in the local <code>.env</code> file (<code>chmod 600</code> on macOS and Linux: owner-only access; on Windows the permissions of your user folder apply)."],
   ki_2: ["<code>.env</code>, <code>.gitignore</code> ile hariç tutulur; hiçbir üçüncü taraf sunucuya yüklenmez veya gönderilmez.", "<code>.env</code> is excluded via <code>.gitignore</code> and is never uploaded or sent to any third-party server."],
@@ -852,8 +857,10 @@ const L = {
   t_ov_min: ["Overlay zaten sahnenin başında", "Overlay is already at the scene start"], t_ov_max: ["Overlay zaten sahnenin sonunda", "Overlay is already at the scene end"],
   mv_busy: ["Render sürerken sahne taşınamaz", "Can't move scenes while a job is running"],
   mv_nosc: ["Şu an oynayan sahne bulunamadı", "No current scene found"],
-  q_draft: ["Draft modu", "Draft mode"], q_master: ["Ses mastering", "Audio mastering"],
+  q_draft: ["Hızlı taslak (düşük çözünürlük)", "Fast draft (low resolution)"], q_master: ["Ses seviyesini dengele", "Balance loudness"],
   q_mds: ["Konuşmada müzik", "Music during speech"], q_msrc: ["Müzik kaynağı", "Music source"],
+  qo_mds_off: ["Kapalı, yalnız manzarada", "Off, B-roll only"], qo_mds_duck: ["Kısık çalsın", "Lowered"],
+  qo_src_hybrid: ["İnternet + kendi klasörüm", "Online + my folder"], qo_src_api: ["İnternet (Jamendo)", "Online (Jamendo)"], qo_src_local: ["Yalnız kendi klasörüm", "My folder only"],
   set_fail: ["Ayar kaydedilemedi: ", "Could not save setting: "],
   progress_h: ["İlerleme", "Progress"],
   st_idle: ["Hazır", "Ready"], st_running: ["Çalışıyor", "Running"], st_done: ["Tamamlandı", "Done"], st_error: ["Hata", "Error"],
@@ -1075,13 +1082,21 @@ const L = {
   pc_ph: ["Büyütmek için tıkla", "Click to enlarge"],
   t_ago_now: ["Az önce", "Just now"], t_min: ["{0} dk önce", "{0} min ago"], t_hr: ["{0} sa önce", "{0} h ago"], t_day: ["{0} gün önce", "{0} d ago"],
   aw_title: ["AI Yönetmen devreye giremedi — yedek kronolojik kurgu kullanıldı", "AI Director could not run — the fallback chronological edit was used"],
-  aw_reason: ["Sebep: {0}", "Reason: {0}"], aw_reason_none: ["Sebep kaydedilmemiş (eski plan).", "No reason recorded (older plan)."],
+  aw_r_nokey: ["Gemini anahtarı kayıtlı değil. Anahtarı Ayarlar'a yapıştır, sonra “Tekrar Dene”ye bas.", "No Gemini key is saved. Paste it in Settings, then press “Retry”."],
+  aw_r_badkey: ["Gemini anahtarı kabul edilmedi. Ayarlar'dan geçerli bir anahtar kaydet, sonra tekrar dene.", "Gemini rejected the key. Save a valid key in Settings, then retry."],
+  aw_r_quota: ["Gemini kullanım sınırı doldu. Biraz bekleyip tekrar dene ya da başka bir anahtar kullan.", "The Gemini usage limit is reached. Wait a while and retry, or use another key."],
+  aw_r_busy: ["Gemini şu an yoğun ya da geçici olarak kapalı. Birkaç dakika sonra tekrar dene.", "Gemini is busy or temporarily down. Retry in a few minutes."],
+  aw_r_net: ["Gemini'ye bağlanılamadı. İnternet bağlantını kontrol edip tekrar dene.", "Could not reach Gemini. Check your internet connection and retry."],
+  aw_r_answer: ["Gemini yarım ya da kullanılamaz bir yanıt verdi. Tekrar denemek çoğu zaman yeterlidir.", "Gemini returned a partial or unusable answer. Retrying usually helps."],
+  aw_r_other: ["Beklenmeyen bir hata oldu. Ayrıntı aşağıda; tekrar deneyebilirsin.", "Something unexpected happened. See the details below; you can retry."],
+  aw_detail: ["Teknik ayrıntı", "Technical details"], aw_key_btn: ["🔑 Anahtarı Gir", "🔑 Add Key"],
+  aw_reason_none: ["Sebep kaydedilmemiş (eski plan).", "No reason recorded (older plan)."],
   aw_hint: ["Proxy, transkripsiyon ve etiketler yeniden yapılmaz; yalnızca AI kurgu + render tekrar çalışır.", "Proxies, transcripts and tags are not redone; only the AI edit + render run again."],
-  aw_retry: ["🔄 AI Kurguyu Tekrar Dene", "🔄 Retry AI Edit"], aw_retry_t: ["Önbellekteki media_index.json ile yalnızca ai_director → renderer çalışır", "Runs only ai_director → renderer on the cached media_index.json"],
+  aw_retry: ["🔄 AI Kurguyu Tekrar Dene", "🔄 Retry AI Edit"], aw_retry_t: ["Hazır etiketlerle yalnızca AI kurgu ve render yeniden çalışır", "Runs only the AI edit and the render, using the tags you already have"],
   aw_retry_busy_t: ["Bir iş zaten çalışıyor — bitmesini veya iptal edilmesini bekle", "A job is already running — wait for it to finish or cancel it"],
   aw_retry_pending: ["Kaydedilmemiş {0} sahne düzenlemesi kaybolacak. AI kurgu yine de yeniden üretilsin mi?", "{0} unsaved scene edit(s) will be lost. Regenerate the AI edit anyway?"],
   aw_retry_cancel: ["AI kurgu yeniden denemesi iptal edildi", "AI edit retry cancelled"],
-  aw_retry_start: ["AI kurgu yeniden deneniyor (ai_director → renderer)…", "Retrying the AI edit (ai_director → renderer)…"],
+  aw_retry_start: ["AI kurgu yeniden deneniyor…", "Retrying the AI edit…"],
   aw_retry_ok: ["AI kurgu hazır — yeni taslak yüklendi", "AI edit ready — new draft loaded"],
   aw_retry_still: ["AI yönetmen yine devreye giremedi; yedek kurgu kullanıldı. Sebep uyarı bandında.", "The AI director failed again; the fallback edit was used. See the reason in the warning band."],
 };
@@ -1200,8 +1215,9 @@ renderTlen();
 const QUICK = [
   { path: "renderer.draft_mode", label: "q_draft", type: "bool" },
   { path: "audio.mastering_enabled", label: "q_master", type: "bool" },
-  { path: "audio.music_during_speech", label: "q_mds", type: "choice", options: ["off", "duck"] },
-  { path: "audio.music_source", label: "q_msrc", type: "choice", options: ["api", "local", "hybrid"] },
+  { path: "audio.music_during_speech", label: "q_mds", type: "choice", options: [["off", "qo_mds_off"], ["duck", "qo_mds_duck"]] },
+  { path: "audio.music_source", label: "q_msrc", type: "choice",
+    options: [["hybrid", "qo_src_hybrid"], ["api", "qo_src_api"], ["local", "qo_src_local"]] },
   { path: "publish_kit.thumbnail_mode", label: "tm_lbl", type: "choice", def: "ai_design", note: "tm_note",
     options: [["ai_design", "tm_ai"], ["local_styled", "tm_local"], ["raw", "tm_raw"]] },
 ];
@@ -1758,12 +1774,26 @@ async function loadPlan(keepPending = false) {
 // ---- AI fallback warning band + "Retry AI Edit" ---------------------------
 // Shown whenever the loaded edit_plan.json was NOT cut by the AI director (source != "ai").
 let retryBusy = false;
+// Raw provider error -> text key a non-technical user can act on (the raw line stays under "details").
+function awReasonKey(r) {
+  if (/API_KEY missing/i.test(r)) return "aw_r_nokey";
+  if (/API key not valid|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|\b40[13]\b/i.test(r)) return "aw_r_badkey";
+  if (/RESOURCE_EXHAUSTED|quota|rate.?limit|\b429\b/i.test(r)) return "aw_r_quota";
+  if (/UNAVAILABLE|overloaded|INTERNAL|\b50[0234]\b/i.test(r)) return "aw_r_busy";
+  if (/getaddrinfo|connect|network|timed? ?out|Errno|SSL/i.test(r)) return "aw_r_net";
+  if (/cut off|no answer|empty answer|generation stopped|JSON|unusable/i.test(r)) return "aw_r_answer";
+  return "aw_r_other";
+}
+$("ai-key-btn").addEventListener("click", () => { openSettings(); $("apikey").focus(); });
 function renderAiWarn() {
   const box = $("ai-warn"), show = !!(plan.chapters && plan.chapters.length && plan.source !== "ai");
   box.classList.toggle("on", show);
   if (show) {
-    const r = (plan.fallback_reason || "").trim();
-    $("ai-warn-reason").textContent = r ? t("aw_reason", r) : t("aw_reason_none");
+    const r = (plan.fallback_reason || "").trim(), k = awReasonKey(r);
+    $("ai-warn-reason").textContent = r ? t(k) : t("aw_reason_none");
+    $("ai-warn-raw").style.display = r ? "" : "none";
+    $("ai-warn-raw").querySelector("code").textContent = r;
+    $("ai-key-btn").style.display = k === "aw_r_nokey" || k === "aw_r_badkey" ? "" : "none";
   }
   retryBtnState();
 }
@@ -1781,6 +1811,8 @@ $("retry-ai-btn").addEventListener("click", async () => {
   catch (e) { errToast(e); }
   finally { retryBusy = false; retryBtnState(); }
 });
+const chapTitle = (x) => !x || /^(chapter|bölüm)\s*\d+$/i.test(x.trim()) ? "" : ": " + x;   // "Chapter 1" says nothing new
+const sceneText = (sc) => sc.preview || sc.tags.map(x => "#" + x).join(" ") || (sc.role === "intro" || sc.role === "outro" ? t("bump_" + sc.role) : "—");
 function renderScenes() {
   const box = $("scenes");
   const nTot = plan.chapters.reduce((a, c) => a + c.scenes.length, 0);
@@ -1791,7 +1823,7 @@ function renderScenes() {
     const sec = document.createElement("div");
     sec.className = "chap";
     const total = ch.scenes.reduce((a, s) => a + s.duration, 0);
-    sec.innerHTML = `<h3>${t("chapter")} ${ch.chapter_id}: ${esc(ch.title)}<span>${esc(t("scenes_n", ch.scenes.length))} · ${fmtTime(total)}</span></h3><div class="scenes"></div>`;
+    sec.innerHTML = `<h3>${t("chapter")} ${ch.chapter_id}${esc(chapTitle(ch.title))}<span>${esc(t("scenes_n", ch.scenes.length))} · ${fmtTime(total)}</span></h3><div class="scenes"></div>`;
     const grid = sec.querySelector(".scenes");
     for (const [si, sc] of ch.scenes.entries()) {
       const el = document.createElement("div");
@@ -1799,7 +1831,7 @@ function renderScenes() {
       el.dataset.sid = sc.scene_id;
       const locked = sc.role === "intro" || sc.role === "outro";
       el.dataset.ci = ci; el.dataset.si = si;
-      const text = sc.preview || sc.tags.map(t => "#" + t).join(" ") || "—";
+      const text = sceneText(sc);
       el.innerHTML = `<img class="sthumb" loading="lazy" decoding="async" draggable="false" alt="" src="/api/frame/${encodeURIComponent(sc.clip_id)}?t=${((sc.clip_start + sc.clip_end) / 2).toFixed(1)}">
         <div class="top">${locked ? "" : `<span class="grip" title="${esc(t("dd_handle"))}">⋮⋮</span>`}<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span><span>${sc.duration}s</span><span style="margin-left:auto">${sugBadge(sc)}${fxBadges(sc)}${sc.muted ? "🔇" : "🔊"}</span><button class="pbtn" title="${esc(t("preview_t"))}">▶</button></div>
         <div class="txt">${esc(text)}</div>
@@ -1974,7 +2006,7 @@ function updateNow() {
   $("nb-type").innerHTML = `<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span>`;
   $("nb-time").textContent = `${fmtClock(it.a)}–${fmtClock(it.b)} (${sc.duration}s)`;
   $("nb-fx").innerHTML = fxBadges(sc);
-  $("nb-snip").textContent = sc.preview || sc.tags.map(t => "#" + t).join(" ") || "—";
+  $("nb-snip").textContent = sceneText(sc);
   const off = excluded.has(sc.scene_id);
   $("nb-rm").textContent = off ? t("undo_back") : t("nb_rm");
   $("nb-rm").classList.toggle("on", off);
