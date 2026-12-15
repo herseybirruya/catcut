@@ -74,7 +74,7 @@ def _cfg(settings):
 
 def _ffprobe_duration(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                          "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout
+                          "-of", "csv=p=0", str(path)], capture_output=True, encoding="utf-8", errors="replace").stdout
     try:
         return float(out.strip())
     except ValueError:
@@ -132,7 +132,7 @@ def _analyze_all(tracks, workspace):
     """BPM/energy per track, cached by path + size + mtime in workspace/music_analysis.json."""
     cache_path = Path(workspace) / "music_analysis.json"
     try:
-        cache = json.loads(cache_path.read_text())
+        cache = json.loads(cache_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cache = {}
     out, dirty = {}, False
@@ -154,7 +154,7 @@ def _analyze_all(tracks, workspace):
         out[t] = cache[str(t)] = {"key": key, **feat}
         dirty = True
     if dirty:
-        cache_path.write_text(json.dumps(cache, indent=2, ensure_ascii=False))
+        cache_path.write_text(json.dumps(cache, indent=2, ensure_ascii=False), encoding="utf-8")
     return out
 
 
@@ -233,7 +233,7 @@ def _jamendo_download(cfg, t, vibe, strict):
                   f"(Jamendo) - {lic}",
     }
     dst.with_suffix(".json").write_text(json.dumps({**attribution, "vibe": vibe},
-                                                   indent=2, ensure_ascii=False))
+                                                   indent=2, ensure_ascii=False), encoding="utf-8")
     if not strict or not commercial_safe:
         print("[beat_detector] WARNING: no commercial-safe match, check the license: " + lic)
     return dst, attribution
@@ -343,5 +343,5 @@ def run(settings, mode, input_dir, workspace, index):
               f"{len(beats)} beats @ ~{tempo:.0f} BPM")
         print(f"[beat_detector] {attribution['credit']}")
     plan_path.write_text(json.dumps({**tracks[0], "vibe": vibe, "vibe_votes": votes,
-                                     "tracks": tracks}, indent=2, ensure_ascii=False))
+                                     "tracks": tracks}, indent=2, ensure_ascii=False), encoding="utf-8")
     return index

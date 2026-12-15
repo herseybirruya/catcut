@@ -372,10 +372,11 @@ def _start_process(cmd, mode, folder=None):
     with RUN.lock:
         if RUN.status == "running":
             raise HTTPException(409, "A run is already in progress")
-        env = {**os.environ, "PYTHONUNBUFFERED": "1"}
+        # PYTHONUTF8: the child prints Turkish text and emoji; the Windows ANSI code page cannot
+        env = {**os.environ, "PYTHONUNBUFFERED": "1", "PYTHONUTF8": "1"}
         try:
             proc = subprocess.Popen(
-                cmd, cwd=ROOT, env=env, text=True, bufsize=1,
+                cmd, cwd=ROOT, env=env, encoding="utf-8", errors="replace", bufsize=1,
                 stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
                 stdin=subprocess.DEVNULL, **_spawn_kwargs(),
             )
@@ -408,11 +409,11 @@ RENDER_SNIPPET = (
     "sys.path.insert(0,'.')\n"
     "from blocks import renderer\n"
     "ws=Path('workspace')\n"
-    "settings=json.loads(Path('settings.json').read_text())\n"
+    "settings=json.loads(Path('settings.json').read_text(encoding='utf-8'))\n"
     "if sys.argv[1]=='final':\n"
     "    settings.setdefault('renderer',{}).update(draft_mode=False,final_resolution='2160p')\n"
     "# any other mode ('draft'): honour settings.json renderer.draft_mode as-is (UI label mirrors it)\n"
-    "index=json.loads((ws/'media_index.json').read_text())\n"
+    "index=json.loads((ws/'media_index.json').read_text(encoding='utf-8'))\n"
     "renderer.run(settings,{},Path('.'),ws,index)\n"
     "print('[ui] render complete')\n"
 )
@@ -754,7 +755,7 @@ def scene_effect_preview(payload: dict = Body(...)):
     cmd = [ff, "-y", "-v", "error", "-ss", f"{at:.3f}", "-t", f"{dur:.2f}", "-i", str(src),
            "-vn", "-af", VOICE_DISTORT, "-c:a", "aac", "-b:a", "128k", str(out)]
     try:
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=30)
+        r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=30)
     except subprocess.TimeoutExpired:
         raise HTTPException(504, "Preview timed out")
     if r.returncode != 0 or not out.is_file() or out.stat().st_size < 200:
@@ -1890,7 +1891,7 @@ def pick_folder(payload: dict = Body(default={})):
     if sys.platform == "darwin":
         script = f'POSIX path of (choose folder with prompt "{prompt}")'
         try:
-            r = subprocess.run(["osascript", "-e", script], capture_output=True, text=True, timeout=600)
+            r = subprocess.run(["osascript", "-e", script], capture_output=True, encoding="utf-8", errors="replace", timeout=600)
         except (OSError, subprocess.TimeoutExpired) as e:
             raise HTTPException(500, f"Folder picker failed: {e}")
         if r.returncode != 0:
@@ -1915,7 +1916,9 @@ def pick_folder(payload: dict = Body(default={})):
         "print(filedialog.askdirectory(title=sys.argv[1]) or '')\n"
     )
     try:
-        r = subprocess.run([sys.executable, "-c", code, prompt], capture_output=True, text=True, timeout=600)
+        r = subprocess.run([sys.executable, "-c", code, prompt], capture_output=True, timeout=600,
+                           encoding="utf-8", errors="replace",  # the child prints the chosen path
+                           env={**os.environ, "PYTHONUTF8": "1"})
     except (OSError, subprocess.TimeoutExpired) as e:
         raise HTTPException(500, f"Folder picker failed: {e}")
     if r.returncode == 3:

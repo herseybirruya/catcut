@@ -160,7 +160,7 @@ def primary_language(settings):
 
 def ffprobe_duration(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                          "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout
+                          "-of", "csv=p=0", str(path)], capture_output=True, encoding="utf-8", errors="replace").stdout
     try:
         return float(out.strip())
     except ValueError:
@@ -1132,7 +1132,7 @@ def generate_publish_kit(workspace_dir, settings, channel_dna_path=None):
     else:
         key_clips = set()
         try:
-            key_clips = set((json.loads((ws / "key_shots.json").read_text())
+            key_clips = set((json.loads((ws / "key_shots.json").read_text(encoding="utf-8"))
                              .get("key_shots") or {}).keys())
         except (OSError, ValueError, AttributeError):
             pass

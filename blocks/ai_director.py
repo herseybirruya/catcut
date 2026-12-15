@@ -246,7 +246,7 @@ def _safe_reason(e):
 
 def _duration(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                          "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout
+                          "-of", "csv=p=0", str(path)], capture_output=True, encoding="utf-8", errors="replace").stdout
     try:
         return float(out.strip())
     except ValueError:
@@ -442,7 +442,7 @@ def _load_beats(settings, workspace):
         return []
     path = Path(workspace) / "audio_plan.json"
     try:
-        plan = json.loads(path.read_text())
+        plan = json.loads(path.read_text(encoding="utf-8"))
         tracks = plan.get("tracks") or [plan]
         grids = [sorted(float(b) for b in t.get("beats", [])) for t in tracks]
         return [g for g in grids if g]
@@ -504,7 +504,7 @@ def _load_channel_dna(value):
 def _load_key_shots(workspace, index):
     """{clip_id: placement} from workspace/key_shots.json ({} if missing/empty/broken)."""
     try:
-        raw = json.loads((Path(workspace) / KEY_SHOTS_FILE).read_text()).get("key_shots") or {}
+        raw = json.loads((Path(workspace) / KEY_SHOTS_FILE).read_text(encoding="utf-8")).get("key_shots") or {}
     except (OSError, ValueError, AttributeError):
         return {}
     if isinstance(raw, list):  # tolerate [{"clip_id", "placement"}]
@@ -2193,7 +2193,7 @@ def run(settings, mode, input_dir, workspace, index):
         print(f"[ai_director] effect suggestions: {n_sugg} comic/emphatic moment(s) "
               f"(shown as optional badges, not applied)")
     (Path(workspace) / "edit_plan.json").write_text(
-        json.dumps(plan, indent=2, ensure_ascii=False))
+        json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
     for ch in plan["chapters"]:
         print(f"[ai_director] chapter {ch['chapter_id']}: '{ch['title']}' "
               f"{len(ch['scenes'])} scenes, {_secs(ch['scenes']) / 60:.1f} min")

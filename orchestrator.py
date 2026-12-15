@@ -27,7 +27,7 @@ def init_index():
     WORKSPACE.mkdir(exist_ok=True)
     path = WORKSPACE / "media_index.json"
     if not path.exists():
-        path.write_text(json.dumps({"clips": {}}, indent=2))
+        path.write_text(json.dumps({"clips": {}}, indent=2), encoding="utf-8")
         print(f"[orchestrator] initialized {path.relative_to(ROOT)}")
     return path, load_json(path)
 

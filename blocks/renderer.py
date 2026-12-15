@@ -231,13 +231,13 @@ def _concat_list(paths):
 def _has_audio(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a",
                           "-show_entries", "stream=index", "-of", "csv=p=0", str(path)],
-                         capture_output=True, text=True).stdout
+                         capture_output=True, encoding="utf-8", errors="replace").stdout
     return bool(out.strip())
 
 
 def _duration(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                          "-of", "csv=p=0", str(path)], capture_output=True, text=True).stdout
+                          "-of", "csv=p=0", str(path)], capture_output=True, encoding="utf-8", errors="replace").stdout
     try:
         return float(out.strip())
     except ValueError:
@@ -261,7 +261,7 @@ def _measure_luma(path):
     out = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-skip_frame", "nokey",
                           "-i", str(path), "-an", "-sn", "-dn", "-vf",
                           "signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
-                          "-f", "null", "-"], capture_output=True, text=True).stdout
+                          "-f", "null", "-"], capture_output=True, encoding="utf-8", errors="replace").stdout
     vals = []
     for line in out.splitlines():
         if "YAVG=" in line:
@@ -552,7 +552,7 @@ def _concat(parts, dst):
 def _load_tracks(workspace):
     """Playlist from audio_plan.json (falls back to the single legacy "track")."""
     try:
-        plan = json.loads((Path(workspace) / "audio_plan.json").read_text())
+        plan = json.loads((Path(workspace) / "audio_plan.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return []
     names = [t.get("track") for t in plan.get("tracks", [])] or [plan.get("track")]
@@ -566,7 +566,7 @@ def _load_beat_grids(settings, workspace):
     if not settings.get("audio", {}).get("beat_sync_enabled"):
         return {}
     try:
-        plan = json.loads((Path(workspace) / "audio_plan.json").read_text())
+        plan = json.loads((Path(workspace) / "audio_plan.json").read_text(encoding="utf-8"))
         grids = {}
         for t in plan.get("tracks") or [plan]:
             if t.get("track") and t.get("beats"):
@@ -582,7 +582,7 @@ def _detect_silence(track):
     dur = _duration(track)
     err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(track), "-vn", "-af",
                           f"silencedetect=noise={SILENCE_DB:g}dB:d={SILENCE_MIN_S:g}",
-                          "-f", "null", "-"], capture_output=True, text=True).stderr
+                          "-f", "null", "-"], capture_output=True, encoding="utf-8", errors="replace").stderr
     runs, start = [], None
     for kind, val in re.findall(r"silence_(start|end): (-?[\d.]+)", err):
         if kind == "start":
@@ -606,7 +606,7 @@ def _track_silence(track, out_dir):
     """Cached _detect_silence per audio file (invalidated when the file changes)."""
     path, key, sig = out_dir / SILENCE_CACHE, str(Path(track).resolve()), _file_sig(track)
     try:
-        cache = json.loads(path.read_text())
+        cache = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cache = {}
     hit = cache.get(key) or {}
@@ -617,7 +617,7 @@ def _track_silence(track, out_dir):
     cache[key] = {"sig": sig, "params": params, "lead": lead, "tail": tail}
     try:
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(cache, indent=2))
+        tmp.write_text(json.dumps(cache, indent=2), encoding="utf-8")
         tmp.replace(path)
     except OSError:
         pass
@@ -696,7 +696,7 @@ def _loudness(inputs):
     """Integrated loudness (LUFS) of ffmpeg `inputs`' audio, or None if silent / failed."""
     err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *map(str, inputs), "-vn", "-af",
                           "loudnorm=print_format=json", "-f", "null", "-"],
-                         capture_output=True, text=True).stderr
+                         capture_output=True, encoding="utf-8", errors="replace").stderr
     try:
         val = float(json.loads(err[err.rindex("{"):err.rindex("}") + 1])["input_i"])
     except (ValueError, KeyError):
@@ -737,7 +737,7 @@ def _master(video, lufs, dst):
     target = f"I={lufs:g}:TP={TRUE_PEAK_DB}:LRA={LRA}"
     probe = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-vn", "-af",
                             f"loudnorm={target}:print_format=json", "-f", "null", "-"],
-                           capture_output=True, text=True).stderr
+                           capture_output=True, encoding="utf-8", errors="replace").stderr
     flt = f"loudnorm={target}"
     try:
         m = json.loads(probe[probe.rindex("{"):probe.rindex("}") + 1])
@@ -808,7 +808,7 @@ def _load_manifest(out_dir, draft):
     flips between draft and final, or the cache format changed."""
     path, cache = out_dir / CACHE_MANIFEST, out_dir / CACHE_DIR
     try:
-        man = json.loads(path.read_text())
+        man = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         man = None
     if man and man.get("version") == CACHE_VERSION and man.get("draft_mode") == draft:
@@ -826,7 +826,7 @@ def _load_manifest(out_dir, draft):
 def _save_manifest(out_dir, man):
     path = out_dir / CACHE_MANIFEST
     tmp = path.with_suffix(".tmp")
-    tmp.write_text(json.dumps(man, indent=2))
+    tmp.write_text(json.dumps(man, indent=2), encoding="utf-8")
     tmp.replace(path)
 
 
@@ -853,7 +853,7 @@ def run(settings, mode, input_dir, workspace, index):
     if not plan_path.exists():
         print("[renderer] no edit_plan.json, skipping")
         return index
-    plan = json.loads(plan_path.read_text())
+    plan = json.loads(plan_path.read_text(encoding="utf-8"))
     if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
         print("[renderer] ERROR: FFmpeg/ffprobe not found on PATH. Install FFmpeg "
               "(see README.md) and run again.")

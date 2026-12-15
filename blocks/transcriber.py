@@ -102,4 +102,4 @@ def _save(workspace, index):
     import json
     from pathlib import Path
     (Path(workspace) / "media_index.json").write_text(
-        json.dumps(index, indent=2, ensure_ascii=False))
+        json.dumps(index, indent=2, ensure_ascii=False), encoding="utf-8")

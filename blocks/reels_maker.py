@@ -744,7 +744,7 @@ def has_filter(name, ffmpeg="ffmpeg"):
     if ffmpeg not in _FILTERS:
         try:
             out = subprocess.run([ffmpeg, "-hide_banner", "-filters"], capture_output=True,
-                                 text=True).stdout
+                                 encoding="utf-8", errors="replace").stdout
         except OSError:
             out = ""
         _FILTERS[ffmpeg] = {p[1] for p in (ln.split() for ln in out.splitlines()) if len(p) > 2}
@@ -984,7 +984,7 @@ def _graph(framing, ass_file=None, w=W, h=H, scaler="lanczos"):
 def _probe(path):
     out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
                           "stream=width,height,r_frame_rate:format=duration", "-of", "json",
-                          str(path)], capture_output=True, text=True).stdout
+                          str(path)], capture_output=True, encoding="utf-8", errors="replace").stdout
     try:
         d = json.loads(out)
         st = d["streams"][0]
@@ -1159,7 +1159,7 @@ def render_reel(workspace_dir, start_sec, end_sec, output_name, framing=DEFAULT_
                "-r", str(FPS), "-fps_mode", "cfr", *_vcodec(quality),
                *(PREVIEW_AAC if preview else AAC),
                "-movflags", "+faststart", "-map_metadata", "-1", str(dst)]
-        r = subprocess.run(cmd, cwd=str(out_dir), capture_output=True, text=True)
+        r = subprocess.run(cmd, cwd=str(out_dir), capture_output=True, encoding="utf-8", errors="replace")
         return r.returncode == 0 and dst.is_file(), (r.stderr.strip().splitlines() or ["?"])[-1]
 
     ok, err = encode(ass_name)

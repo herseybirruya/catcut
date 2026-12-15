@@ -85,7 +85,7 @@ def has_libass(ffmpeg):
     """True if this FFmpeg build lists the libass-backed 'ass' or 'subtitles' filter."""
     try:
         out = subprocess.run([ffmpeg, "-hide_banner", "-filters"], capture_output=True,
-                             text=True, timeout=15).stdout
+                             encoding="utf-8", errors="replace", timeout=15).stdout
     except (OSError, subprocess.SubprocessError):
         return False
     names = {p[1] for p in (ln.split() for ln in out.splitlines()) if len(p) > 2}
