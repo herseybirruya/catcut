@@ -108,6 +108,8 @@ import time
 import unicodedata
 from pathlib import Path
 
+from blocks import color
+
 # Colour looks (settings visuals.lut_preset), FFmpeg's own filters only. The single list: the UI
 # reads it from GET /api/looks. Kept mild on purpose so skin stays natural.
 # (saturation through vibrance: eq's saturation rounds neutral greys towards green; tints
@@ -184,9 +186,11 @@ EXPO_DEADBAND = 6.0           # differences smaller than this are left alone
 EXPO_GAMMA = (0.85, 1.20)     # eq gamma clamp (>1 brightens)
 EXPO_BRIGHT = 0.03            # eq brightness clamp (+-, of full scale)
 PCM = ["-c:a", "pcm_f32le", "-ar", str(SR), "-ac", "2"]
+# pictures drawn over the video (RGB) need the video's matrix, not FFmpeg's BT.601 default
+RGBA_709 = f"scale={color.TO_709},format=yuva420p"
 AAC = ["-c:a", "aac", "-b:a", "192k", "-ar", str(SR), "-ac", "2"]
 # Chapter render cache (bump CACHE_VERSION whenever the render pipeline changes its output).
-CACHE_VERSION = 2  # 2: fps-first CFR + SAR-safe (no-stretch) framing
+CACHE_VERSION = 3  # 2: fps-first CFR + SAR-safe (no-stretch) framing, 3: uniform BT.709
 CACHE_MANIFEST = ".chapter_cache.json"        # draft chapters: chapter_XX.mp4
 CACHE_MANIFEST_4K = ".chapter_cache_4k.json"  # final chapters: chapter_XX_4k.mp4
 CACHE_DIR = ".chapter_cache"
@@ -281,9 +285,10 @@ def _cfr_args():
 def _vcodec(bitrate, draft):
     """Video encoder args (same for every scene of a run, so `concat -c copy` stays valid)."""
     if _h264_encoder() == "h264_videotoolbox":
-        return ["-c:v", "h264_videotoolbox", "-b:v", bitrate, "-profile:v", "high", "-bf", 0]
+        return ["-c:v", "h264_videotoolbox", "-b:v", bitrate, "-profile:v", "high", "-bf", 0,
+                *color.TAG_ARGS]
     return ["-c:v", "libx264", "-preset", "veryfast" if draft else "medium", "-b:v", bitrate,
-            "-profile:v", "high", "-bf", 0]
+            "-profile:v", "high", "-bf", 0, *color.TAG_ARGS]
 
 
 def _concat_list(paths):
@@ -571,7 +576,7 @@ def _sticker_chain(k, path, off, dur, w, h, fps):
     flt = (f"[{k}:v]format=rgba,scale={bw}:{bh}:force_original_aspect_ratio=decrease:"
            f"force_divisible_by=2,setsar=1,trim=duration={dur:.3f},"
            f"fade=t=in:st=0:d={fd:.3f}:alpha=1,fade=t=out:st={dur - fd:.3f}:d={fd:.3f}:alpha=1,"
-           f"setpts=PTS-STARTPTS+{off:.3f}/TB[s{k}]")
+           f"{RGBA_709},setpts=PTS-STARTPTS+{off:.3f}/TB[s{k}]")
     return inputs, flt, f"W-w-{m}", f"H-h-{m}"
 
 
@@ -597,14 +602,16 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
     # fps first: VFR phone / 25-60 fps camera clips -> constant target fps before anything else.
     # Square pixels at the display aspect (rotation already applied by FFmpeg), then fit inside
     # w x h and pad: a 9:16 clip in a 16:9 project is pillarboxed, never stretched.
-    fit = lambda e: (f"fps={fps},scale=trunc(ih*dar/2)*2:ih,setsar=1,"
-                     f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
-                     f"{e + ',' if e else ''}pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1")
+    # Colour: converted to SDR BT.709 and labelled so, before anything is drawn or corrected.
+    fit = lambda e, s: (f"fps={fps},scale=trunc(ih*dar/2)*2:ih,setsar=1,"
+                        f"scale={w}:{h}:force_original_aspect_ratio=decrease:force_divisible_by=2,"
+                        f"{''.join(f + ',' for f in (color.sdr_filter(s), e) if f)}"
+                        f"pad={w}:{h}:(ow-iw)/2:(oh-ih)/2,setsar=1,{color.TAG}")
     inputs = ["-ss", f"{start:.3f}", "-t", f"{exact + 1:.3f}", "-i", src]
-    fc, last = [f"[0:v]setpts=PTS-STARTPTS,{fit(eq)}[base]"], "base"
+    fc, last = [f"[0:v]setpts=PTS-STARTPTS,{fit(eq, src)}[base]"], "base"
     for k, (osrc, ostart, off, dur, oeq) in enumerate(overlays, 1):
         inputs += ["-ss", f"{ostart:.3f}", "-t", f"{dur + 0.5:.3f}", "-i", osrc]
-        fc += [f"[{k}:v]setpts=PTS-STARTPTS,{fit(oeq)},trim=duration={dur:.3f},"
+        fc += [f"[{k}:v]setpts=PTS-STARTPTS,{fit(oeq, osrc)},trim=duration={dur:.3f},"
                f"setpts=PTS-STARTPTS+{off:.3f}/TB[o{k}]",
                f"[{last}][o{k}]overlay=eof_action=pass:"
                f"enable='between(t,{off:.3f},{off + dur:.3f})'[v{k}]"]
@@ -636,7 +643,8 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
         k = sum(1 for a in inputs if a == "-i")
         inputs += ["-loop", "1", "-framerate", fps, "-t", f"{cdur + 0.2:.3f}", "-i", png]
         fc += [f"[{k}:v]format=rgba,trim=duration={cdur:.3f},fade=t=in:st=0:d={fd}:alpha=1,"
-               f"fade=t=out:st={cdur - fd:.3f}:d={fd}:alpha=1,setpts=PTS-STARTPTS+{gap}/TB[ci]",
+               f"fade=t=out:st={cdur - fd:.3f}:d={fd}:alpha=1,{RGBA_709},"
+               f"setpts=PTS-STARTPTS+{gap}/TB[ci]",
                f"[{last}][ci]overlay=x={x}:y={y}:eof_action=pass:"
                f"enable='between(t,{gap:.3f},{gap + cdur:.3f})'[cap]"]
         last = "cap"
@@ -647,7 +655,7 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
         k = sum(1 for a in inputs if a == "-i")
         pattern = str(Path(cat[0]).parent).replace("%", "%%") + "/walk_%02d.png"
         inputs += ["-loop", "1", "-framerate", rate, "-t", f"{cdur + 0.2:.3f}", "-i", pattern]
-        fc += [f"[{k}:v]format=rgba,scale={round(w * width / 2) * 2}:-2,setsar=1,"
+        fc += [f"[{k}:v]format=rgba,scale={round(w * width / 2) * 2}:-2,setsar=1,{RGBA_709},"
                f"setpts=PTS-STARTPTS+{off:.3f}/TB[kitty]",
                f"[{last}][kitty]overlay=x='-w+(W+w)*(t-{off:.3f})/{cdur:.3f}':y=H-h:"
                f"eof_action=pass:enable='between(t,{off:.3f},{off + cdur:.3f})'[cat]"]
@@ -662,7 +670,7 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
         afade = f",afade=t=out:st={max(0.0, exact - afade_out):.3f}:d={afade_out:.3f}"
     # tpad + trim: exact frame count even if the source ends a little early
     fc.append(f"[{last}]tpad=stop_mode=clone:stop=-1,trim=end_frame={frames},"
-              f"setpts=PTS-STARTPTS{vfade},format=yuv420p[v]")
+              f"setpts=PTS-STARTPTS{vfade},format=yuv420p,{color.TAG}[v]")
     if not mute and _has_audio(src):
         a_in, clean = "0:a:0", (f",{SPEECH_CLEAN}" if clean_speech else "")
         # pitch/tempo effects run BEFORE apad+atrim, so the sample count stays exact

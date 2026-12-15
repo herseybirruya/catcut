@@ -16,6 +16,8 @@ import sys
 import time
 from pathlib import Path
 
+from blocks import color
+
 VIDEO_EXTS = {".mp4", ".mov"}  # matched case-insensitively
 DEFAULT_FPS = 30
 PROGRESS_EVERY_S = 3  # a big file says how far it is this often
@@ -114,11 +116,13 @@ def _make_proxy(src, dst, height, fps=DEFAULT_FPS, step="(1/1)"):
     tmp = dst.with_suffix(".part.mp4")  # avoid leaving a corrupt proxy that looks cached
     # fps first (fewer frames to scale); width from the display aspect ratio (dar includes SAR
     # and the auto-applied rotation), square pixels out -> portrait/anamorphic never stretch
-    vf = (f"fps={fps},scale=trunc({height}*dar/2)*2:{height},setsar=1,format=yuv420p")
+    sdr = color.sdr_filter(src)
+    vf = (f"fps={fps},scale=trunc({height}*dar/2)*2:{height},setsar=1,"
+          f"{sdr + ',' if sdr else ''}format=yuv420p,{color.TAG}")
     encoders = [_h264_encoder()] + (["libx264"] if _h264_encoder() != "libx264" else [])
     for enc in encoders:
         cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(src), "-map", "0:v:0", "-map", "0:a:0?",
-               "-vf", vf, *_cfr_args(), "-r", str(fps), *_vcodec(enc),
+               "-vf", vf, *_cfr_args(), "-r", str(fps), *_vcodec(enc), *color.TAG_ARGS,
                "-c:a", "aac", "-b:a", "64k", "-af", "aresample=async=1",
                "-map_metadata", "-1", "-movflags", "+faststart", str(tmp)]
         if _encode(cmd, duration, step, Path(src).name):
