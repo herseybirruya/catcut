@@ -948,16 +948,24 @@ def _music_gain(spans, total, floor, level=1.0):
     return f"{floor:.3f}+{level - floor:.3f}*{env}"
 
 
+def _measure_audio(inputs, peak=False):
+    """EBU R128 numbers of ffmpeg `inputs`' audio: {"I", "Threshold", "LRA"[, "Peak"]}, or None if
+    silent / failed. The ebur128 filter instead of loudnorm: same numbers, but loudnorm works at
+    192 kHz and takes a minute for a 20-minute chapter."""
+    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *map(str, inputs), "-vn", "-af",
+                          "ebur128=framelog=verbose" + (":peak=true" if peak else ""), "-f", "null", "-"],
+                         capture_output=True, encoding="utf-8", errors="replace").stderr
+    found = {}
+    for key, val in re.findall(r"^ +(I|Threshold|LRA|Peak): +(\S+) (?:LUFS|LU|dBFS)", err, re.M):
+        found.setdefault(key, float(val))  # (the second Threshold belongs to the loudness range)
+    ok = {"I", "Threshold", "LRA", *(["Peak"] if peak else [])} <= found.keys()
+    return found if ok and all(map(math.isfinite, found.values())) and found["I"] > -70 else None
+
+
 def _loudness(inputs):
     """Integrated loudness (LUFS) of ffmpeg `inputs`' audio, or None if silent / failed."""
-    err = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", *map(str, inputs), "-vn", "-af",
-                          "loudnorm=print_format=json", "-f", "null", "-"],
-                         capture_output=True, encoding="utf-8", errors="replace").stderr
-    try:
-        val = float(json.loads(err[err.rindex("{"):err.rindex("}") + 1])["input_i"])
-    except (ValueError, KeyError):
-        return None
-    return val if math.isfinite(val) and val > -70 else None
+    m = _measure_audio(inputs)
+    return m["I"] if m else None
 
 
 def _dialogue_lufs(parts, seg_dir, stem):
@@ -988,23 +996,18 @@ def _mix_music(video, bed, spans, total, floor, dst, level=1.0, gain_db=0.0):
 
 # ---------------------------------------------------------------- mastering / encode -------
 def _master(video, lufs, dst):
-    """Two-pass loudnorm (measure, then linear gain) so every chapter hits the same loudness
-    regardless of speech/music balance. Falls back to single-pass if measuring fails. PCM out."""
-    target = f"I={lufs:g}:TP={TRUE_PEAK_DB}:LRA={LRA}"
-    probe = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(video), "-vn", "-af",
-                            f"loudnorm={target}:print_format=json", "-f", "null", "-"],
-                           capture_output=True, encoding="utf-8", errors="replace").stderr
-    flt = f"loudnorm={target}"
-    try:
-        m = json.loads(probe[probe.rindex("{"):probe.rindex("}") + 1])
-        if float(m["input_i"]) > -70:  # not silence
-            flt += (f":measured_I={m['input_i']}:measured_TP={m['input_tp']}:"
-                    f"measured_LRA={m['input_lra']}:measured_thresh={m['input_thresh']}:"
-                    f"offset={m['target_offset']}:linear=true")
-    except (ValueError, KeyError):
-        pass
+    """Bring a chapter to the target loudness, the same for every chapter regardless of its
+    speech/music balance: a plain gain when its peaks and range allow it, else loudnorm (which
+    would itself pick that same gain, only much slower). Single-pass if measuring fails. PCM out."""
+    flt = f"loudnorm=I={lufs:g}:TP={TRUE_PEAK_DB}:LRA={LRA},aresample={SR}"
+    m = _measure_audio(["-i", video], peak=True)
+    if m and m["LRA"] <= LRA and m["Peak"] + lufs - m["I"] <= TRUE_PEAK_DB:
+        flt = f"volume={lufs - m['I']:.2f}dB"
+    elif m:
+        flt = flt.replace(",", f":measured_I={m['I']}:measured_TP={m['Peak']}:measured_LRA={m['LRA']}:"
+                               f"measured_thresh={m['Threshold']},")
     return _run(["-i", video, "-map", "0:v:0", "-map", "0:a:0", "-c:v", "copy",
-                 "-af", f"{flt},aresample={SR}", *PCM, dst])
+                 "-af", flt, *PCM, dst])
 
 
 def _encode(src, dst):

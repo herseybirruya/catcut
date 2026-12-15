@@ -4,6 +4,7 @@ writes a few bytes to the path it is given."""
 import json
 import sys
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -905,3 +906,37 @@ def test_output_held_open_for_a_moment_is_still_replaced(tmp_path, monkeypatch):
     monkeypatch.setattr(renderer.time, "sleep", lambda s: None, raising=False)
     monkeypatch.setattr(Path, "replace", replace)
     assert renderer._move(src, dst) and dst.read_bytes() == b"new"
+
+
+# loudness mastering
+EBUR = """[Parsed_ebur128_0 @ 0x1] Summary:
+
+  Integrated loudness:
+    I:         {i} LUFS
+    Threshold: -30.0 LUFS
+
+  Loudness range:
+    LRA:         {lra} LU
+    Threshold: -40.0 LUFS
+    LRA low:   -19.2 LUFS
+    LRA high:  -13.2 LUFS
+
+  True peak:
+    Peak:       {peak} dBFS
+"""
+
+
+@pytest.mark.parametrize("i, lra, peak, flt", [
+    ("-20.0", "6.1", "-9.0", "volume=6.00dB"),  # room above the peaks: a plain gain
+    ("-20.0", "6.1", "-3.0", "loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=-20.0:measured_TP=-3.0:"
+                             "measured_LRA=6.1:measured_thresh=-30.0,aresample=48000"),
+    ("-20.0", "15.0", "-9.0", "loudnorm=I=-14:TP=-1.5:LRA=11:measured_I=-20.0:measured_TP=-9.0:"
+                              "measured_LRA=15.0:measured_thresh=-30.0,aresample=48000"),
+    ("-70.0", "0.0", "-inf", "loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000")])  # silence
+def test_master_uses_a_plain_gain_when_the_peaks_allow_it(monkeypatch, i, lra, peak, flt):
+    cmds = []
+    monkeypatch.setattr(renderer.subprocess, "run", lambda cmd, **k: SimpleNamespace(
+        stderr=EBUR.format(i=i, lra=lra, peak=peak)))
+    monkeypatch.setattr(renderer, "_run", lambda args: cmds.append(args) or True)
+    assert renderer._master("in.mov", -14.0, "out.mov")
+    assert cmds[0][cmds[0].index("-af") + 1] == flt
