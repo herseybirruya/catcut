@@ -101,6 +101,26 @@ def test_first_edit_keeps_the_backup_when_the_plan_is_newer_than_the_video(proj)
     assert json.loads(ui_server.EDIT_PLAN_BAK.read_text(encoding="utf-8"))["chapters"][0]["scenes"][0]["end"] == 10
 
 
+def test_a_4k_video_does_not_hide_edits_the_draft_lacks(proj):
+    """Older version: edited, then rendered in 4K. The draft on screen still is the old one."""
+    ui_server.EDIT_PLAN_BAK.write_bytes(ui_server.EDIT_PLAN.read_bytes())
+    _save(9)
+    (ui_server.OUTPUTS_DIR / "final_4k.mp4").write_bytes(b"video of 9 s")
+    os.utime(ui_server.OUTPUTS_DIR / "final_draft.mp4", (1, 1))
+    assert _needs()
+    _edit(8)
+    assert json.loads(ui_server.EDIT_PLAN_BAK.read_text(encoding="utf-8"))["chapters"][0]["scenes"][0]["end"] == 10
+
+
+def test_a_damaged_copy_of_the_shown_plan_is_passed_over(proj):
+    ui_server.EDIT_PLAN_BAK.write_bytes(ui_server.EDIT_PLAN.read_bytes())
+    _save(9)
+    os.utime(ui_server.OUTPUTS_DIR / "final_draft.mp4", (1, 1))
+    (ui_server.WORKSPACE / ui_server.RENDERED_PLAN).write_text("{broken", encoding="utf-8")
+    r = client.get("/api/edit-plan?shown=1")
+    assert r.status_code == 200 and r.json()["total_duration"] == 10
+
+
 def test_opening_survives_settings_that_cannot_be_written(proj, monkeypatch):
     pid = archive(proj)
     ui_server.RUN.input_folder = str(proj.parent / "b")
@@ -115,6 +135,12 @@ def test_a_guessed_folder_is_not_written_down_as_known(proj):
     assert json.loads((proj / "archive" / pid / "project.json").read_text(encoding="utf-8"))["input_folder"] is None
     r = client.post("/api/projects/open", json={"id": pid})
     assert r.json()["input_folder"] and ui_server._known_folder() is None
+    ui_server.RUN.input_folder = None                # put away by a draft from another folder: the same
+    other = proj.parent / "other"
+    other.mkdir()
+    (other / "x.mp4").write_bytes(b"x")
+    pid = client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(other)}).json()["archived_id"]
+    assert json.loads((proj / "archive" / pid / "project.json").read_text(encoding="utf-8"))["input_folder"] is None
 
 
 def test_a_new_cut_without_its_video_is_pending(proj, monkeypatch):

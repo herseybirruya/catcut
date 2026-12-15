@@ -427,7 +427,9 @@ def _pending():
     rendered = _read_dict(WORKSPACE / RENDERED_PLAN)
     if rendered:
         return rendered != _read_dict(EDIT_PLAN)
-    videos = [f.stat().st_mtime for f in OUTPUTS_DIR.glob("final_*.mp4")]  # made by an older version
+    # made by an older version. The draft is what is shown; a 4K video may be newer than it
+    draft = OUTPUTS_DIR / "final_draft.mp4"
+    videos = [f.stat().st_mtime for f in ([draft] if draft.is_file() else OUTPUTS_DIR.glob("final_*.mp4"))]
     return not videos or EDIT_PLAN.stat().st_mtime > max(videos) + 1
 
 
@@ -444,7 +446,7 @@ def _shown_plan():
     """File of the plan the shown video was made from."""
     if not _pending():
         return EDIT_PLAN
-    return next((f for f in (WORKSPACE / RENDERED_PLAN, EDIT_PLAN_BAK) if f.is_file()), EDIT_PLAN)
+    return next((f for f in (WORKSPACE / RENDERED_PLAN, EDIT_PLAN_BAK) if _read_dict(f)), EDIT_PLAN)
 
 
 def _look():
@@ -537,7 +539,7 @@ def _switch_project(new_folder, start):
         if skipped:
             raise HTTPException(409, f"Şu anki proje arşivlenemiyor, taslak başlatılmadı / The current project "
                                      f"cannot be archived, the draft was not started: {', '.join(skipped)}")
-        folder = _project_folder()
+        folder = _known_folder()
         put = _put_away(items)
         _write_project_meta(put, folder)
         OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
