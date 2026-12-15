@@ -230,6 +230,24 @@ def test_kit_keeps_old_thumbnails_when_no_new_frame_is_made(ws, monkeypatch):
     assert [d["name"] for d in kit["designed_thumbnails"]] == ["designed_thumb_01.jpg"]
 
 
+@pytest.mark.parametrize("old_dir", ["/Users/x/old/outputs/thumbnails/", "D:\\old\\outputs\\thumbnails\\", ""])
+def test_captures_survive_a_moved_project_folder(ws, monkeypatch, old_dir):
+    """The kit stores absolute paths; the files are always in outputs/thumbnails/."""
+    _kit_setup(ws, monkeypatch)
+    th = ws / "outputs" / "thumbnails"
+    (th / "capture_0001000.jpg").write_bytes(b"captured")
+    (th / "designed_capture_0001000.jpg").write_bytes(b"paid AI design")
+    old = {"thumbnails": [{"path": old_dir + "capture_0001000.jpg", "kind": "custom"},
+                          {"path": old_dir + "capture_gone.jpg", "kind": "custom"}, {"kind": "custom"}],
+           "designed_thumbnails": [{"path": old_dir + "designed_capture_0001000.jpg",
+                                    "source_frame": "capture_0001000.jpg"}]}
+    (ws / "outputs" / "publish_kit.json").write_text(json.dumps(old), encoding="utf-8")
+    monkeypatch.setattr(publish_kit, "pick_thumbnails", lambda *a, **k: [])
+    kit = publish_kit.generate_publish_kit(ws, SETTINGS)
+    assert [t["path"] for t in kit["thumbnails"]] == [str(th / "capture_0001000.jpg")]
+    assert [d["path"] for d in kit["designed_thumbnails"]] == [str(th / "designed_capture_0001000.jpg")]
+
+
 def test_kit_write_is_atomic_and_keeps_a_capture_made_meanwhile(ws, monkeypatch):
     _kit_setup(ws, monkeypatch)
     th = ws / "outputs" / "thumbnails"

@@ -1555,16 +1555,17 @@ def _need_idle():
 
 
 def _enrich_kit(kit):
+    from blocks.publish_kit import thumb_name
     thumbs = []
     for th in kit.get("thumbnails") or []:
-        name = Path(str(th.get("path", ""))).name
+        name = thumb_name(th)
         f = THUMBS_DIR / name
         if name and f.is_file():
             thumbs.append({**th, "name": name, "url": f"/api/outputs/thumbnails/{name}?t={int(f.stat().st_mtime)}"})
     kit["thumbnails"] = thumbs
     designed = []
     for d in kit.get("designed_thumbnails") or []:
-        name = Path(str(d.get("path") or d.get("name") or "")).name
+        name = thumb_name(d)
         f = THUMBS_DIR / name
         if name and f.is_file():
             designed.append({**d, "name": name, "url": f"/api/outputs/thumbnails/{name}?t={int(f.stat().st_mtime)}"})

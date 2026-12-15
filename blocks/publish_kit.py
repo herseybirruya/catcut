@@ -39,7 +39,7 @@ import time
 from collections import Counter
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 
 ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:  # `providers` must import when run from anywhere
@@ -629,6 +629,12 @@ def _kit_path(workspace_dir):
     return Path(workspace_dir) / "outputs" / "publish_kit.json"
 
 
+def thumb_name(entry):
+    """File name of a kit entry. Kits store absolute paths that go stale when the project folder
+    moves; the files themselves are always in outputs/thumbnails/."""
+    return PureWindowsPath(str(entry.get("path") or entry.get("name") or "")).name  # splits / and \\
+
+
 def _update_kit(workspace_dir, fn):
     """Read-modify-write publish_kit.json (atomic replace); creates a minimal kit if none."""
     path = _kit_path(workspace_dir)
@@ -688,7 +694,7 @@ def capture_thumbnail_frame(workspace_dir, timestamp_sec, settings=None):
 
     def add(kit):
         kit["thumbnails"] = [th for th in kit.get("thumbnails") or []
-                             if Path(str(th.get("path", ""))).name != dst.name] + [entry]
+                             if thumb_name(th) != dst.name] + [entry]
     _update_kit(ws, add)
     print(f"[publish_kit] captured {dst.name} at {fmt_ts(t)} from {src.name}")
     return {"ok": True, "name": dst.name, **entry}
@@ -1136,12 +1142,11 @@ def _preserved_thumbs(out_dir, keep_auto=False):
         old = json.loads((out_dir / "publish_kit.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return [], []
-    keep = lambda d: Path(str(d.get("path", ""))).is_file()
-    caps = [t for t in old.get("thumbnails") or []
-            if (keep_auto or t.get("kind") == "custom") and keep(t)]
-    names = {Path(t["path"]).name for t in caps}
-    designs = [d for d in old.get("designed_thumbnails") or []
-               if d.get("source_frame") in names and keep(d)]
+    here = lambda items: [{**d, "path": str(out_dir / "thumbnails" / thumb_name(d))} for d in items or []
+                          if thumb_name(d) and (out_dir / "thumbnails" / thumb_name(d)).is_file()]
+    caps = [t for t in here(old.get("thumbnails")) if keep_auto or t.get("kind") == "custom"]
+    names = {thumb_name(t) for t in caps}
+    designs = [d for d in here(old.get("designed_thumbnails")) if d.get("source_frame") in names]
     return caps, designs
 
 
