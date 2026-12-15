@@ -329,7 +329,8 @@ def _measure_luma(path):
     """Average luminance (signalstats YAVG, 0-255) over the clip's key frames, or None."""
     out = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-skip_frame", "nokey",
                           "-i", str(path), "-an", "-sn", "-dn", "-vf",
-                          "signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
+                          (color.sdr_filter(path) or "format=yuv420p") +
+                          ",signalstats,metadata=print:key=lavfi.signalstats.YAVG:file=-",
                           "-f", "null", "-"], capture_output=True, encoding="utf-8", errors="replace").stdout
     vals = []
     for line in out.splitlines():

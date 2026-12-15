@@ -187,7 +187,6 @@ def run(settings, mode, input_dir, workspace, index):
         step = f"({i}/{total})"  # parsed by the UI progress bar
         # Stable ID from the absolute path so re-runs hit the cache.
         clip_id = hashlib.sha1(str(src).encode()).hexdigest()[:10]
-        proxy = proxy_dir / f"{clip_id}_{height}p{fps}.mp4"  # fps in the name: re-proxy on change
         seen.add(clip_id)
         entry = index["clips"].setdefault(clip_id, cache.get(clip_id, {}))
         sig = _sig(src)
@@ -204,6 +203,11 @@ def run(settings, mode, input_dir, workspace, index):
             for stale in proxy_dir.glob(f"{clip_id}_*.mp4"):
                 stale.unlink(missing_ok=True)
         entry["sig"] = sig
+        # fps in the name: re-proxy on change. HDR ones are marked, so that those from before the
+        # SDR conversion (and no others) are made again
+        if "hdr" not in entry:
+            entry["hdr"] = color.hdr_kind(src)
+        proxy = proxy_dir / f"{clip_id}_{height}p{fps}{'_sdr' if entry['hdr'] else ''}.mp4"
 
         if not proxy.exists():
             print(f"[proxy_maker] {step} encoding {src.name}")

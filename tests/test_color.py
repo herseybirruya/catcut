@@ -94,3 +94,96 @@ def test_jpegs_are_written_in_the_matrix_every_viewer_expects(tagged, tmp_path, 
         vf = cmd[cmd.index("-vf") + 1]
         assert "in_color_matrix=bt2020" in vf and vf.endswith(color.JPEG)
     assert cmds[0][cmds[0].index("-vf") + 1].index("bt2020") < cmds[0][cmds[0].index("-vf") + 1].index("hue")
+
+
+# HDR (iPhone HLG, PQ cameras)
+HLG = {"color_space": "bt2020nc", "color_transfer": "arib-std-b67", "color_range": "tv"}
+PQ = {**HLG, "color_transfer": "smpte2084"}
+
+
+@pytest.fixture
+def luts(tmp_path, monkeypatch):
+    monkeypatch.setattr(color, "LUT_DIR", tmp_path / "it's [a] test,; lüt")
+    return color.LUT_DIR
+
+
+def test_hdr_goes_through_a_table_that_is_written_once(tagged, luts):
+    for name, fields in (("hlg", HLG), ("pq", PQ)):
+        flt = color.sdr_filter(tagged(name + ".mov", **fields))
+        table = next(luts.glob(f"{name}*.cube"))
+        assert flt.index("in_color_matrix=bt2020") < flt.index("lut3d=") < flt.index("out_color_matrix=bt709")
+        assert flt.endswith("format=yuv420p")
+        table.write_text("kept", encoding="utf-8")
+        color.sdr_filter(tagged(name + "2.mov", **fields))
+        assert table.read_text(encoding="utf-8") == "kept"
+    assert len(list(luts.iterdir())) == 2  # no temp file left
+
+
+def test_hdr_without_a_table_still_renders(tagged, luts, monkeypatch, capsys):
+    luts.parent.mkdir(exist_ok=True)
+    luts.write_text("a file where the folder should be", encoding="utf-8")
+    flt = color.sdr_filter(tagged(**HLG))
+    assert "lut3d" not in flt and "in_color_matrix=bt2020" in flt
+    assert "WARNING" in capsys.readouterr().out
+
+
+def test_path_in_a_filter_is_escaped_for_both_parsers():
+    assert color.filter_path("C:/a'b/x,y[1].cube") == r"C\\:/a\\\'b/x\,y\[1\].cube"
+
+
+@pytest.mark.parametrize("kind, signal", [("hlg", lambda n: _hlg(n)), ("pq", lambda n: _pq(n))])
+def test_hdr_tones(kind, signal):
+    """Dark to mid tones keep the exact SDR value, highlights roll off softly, greys stay grey."""
+    np = pytest.importorskip("numpy")
+    nits = [0, 1, 10, 26, 50, 80, 203, 400, 700, 1000]
+    out = color.to_sdr(np.array([[signal(n)] * 3 for n in nits]), kind) * 255
+    assert np.abs(out - out[:, :1]).max() < 0.5
+    grey = out[:, 0]
+    for n, got in list(zip(nits, grey))[:6]:
+        assert abs(got - 255 * (n / 203) ** (1 / 2.4)) < 0.6
+    assert 222 < grey[6] < 240 and grey[6] < grey[7] < grey[8] <= grey[9] and grey[9] > 254
+
+
+def _pq(n):  # BT.2100 PQ inverse EOTF
+    y = (n / 10000) ** 0.1593017578125
+    return ((0.8359375 + 18.8515625 * y) / (1 + 18.6875 * y)) ** 78.84375
+
+
+def _hlg(n):  # BT.2100 HLG inverse OOTF (1000 nits, gamma 1.2) + OETF, for a grey
+    import math
+    e = (n / 1000) ** (1 / 1.2)
+    return math.sqrt(3 * e) if e <= 1 / 12 else 0.17883277 * math.log(12 * e - 0.28466892) + 0.55991073
+
+
+def test_only_hdr_proxies_are_made_again(tagged, luts, tmp_path, monkeypatch):
+    """A proxy from before the HDR conversion is replaced; all the others stay."""
+    made, folder, ws = [], tmp_path / "in", tmp_path / "workspace"
+    monkeypatch.setattr(proxy_maker, "_make_proxy", lambda s, dst, *a, **k:
+                        made.append(s.name) or dst.write_bytes(b"new") or True)
+    monkeypatch.setattr(proxy_maker, "_probe", lambda p: (5.0, 1920, 1080))
+    monkeypatch.setattr(proxy_maker, "_h264_encoder", lambda: "libx264")
+    folder.mkdir()
+    for name, fields in (("sdr.mov", {}), ("hdr.mov", HLG)):
+        tagged(name, **fields).replace(folder / name)
+    index = {"clips": {}}
+    for src in folder.iterdir():  # both were analysed by the previous version
+        cid = proxy_maker.hashlib.sha1(str(src.resolve()).encode()).hexdigest()[:10]
+        proxy = ws / "proxies" / f"{cid}_360p30.mp4"
+        proxy.parent.mkdir(parents=True, exist_ok=True)
+        proxy.write_bytes(b"old")
+        index["clips"][cid] = {"path": str(src), "proxy_path": str(proxy), "tags": ["#paid"],
+                               "duration": 5.0, "sig": 1}
+    for _ in range(2):
+        proxy_maker.run({}, {}, folder, ws, index)
+        assert made == ["hdr.mov"]
+    assert all(c["tags"] == ["#paid"] and Path(c["proxy_path"]).is_file() for c in index["clips"].values())
+    assert len(list((ws / "proxies").iterdir())) == 2
+
+
+def test_brightness_is_measured_on_the_converted_picture(tagged, luts, monkeypatch):
+    cmds = []
+    monkeypatch.setattr(renderer.subprocess, "run", lambda cmd, **k: cmds.append(cmd) or
+                        type("R", (), {"stdout": "lavfi.signalstats.YAVG=120"}))
+    assert renderer._measure_luma(tagged(**HLG)) == 120
+    vf = cmds[-1][cmds[-1].index("-vf") + 1]
+    assert vf.index("lut3d") < vf.index("format=yuv420p") < vf.index("signalstats")
