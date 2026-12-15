@@ -106,3 +106,12 @@ def test_files_added_later_go_to_their_place(tmp_path, monkeypatch):
 def test_clips_too_short_to_use_give_an_empty_plan_not_a_crash():
     assert ai_director._fallback([{"id": "a", "dur": 0.0, "tags": [], "flags": []}],
                                  ai_director._cfg({}), set(), 60, 2) == {"chapters": []}
+
+
+def test_a_cut_far_over_the_chosen_length_is_said(capsys):
+    scenes = lambda minutes: [{"scenes": [{"start": 0, "end": minutes * 60}]}]
+    ai_director._say_if_too_long(scenes(80), ai_director.LENGTH_PROFILES["series"])
+    assert not capsys.readouterr().out   # 45-70 minutes were asked: near enough
+    ai_director._say_if_too_long(scenes(80) + scenes(84), ai_director.LENGTH_PROFILES["series"])
+    assert capsys.readouterr().out == ("[ai_director] NOTICE: the cut is 164 min, you chose 45-70 min. "
+                                       "To shorten it, type it into the edit box\n")

@@ -438,6 +438,14 @@ def _target_seconds(footage_s, single, chapter_min, prof):
     return chapter_min * 60
 
 
+def _say_if_too_long(chapters, prof):
+    """The AI does not always keep to the length: say it before a long video is watched or rendered in 4K."""
+    (lo, hi), minutes = prof["total"], sum(_secs(ch["scenes"]) for ch in chapters) / 60
+    if minutes > hi * 1.2:
+        print(f"[ai_director] NOTICE: the cut is {minutes:.0f} min, you chose {lo}-{hi} min. "
+              f"To shorten it, type it into the edit box")
+
+
 def _merge_episodes(chapters, max_n):
     """Series profile: fold the plan into at most max_n chapters (= YouTube episodes) by
     merging the adjacent pair with the shortest combined length (chronology is preserved)."""
@@ -2279,6 +2287,7 @@ def run(settings, mode, input_dir, workspace, index):
     tmp = plan_path.with_suffix(".json.tmp")  # atomic: a kill mid-write never leaves half a plan
     tmp.write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, plan_path)
+    _say_if_too_long(plan["chapters"], prof)
     for ch in plan["chapters"]:
         print(f"[ai_director] chapter {ch['chapter_id']}: '{ch['title']}' "
               f"{len(ch['scenes'])} scenes, {_secs(ch['scenes']) / 60:.1f} min")
