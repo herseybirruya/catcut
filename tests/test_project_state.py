@@ -395,3 +395,11 @@ def test_one_broken_archive_does_not_hide_the_others(proj):
         (bad / "edit_plan.json").write_text(text, encoding="utf-8")
     r = client.get("/api/projects")
     assert r.status_code == 200 and good in {p["id"] for p in r.json()["projects"]}
+
+
+def test_a_cut_shown_as_a_draft_is_not_unseen_any_more(proj, monkeypatch):
+    _job(monkeypatch, _plan_job(5), "retry_ai")
+    _job(monkeypatch, "raise SystemExit(1)", "retry_ai")
+    ui_server._set_state(unseen_plan=ui_server._plan_mark())
+    _job(monkeypatch, "pass", "rerender")
+    assert not ui_server._read_dict(ui_server.WORKSPACE / ui_server.PROJECT_META).get("unseen_plan")

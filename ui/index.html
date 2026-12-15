@@ -2328,7 +2328,8 @@ $("rev-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   // "this scene" is the one being watched; its number is written into the box so it can be checked
   const no = plan ? plan.chapters.flatMap(c => c.scenes).filter(s => s.role !== "intro" && s.role !== "outro").findIndex(s => s.scene_id === nowId) + 1 : 0;
-  if (no) $("rev-in").value = $("rev-in").value.replace(/(^|\s)[bBşŞ]u sahne(?!ler)/, `$1${no}. sahne`).replace(/\bthis scene\b/i, `scene ${no}`);
+  if (no) $("rev-in").value = $("rev-in").value.replace(/["“”][^"“”]*["“”]|:.*$|(^|\s)[bş]u sahne(?!ler)|\bthis scene\b/gi,
+    (m, sp) => /^["“”:]/.test(m) ? m : /this/i.test(m) ? `scene ${no}` : `${sp}${no}. sahne`);  // not inside a title
   const text = $("rev-in").value.trim(); if (!text || revBusy) return;
   revBusy = true; rev = null; renderRev();
   try { rev = await post("/api/revise", { text, language: LANG }); } catch (err) { errToast(err); }
@@ -3542,7 +3543,7 @@ $("pub-card").addEventListener("click", (ev) => {
   else if (a === "pick") { selReel = el.dataset.id; renderReels(); }
   else if (a === "r-prev") renderReel("preview");
   else if (a === "r-final") renderReel("final");
-  else if (a === "r-copy") { const c = curCand(); copyText([c.title, (c.vibe_tags || []).join(" ")].filter(Boolean).join("\n\n"), t("pub_copied")); }
+  else if (a === "r-copy") { const c = curCand(); copyText([c.title, (c.vibe_tags || []).filter(x => x !== "#manuel").join(" ")].filter(Boolean).join("\n\n"), t("pub_copied")); }
   else if (a === "save-cues") saveCues();
   else if (a === "rview") { rview = el.dataset.v; const c = curCand(); if (c) mountReelPlayer(c); }
 });

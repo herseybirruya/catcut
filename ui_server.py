@@ -316,9 +316,8 @@ def _pump(proc, mode, look, sound):
     finally:
         # before the status changes: the UI reads the plan as soon as the job is over
         if code == 0 and not RUN.cancelled:
-            if mode == "render_final":
-                _set_state(unseen_plan=None)
-            else:  # the shown draft now is this plan
+            _set_state(unseen_plan=None)
+            if mode != "render_final":  # the shown draft now is this plan
                 _keep_plan(EDIT_PLAN, WORKSPACE / RENDERED_PLAN)
                 _set_state(rendered_look=look, rendered_sound=sound)
         elif mode not in ("rerender", "render_final") and EDIT_PLAN_BAK.is_file() \
@@ -897,7 +896,8 @@ def _with_lira(price, rates):
     """"250 baht" -> "250 baht (325 TL)" with the rates the user typed in Settings ("baht 1,3 dolar 42").
     Unchanged without a rate for that currency."""
     rates, num = re.sub(r"(\d)\s+([.,]\d)", r"\1\2", str(rates or "").strip()), r"(\d+(?:[.,]\d+)?)"
-    rates = re.sub(r"(?<![\d.,])1\s+(?=[^\W\d_]+[\s:=]+\d)", "", rates)   # "1 baht = 1,3 TL"
+    if len(re.findall(num, rates)) > len(re.findall(r"(?!(?:tl|lira)\b)\b[^\W\d_]+", rates, re.I)):  # "1 baht = 1,3 TL"
+        rates = re.sub(r"(?<![\d.,])1\s+(?=[^\W\d_]+[\s:=]+\d)", "", rates)
     pairs = [(k, v) for v, k in re.findall(num + r"[\s:=]*([^\W\d_]+)", rates)] if rates[:1].isdigit() \
         else re.findall(r"([^\W\d_]+)[\s:=]*" + num, rates)
     rates = {_CURRENCY.get(k.lower(), k.lower()): float(v.replace(",", ".")) for k, v in pairs}
