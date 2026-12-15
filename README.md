@@ -191,7 +191,7 @@ deleting anything. The previous project's plan and renders move to `workspace/ar
 AI tags and transcripts stay cached, so returning to the same footage costs no re-encode and no
 tokens.
 
-**Privacy Radar:** the `#child_visible` / `#plate_visible` tags are an AI-assisted helper warning, not a guarantee, so always review your footage before publishing.
+**Privacy Radar:** the `#child_visible` / `#plate_visible` tags are an AI-assisted helper warning, not a guarantee (the publish kit lists the times in the finished video where they appear), so always review your footage before publishing.
 
 New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a button in the UI.
 

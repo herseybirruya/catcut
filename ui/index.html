@@ -1518,6 +1518,7 @@ function renderKeyStatus() {
 }
 // Pipeline notes are English (they are also log lines); the Turkish page shows them in Turkish.
 const NOTE_TR = [
+  [/^privacy: .* at ([\d:, ]+?)(?: and (\d+) more)?; blur.*/, (_, at, more) => `🛡️ Videonun şu anlarında çocuk yüzü ya da okunan plaka olabilir: ${at}${more ? ` ve ${more} yer daha` : ""}. Yayınlamadan önce bak; gerekiyorsa YouTube Studio'da bulanıklaştır.`],
   [/^final_4k\.mp4 not found.*/, "4K video henüz yok; taslak videodan kesildi (taslak kalitesinde). Net bir reel için önce 4K Final Render al."],
   [/^no speech in this video: .*/, "Bu videoda konuşma yok; öneriler manzara sahnelerinden seçildi."],
   [/^final_draft\.mp4 not found.*/, "Taslak video yok; önizleme 4K videodan kesildi (biraz yavaş)."],

@@ -707,3 +707,15 @@ def test_the_ai_does_not_reword_a_title_the_user_put_on_the_video(ws, monkeypatc
         {"titles": [], "thumbnail_texts": [], "chapter_titles": ["Sabah Yolu", "Gece Pazarı"], "description": "", "tags": []}, "m"))
     kit = publish_kit.generate_publish_kit(ws, SETTINGS)
     assert [c["title"] for c in kit["chapters"]] == ["Sabah Yolu", "gece pazarı!!"]
+
+
+def test_privacy_warnings_are_times_in_the_kit_and_never_youtube_tags(ws, monkeypatch):
+    _kit_setup(ws, monkeypatch)
+    market = {**_scene("s1", "a", 0, 30), "tags": ["market", "child_visible"]}
+    talk = {**_scene("s2", "a", 30, 60), "tags": ["talking"], "overlays": [
+        {"clip_id": "b", "start": 0, "offset_sec": 5, "duration": 4, "tags": ["street", "plate_visible"]}]}
+    (ws / "edit_plan.json").write_text(json.dumps(_plan(market, talk)), encoding="utf-8")
+    kit = publish_kit.generate_publish_kit(ws, SETTINGS)
+    assert [n for n in kit["notes"] if n.startswith("privacy")] == [
+        "privacy: a child's face or a readable plate may be visible at 00:00, 00:35; blur it before publishing"]
+    assert "market" in kit["tags"] and not [x for x in kit["tags"] if "visible" in x]

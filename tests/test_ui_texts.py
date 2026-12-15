@@ -70,6 +70,7 @@ NOTES = [
     "edit_plan.json is newer than final_draft.mp4 - re-render it so reel timestamps and subtitles match the current edit",
     "only 3 usable thumbnail frame(s) found",
     "only 9 tag(s) available (target 15-20)",
+    "privacy: a child's face or a readable plate may be visible at 00:00, 1:00:35 and 4 more; blur it before publishing",
     "reel is 74s; Reels/Shorts perform best under 60s",
     "no transcript speech in this range - rendered without subtitles",
     "playbook-banned phrase(s) slipped through, edit before publishing: title: 'x'",

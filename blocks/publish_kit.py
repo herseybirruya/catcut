@@ -195,6 +195,23 @@ def _bumper_file(name, settings):
     return p if p.is_file() else None
 
 
+PRIVACY_TAGS = ("child_visible", "plate_visible")  # as in providers/gemini_provider.py
+
+
+def _split_privacy(tags):
+    """The tagger's privacy warnings are no subjects: they never become hashtags or YouTube tags."""
+    tags = tags or []
+    return {"tags": [t for t in tags if t not in PRIVACY_TAGS], "private": any(t in PRIVACY_TAGS for t in tags)}
+
+
+def privacy_note(timeline):
+    """Where the finished video needs a look before it is published, as a list of notes."""
+    at = sorted({math.floor(e["t0"]) for sc in timeline for e in [sc, *sc["overlays"]] if e.get("private")})
+    more = f" and {len(at) - 12} more" if len(at) > 12 else ""
+    return [f"privacy: a child's face or a readable plate may be visible at {', '.join(map(fmt_ts, at[:12]))}{more}; "
+            "blur it before publishing"] if at else []
+
+
 def build_timeline(plan, settings):
     """Every rendered scene with its exact [t0, t1) in final_draft.mp4.
 
@@ -222,12 +239,12 @@ def build_timeline(plan, settings):
                     o0 = t + o["offset_sec"]
                     overlays.append({"clip_id": o["clip_id"], "t0": o0,
                                      "t1": min(t + length, o0 + o["duration"]),
-                                     "tags": o.get("tags", [])})
+                                     **_split_privacy(o.get("tags"))})
             timeline.append({
                 "scene_id": s["scene_id"], "chapter_id": ch["chapter_id"],
                 "chapter_title": ch.get("title", ""), "clip_id": s["clip_id"],
                 "role": s.get("role"), "src_start": s["start"], "src_end": s["end"],
-                "t0": t, "t1": t + length, "tags": s.get("tags", []),
+                "t0": t, "t1": t + length, **_split_privacy(s.get("tags")),
                 "key_shot": s.get("key_shot"), "muted": bool(s.get("mute_original_audio")),
                 "caption": text, "heading": text if style == "title" else "", "overlays": overlays})
             t += length
@@ -1262,7 +1279,7 @@ def generate_publish_kit(workspace_dir, settings, channel_dna_path=None):
     final, vnotes = kit_video(ws, timeline)
     notes += vnotes
     duration = ffprobe_duration(final) if final.is_file() else None
-    notes += sync_notes(timeline, final, duration)
+    notes += sync_notes(timeline, final, duration) + privacy_note(timeline)
     chapters = youtube_chapters(timeline, duration, lang)
     if len(chapters) < MIN_YT_CHAPTERS:
         notes.append(f"only {len(chapters)} chapter(s): YouTube needs >= {MIN_YT_CHAPTERS} "
