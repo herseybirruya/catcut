@@ -448,17 +448,18 @@ TRIM_SCENE_BY = (rf"(.*{SCENE}) {TIME} (?:kisalt|kirp|kes){ASK}",
 MOVE_NEXT_TO = (rf"(.+? {SCENE}|{SCENE} #?\d+) (.+ {SCENE}|{SCENE} #?\d+) "
                 rf"(onune|oncesine|once|onceye|arkasina|sonrasina|sonra|sonraya|ardina) (?:al|tasi|koy|getir){ASK}",
                 rf"(?:move|put) (.*{SCENE}.*) (before|after) (.*{SCENE}.*)")
-EFFECT_WORDS = (  # spoken names of EFFECTS, the first match wins
-    ("punch_in", r"yakinlas\w*|zoom(?: in)?"), ("bw_dramatic", r"siyah[ -]?beyaz|black (?:and|&) white"),
-    ("voice_distort", r"bozuk ses|ses boz\w*|distorted voice|voice distortion"),
-    ("cat_like", r"(?:begen\w* |kedi )?pati\w*|begen\w*(?: dugme\w*)?|like(?: paw| button)?"),
-    ("cat_walk", r"kedi(?: gecis\w*)?|cat(?: walk\w*)?"))
-EFFECT_ON = (rf"(.*{SCENE}) (.+?)(?: efekt\w*)? (?:ekle|koy|yap|uygula|ver){ASK}",
+EFFECT_WORDS = (  # spoken names of EFFECTS, the first match wins. No open endings: -madan, -masiz negate
+    ("punch_in", r"yakinlas(?:tir|tirma|ma)?|zoom(?: in)?"), ("bw_dramatic", r"siyah[ -]?beyaz|black (?:and|&) white"),
+    ("voice_distort", r"bozuk ses|ses bozma|distorted voice|voice distortion"),
+    ("cat_like", r"(?:begen(?:me|i)? |kedi )?pati(?:si)?|begen(?:me|i)? dugmesi|begeni?|like(?: paw| button)?"),
+    ("cat_walk", r"kedi(?: gecisi)?|cat(?: walk(?:ing)?)?"))
+VOICE_OFF = rf"(.*{SCENE}) (ses)(?:i|ini)? boz{ASK}"
+EFFECT_ON = (rf"(.*{SCENE}) (.+?)(?: efekt[iu]?(?:n[iu])?)? (?:ekle|koy|yap|uygula|ver){ASK}",
              rf"(.*{SCENE}) ((?:yakinlas|zoom )(?=tir|yap)|siyah[ -]?beyaz)(?:tir{ASK}|yap{ASK}| olsun)?",
-             rf"(.*{SCENE}) (ses)\w* boz{ASK}", rf"make (.*{SCENE}.*?) (black (?:and|&) white)")
+             VOICE_OFF, rf"make (.*{SCENE}.*?) (black (?:and|&) white)")
 EFFECT_ON_EN = rf"(?:add|put) (.+?)(?: effect)? (?:to|on) (.*{SCENE}.*)"
 EFFECT_OFF = rf"(.*{SCENE}) (?:(.+?) )?(efekt\w*|yazi\w*|basli[gk]\w*|(?:fiyat )?etiket\w*) (?:kaldir|sil|cikar|kapat){ASK}"
-EFFECT_OFF_EN = rf"(?:remove|delete) (?:(.+?) )?(effects?|title|text|price tag) (?:from|of) (.*{SCENE}.*)"
+EFFECT_OFF_EN = rf"(?:remove|delete) (?:(.+?) )?(effects?|title|text|price tag) (?:(?:from|of) )?(.*{SCENE}.*)"
 CAPTION = (rf"(.*{SCENE}) (?:(fiyat )?(?:etiket|baslik|basli[gk]|yazi|diye)\w* )?(?:ekle|yaz|koy|yapistir){ASK}",
            rf"(?:add|write|put) (?:(price )?(?:title|text|tag) )?(?:to|on) (.*{SCENE}.*)")
 # Scenes named by what they are, not by a number or a tag
@@ -519,9 +520,12 @@ def _scene_numbers(subject, count):
     s = re.sub(r"#?(\d+) (?:ile|ve|and) #?(\d+) aras\w+", r"#\1-#\2", subject)
     s = re.sub(r"#?(\d+)[td][ae]n #?(\d+)y?[ae] kadar", r"#\1-#\2", s)
     s = re.sub(r"(\d) to (#?\d)", r"\1-\2", re.sub(r" (?:ve|and) ", " ", s))
-    m = re.fullmatch(rf"sondan #?(\d{{1,4}}) {SCENE}", s)
+    m = re.fullmatch(rf"sondan #(\d{{1,4}}) {SCENE}", s)
     if m:
         return [count - int(m[1]) + 1]
+    if re.match(r"(?:scene|shot|clip) #?\d+ to ", subject):
+        return None  # "cut scene 5 to 3": three seconds?
+    s = re.sub(r"^sondan ", "son ", s)  # without a dot: that many
     m = re.fullmatch(rf"(ilk|first|son|last)(?: (\d{{1,4}}|{'|'.join(CARDINALS)}))? {SCENE}", s)
     if m:
         n = int(CARDINALS.get(m[2]) or m[2] or 1)
@@ -618,19 +622,31 @@ def _scenes_by_kind(subject, story, ctx):
     return None
 
 
-def _swap_places(story, scenes):
-    a, b = sorted(story.index(x) for x in scenes)
-    ids = [x["scene_id"] for x in story]
-    back = _line_up([ids[a]], "after", ids[b - 1]) if b - a > 1 else []
-    return _line_up([ids[b]], "before", ids[a]) + back
+def _swap_places(plan, scenes, ctx):
+    ids = [x["scene_id"] for x in _story(plan)]
+    a, b = sorted(ids.index(x["scene_id"]) for x in scenes)
+    near = b - a == 1
+    want = [*ids]
+    want[a], want[b] = ids[b], ids[a]
+    # the second way is for a scene that is alone in its chapter: that one cannot leave first
+    for moves in (_line_up([ids[b]], "before", ids[a]) + ([] if near else _line_up([ids[a]], "after", ids[b - 1])),
+                  _line_up([ids[a]], "after", ids[b]) + ([] if near else _line_up([ids[b]], "before", ids[a + 1]))):
+        after, _, skipped = apply_patches(plan, moves, ctx)
+        if not skipped and [x["scene_id"] for x in _story(after)] == want:
+            return moves
+    raise EditError("Bu iki sahnenin yeri değiştirilemiyor, çünkü bölümlerinde başka sahne yok",
+                    "These two scenes cannot swap places: their chapters have no other scene")
 
 
 def _parse_caption(text, plan):
     """'4. sahneye "Gece Pazarı" yaz', '4. sahneye başlık ekle: Gece Pazarı': the words to show keep
     their own spelling, only the rest of the sentence is folded."""
-    m = re.search(r'["“”«]([^"“”«»]+)["“”»]', text) or re.search(r":\s*(\S.*)$", text)
-    if not m:
-        return None
+    m = re.search(r'["“”«]([^"“”«»]+)["“”»]', text)
+    if not m:  # no quotes: it must be called a title, and must not go on with another request
+        m = re.search(r":\s*(\S.*)$", text)
+        if not m or re.search(rf"\b{SCENE}\b", _fold(m[1])) or not re.search(
+                r"\b(?:baslik|basli[gk]|yaz|etiket|title|text|tag|write)", _fold(text[:m.start()])):
+            return None
     s = _with_hashes(_plain(text[:m.start()] + " " + text[m.end():]))
     s = " ".join(w for w in s.split() if w not in FILLER)
     for n, rx in enumerate(CAPTION):
@@ -643,7 +659,7 @@ def _parse_caption(text, plan):
     return None
 
 
-def _parse_extras(s, plan):
+def _parse_extras(s, plan, ctx):
     """Places, "shorter by", effects and titles of scenes named by number: patches or None."""
     s = " ".join(w for w in s.split() if w not in FILLER)
     effect_of = lambda words: next((e for e, rx in EFFECT_WORDS if re.fullmatch(rx, words or "")), None)
@@ -651,8 +667,11 @@ def _parse_extras(s, plan):
         m = re.fullmatch(rx, s)
         scenes = _named_scenes(m[1], plan) if m else None
         if scenes:
-            return [{"op": "trim", "scene_id": x["scene_id"],
-                     "duration": round(max(0.1, _length(x) - _seconds(*m.groups()[1:])), 2)} for x in scenes]
+            by, shortest = _seconds(*m.groups()[1:]), min(map(_length, scenes))
+            if by >= shortest:
+                raise EditError(f"Sahne zaten {shortest:.1f} saniye, bu kadar kısalamaz",
+                                f"The scene is only {shortest:.1f} seconds long")
+            return [{"op": "trim", "scene_id": x["scene_id"], "duration": round(_length(x) - by, 2)} for x in scenes]
     for n, rx in enumerate(MOVE_NEXT_TO):
         m = re.fullmatch(rx, s)
         if m:
@@ -665,7 +684,7 @@ def _parse_extras(s, plan):
     m = re.fullmatch(rf"(.*{SCENE}) (?:yerini|yerlerini|sirasini) degistir{ASK}|swap (.*{SCENE}.*)", s)
     scenes = _named_scenes(m[1] or m[2], plan) if m else None
     if scenes and len(scenes) == 2:
-        return _swap_places(_story(plan), scenes)
+        return _swap_places(plan, scenes, ctx)
     m, en = re.fullmatch(EFFECT_OFF, s), re.fullmatch(EFFECT_OFF_EN, s)
     if m or en:
         subject, words, what = (m[1], m[2], m[3]) if m else (en[3], en[1], en[2])
@@ -679,7 +698,7 @@ def _parse_extras(s, plan):
         m = re.fullmatch(rx, s)
         if m:
             subject, words = (m[2], m[1]) if rx == EFFECT_ON_EN else (m[1], m[2])
-            effect, scenes = effect_of({"ses": "bozuk ses"}.get(words, words.strip())), _named_scenes(subject, plan)
+            effect, scenes = effect_of("bozuk ses" if rx == VOICE_OFF else words.strip()), _named_scenes(subject, plan)
             if effect and scenes:
                 return [{"op": "set_effect", "scene_id": x["scene_id"], "effect": effect, "enabled": True}
                         for x in scenes]
@@ -724,7 +743,7 @@ def parse_request(text, plan, ctx):
     if re.fullmatch(HALVE_VIDEO, s):
         return _shorten_video(plan, _total(plan) / 2, ctx)
     s = _with_hashes(s)
-    found = _parse_extras(s, plan)
+    found = _parse_extras(s, plan, ctx)
     if found is not None:
         return found, None
     action = seconds = extra = None
@@ -736,7 +755,7 @@ def parse_request(text, plan, ctx):
         m = None if action else re.fullmatch(rx, s)
         if m:
             action, subject, extra = name, m[1], m[2] if name == "swap" else None
-    if not action:
+    if not action or action in ("start", "end") and re.search(r"\bbiraz\b", s):  # a little earlier: how far?
         return None
     without_filler = lambda x: " ".join(w for w in x.split() if w not in FILLER)
     subject, story, note, cutaways = without_filler(subject), _story(plan), None, []

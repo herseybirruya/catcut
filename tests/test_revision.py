@@ -110,6 +110,10 @@ def test_common_requests_need_no_ai(ai, text, order):
     "3. sahneyi silme", "3 sahne sil", "tekne olmayan sahneleri sil", "daha duygusal olsun",
     "don't remove scene 3", "5. sahneyi siyah beyaz yapma", "3. sahneyi yakınlaştırma", "3. sahneye kedi ekleme",
     "3. sahneyi parlak yap", "3. sahnenin yerini değiştir", "2. sahneyi 3. sahneyle değiştir", "videoyu kısalt",
+    "3. sahneyi yakınlaştırmadan yap", "3. sahneyi yakınlaştırmasız yap", "3. sahneyi yakınlaştırma efektsiz yap",
+    "3. sahneyi ses bozmadan yap", "3. sahneyi beğenmedim yap", "3. sahneye patika ekle", "3. sahneye ses ekle",
+    "3. sahneye ses ver", "3. sahneye başlık ekle: Gece Pazarı ve 5. sahneyi sil", "3. sahneye ekle: yakınlaştırma",
+    "cut scene 5 to 3", "shorten scene 5 to 3", "3. sahneyi biraz öne al",
     "müziği sil", "tekneyi sil", "3. sahneyi sil ama müzik kalsın", "ayna sahnelerini sil", "çatı sahnelerini sil"])
 def test_half_understood_requests_go_to_the_ai_never_guessed(ai, text):
     assert ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {})) is None
@@ -118,7 +122,8 @@ def test_half_understood_requests_go_to_the_ai_never_guessed(ai, text):
 @pytest.mark.parametrize("text, order", [
     ("3 ile 5 arasındaki sahneleri sil", _without("sun1", "t2", "sun2")),
     ("3'ten 5'e kadar olan sahneleri sil", _without("sun1", "t2", "sun2")),
-    ("sondan ikinci sahneyi sil", _without("road")), ("3.sahneyi silsene", _without("sun1")),
+    ("sondan ikinci sahneyi sil", _without("road")), ("sondan 2. sahneyi sil", _without("road")),
+    ("sondan 2 sahneyi sil", _without("road", "bye")), ("sondan iki sahneyi sil", _without("road", "bye")), ("3.sahneyi silsene", _without("sun1")),
     ("6. sahneyi 2. sahnenin önüne al", ["in", "boat", "road", "t1", "sun1", "t2", "sun2", "bye", "out"]),
     ("move scene 6 after scene 2", ["in", "boat", "t1", "road", "sun1", "t2", "sun2", "bye", "out"]),
     ("5 ve 6. sahneleri 2. sahnenin arkasına taşı",
@@ -202,6 +207,38 @@ def test_effects_and_titles_are_removed_by_a_sentence(ai):
     _apply(_ask("5. sahnenin başlığını sil").json())
     assert "caption" not in scene()
     assert _order() == ALL                       # "sil" removed the title, never the scene
+
+
+def test_places_are_swapped_completely_or_not_at_all():
+    for sizes in ((3, 1, 2), (1, 3), (1, 1), (2, 1, 1), (1, 2, 1), (2, 2)):
+        ids, chapters = iter(range(1, 9)), []
+        for n in sizes:
+            chapters.append({"title": "", "scenes": [_scene(f"s{next(ids)}", "sun", 0, 4) for _ in range(n)]})
+        plan, total = {"chapters": chapters}, sum(sizes)
+        ctx = ra.context({"clips": CLIPS}, {})
+        for a in range(1, total + 1):
+            for b in range(a + 1, total + 1):
+                want = [f"s{n}" for n in range(1, total + 1)]
+                want[a - 1], want[b - 1] = want[b - 1], want[a - 1]
+                try:
+                    patches, _ = ra.parse_request(f"{a}. ve {b}. sahnelerin yerini değiştir", plan, ctx)
+                except ra.EditError:
+                    alone = [len(c["scenes"]) == 1 for c in chapters for _ in c["scenes"]]
+                    assert alone[a - 1] and alone[b - 1]   # each is the only scene of its chapter
+                    continue
+                after, _, skipped = ra.apply_patches(plan, patches, ctx)
+                assert not skipped and [s["scene_id"] for c in after["chapters"] for s in c["scenes"]] == want
+
+
+def test_a_scene_cannot_lose_more_than_it_has(ai):
+    d = _ask("5. sahneyi 100 saniye kısalt").json()
+    assert d["source"] == "local" and not d["changes"] and "4" in d["note"][0]
+
+
+def test_the_title_goes_in_english_too(ai):
+    _apply(_ask("add title to scene 5: Night Market").json())
+    d = _ask("remove the title from scene 5").json()
+    assert d["source"] == "local" and [c["patch"]["op"] for c in d["changes"]] == ["set_caption"]
 
 
 def test_shorter_by_an_amount(ai):
