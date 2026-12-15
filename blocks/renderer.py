@@ -14,8 +14,8 @@ Original audio is kept on every scene not marked mute_original_audio (a_roll and
 intro/outro bumpers). a_roll `overlays` (B-roll cutaways) are composited over the speaker while
 the speech audio continues untouched.
 Music (one track per chapter, rotating through the audio_plan.json playlist) is decoded once
-and looped to cover the whole chapter. It plays under musical B-roll blocks: back-to-back
-muted B-roll scenes form one continuous span, isolated spans shorter than MUSIC_MIN_S stay
+(kept in the chapter cache for later renders) and looped to cover the whole chapter. It plays
+under musical B-roll blocks: back-to-back muted B-roll scenes form one continuous span, isolated spans shorter than MUSIC_MIN_S stay
 dry, and each span gets a J-cut fade-in (starting MUSIC_LEAD_S before the block) and an
 L-cut fade-out across the cut back to speech; fades shrink with short spans. Under speech the
 music is off (audio.music_during_speech = "off") or ducked ("duck").
@@ -662,17 +662,25 @@ def _music_trim(track, out_dir, grids):
     return round(lead, 3), end
 
 
-def _music_bed(track, cache_dir, trim=(0.0, None)):
+def _bed_path(track, cache_dir, trim):
+    """Cached bed of a track; another name when the audio file or its trim changes."""
+    return cache_dir / f"bed_{_digest([_file_sig(track), *trim])}.wav"
+
+
+def _music_bed(track, cache_dir, seg_dir, trim=(0.0, None)):
     """Decode a track once to 48 kHz stereo PCM WAV (loops gaplessly and reliably, unlike
     compressed formats with priming/VBR seek issues), cut to `trim` = (start, end) so silent
-    intros/tails never reach a B-roll span or the loop seam. Returns the WAV path or None."""
+    intros/tails never reach a B-roll span or the loop seam. The WAV stays in cache_dir for
+    later renders (draft and final share it). Returns the WAV path or None."""
     start, end = trim
-    dst = cache_dir / f"bed_{_digest([str(track), start, end])}.wav"
+    dst = _bed_path(track, cache_dir, trim)
+    tmp = seg_dir / dst.name  # decoded aside: a cancelled render leaves no half bed in the cache
     cut = []
     if start > 0 or end:
         cut = ["-af", f"atrim=start={start:.3f}" + (f":end={end:.3f}" if end else "")
                + ",asetpts=PTS-STARTPTS"]
-    if dst.is_file() or _run(["-i", track, "-vn", "-map", "0:a:0", *cut, *PCM, dst]):
+    if dst.is_file() or (_run(["-i", track, "-vn", "-map", "0:a:0", *cut, *PCM, tmp])
+                         and _move(tmp, dst)):
         return dst if _duration(dst) > 1.0 else None
     return None
 
@@ -965,10 +973,16 @@ def run(settings, mode, input_dir, workspace, index):
     # a previous complete video of this kind exists (one written without a scene is listed
     # in the manifest as degraded and is not worth protecting)
     had_final = final.is_file() and final.name not in man.get("degraded", [])
+    picks = [tracks[n % len(tracks)] if tracks else None  # rotate: no immediate repeats
+             for n in range(len(chapters))]
+    trims = {t: _music_trim(t, out_dir, grids) for t in set(picks) if t}
+    beds = {_bed_path(t, cache_dir, trim) for t, trim in trims.items()}
+    for old in cache_dir.glob("bed_*.wav"):  # songs no chapter uses any more
+        if old not in beds:
+            old.unlink(missing_ok=True)
     rendered, cached = [], 0  # [(chapter mp4, cached PCM audio, chapter hash)]
     fails, warns = [], []  # what is missing (fails: no usable output; warns: degraded output)
-    for n, ch in enumerate(chapters):
-        track = tracks[n % len(tracks)] if tracks else None  # rotate: no immediate repeats
+    for ch, track in zip(chapters, picks):
         stem = f"chapter_{ch['chapter_id']:02d}"
         dst, audio = out_dir / f"{stem}.mp4", cache_dir / f"{stem}.wav"
         jobs = []  # one render job per scene: the single source of truth for render + hash
@@ -998,7 +1012,7 @@ def run(settings, mode, input_dir, workspace, index):
             if meme:
                 job["meme"] = meme
             jobs.append(job)
-        trim = _music_trim(track, out_dir, grids) if track else (0.0, None)
+        trim = trims.get(track, (0.0, None))
         key = _chapter_hash([{k: v for k, v in j.items() if k != "scene_id"} for j in jobs],
                             track, {**render_key, "music_trim": trim})
         entry = man["chapters"].get(stem) or {}
@@ -1085,7 +1099,7 @@ def run(settings, mode, input_dir, workspace, index):
             print(f"[renderer] chapter {ch['chapter_id']} failed")
             fails.append(f"chapter {ch['chapter_id']}")
             continue
-        bed = _music_bed(track, seg_dir, trim) if track else None
+        bed = _music_bed(track, cache_dir, seg_dir, trim) if track else None
         if track and not bed:
             print(f"[renderer] music {track.name} could not be decoded, "
                   f"chapter {ch['chapter_id']} has no music")

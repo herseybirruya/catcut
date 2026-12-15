@@ -307,3 +307,53 @@ def test_luma_is_kept_on_disk_without_touching_other_index_data(project, monkeyp
     renderer.run(settings, {}, None, ws, json.loads(
         (ws / "media_index.json").read_text(encoding="utf-8")))
     assert not measured
+
+
+# render-11: every song is decoded once, and beds no chapter uses any more are dropped
+@pytest.fixture
+def music(project, tmp_path, monkeypatch):
+    """Three songs, stubbed audio tools. Returns (song paths, list of decoded bed files)."""
+    ws, _, _ = project
+    songs = [tmp_path / f"song{i}.mp3" for i in range(3)]
+    for s in songs:
+        s.write_bytes(b"song")
+    (ws / "audio_plan.json").write_text(
+        json.dumps({"tracks": [{"track": str(s)} for s in songs]}), encoding="utf-8")
+    decoded = []
+
+    def run(cmd):
+        if "bed_" in str(cmd[-1]):
+            decoded.append(Path(cmd[1]).name)
+        return _write(cmd[-1])
+    monkeypatch.setattr(renderer, "_run", run)
+    monkeypatch.setattr(renderer, "_duration", lambda p: 60.0)
+    monkeypatch.setattr(renderer, "_detect_silence", lambda t: (0.0, 0.0))
+    monkeypatch.setattr(renderer, "_loudness", lambda inputs: -20.0)
+    return songs, decoded
+
+
+def test_song_is_decoded_once_across_renders(project, music):
+    ws, out, index = project
+    songs, decoded = music
+    _plan(ws, 2)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert sorted(decoded) == ["song0.mp3", "song1.mp3"]
+    decoded.clear()
+    _plan(ws, 2, mute_original_audio=True, role="b_roll")  # both chapters re-render
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert decoded == []
+
+    songs[1].write_bytes(b"another song under the same name")
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert decoded == ["song1.mp3"]
+    beds = list((out / renderer.CACHE_DIR).glob("bed_*"))
+    assert len(beds) == 2  # the bed of the replaced file is gone, the cached chapter kept its own
+
+
+def test_interrupted_decode_is_not_taken_for_a_finished_bed(project, music, monkeypatch):
+    ws, out, index = project
+    _plan(ws, 1)
+    ok = renderer._run
+    monkeypatch.setattr(renderer, "_run", lambda cmd: ok(cmd) and "bed_" not in str(cmd[-1]))
+    renderer.run(SETTINGS, {}, None, ws, index)  # half a file was written, then ffmpeg failed
+    assert not list((out / renderer.CACHE_DIR).glob("bed_*"))
