@@ -382,8 +382,9 @@ def run_pipeline(payload: dict = Body(...)):
         last, new = _project_folder(), folder_path.resolve()
         last = last and last.resolve()
         # after a restart `last` is only the common parent of the indexed clips, so a folder
-        # above or below it still counts as the same project
-        if last and last != new and last not in new.parents and new not in last.parents:
+        # above it still counts as the same project; a subfolder does not (its siblings' clips
+        # leave the index)
+        if last and last != new and new not in last.parents:
             # another folder: its clips leave the index, so its plan must not come back via
             # Undo. The cut itself is kept in the archive.
             kept = _new_archive_dir()
@@ -1419,7 +1420,7 @@ def _project_folder():
         common = Path(os.path.commonpath(paths)) if paths else None
     except ValueError:  # mixed drives (Windows)
         return None
-    return common.parent if common and common.suffix else common
+    return common.parent if common and len(paths) == 1 else common  # one clip: its own path
 
 
 @app.get("/api/download/{filename}")

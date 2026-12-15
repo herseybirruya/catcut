@@ -181,3 +181,25 @@ def test_draft_for_another_folder_leaves_no_cross_project_undo(ws, tmp_path):
     assert not ui_server.EDIT_PLAN_BAK.exists()  # Undo would render clips the index no longer has
     kept = list((ws / "archive").glob("trip_a_*/edit_plan.json"))  # ...but the cut is not lost
     assert len(kept) == 1 and "cut of trip a" in kept[0].read_text(encoding="utf-8")
+
+
+def test_draft_for_a_subfolder_leaves_no_cross_project_undo(ws, tmp_path, monkeypatch):
+    trip = tmp_path / "trip"
+    (trip / "day2").mkdir(parents=True)
+    monkeypatch.setattr(ui_server.RUN, "input_folder", str(trip))
+    ui_server.EDIT_PLAN.write_text('{"chapters": ["whole trip"]}', encoding="utf-8")
+    r = client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(trip / "day2")})
+    assert r.status_code == 200, r.text
+    assert not ui_server.EDIT_PLAN_BAK.exists()  # day1 clips leave the index with this run
+    assert len(list((ws / "archive").glob("trip_*/edit_plan.json"))) == 1
+
+
+def test_project_folder_with_a_dot_in_its_name(ws, tmp_path, monkeypatch):
+    monkeypatch.setattr(ui_server.RUN, "input_folder", None)
+    raw = tmp_path / "Kapadokya.2026"
+    ui_server.MEDIA_INDEX.write_text(json.dumps({"clips": {
+        "a": {"path": str(raw / "a.mp4")}, "b": {"path": str(raw / "b.mp4")}}}), encoding="utf-8")
+    assert ui_server._project_folder() == raw
+    ui_server.MEDIA_INDEX.write_text(json.dumps({"clips": {"a": {"path": str(raw / "a.mp4")}}}),
+                                     encoding="utf-8")
+    assert ui_server._project_folder() == raw
