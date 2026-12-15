@@ -127,3 +127,16 @@ def test_new_project_rolls_back_when_a_file_is_locked(ws, monkeypatch):
     assert ui_server.MEDIA_INDEX.is_file() and ui_server.EDIT_PLAN.is_file()
     assert (ws / "outputs" / "final_4k.mp4").read_bytes() == b"render"
     assert not (ws / "archive").exists() or not any((ws / "archive").iterdir())
+
+
+def test_renderer_warnings_reach_the_ui_notice(ws):
+    run = ui_server.RunState()
+    run.append("[renderer] WARNING: rendered without: music in chapter 2")
+    assert run.info()["notice"] == "WARNING: rendered without: music in chapter 2"
+    run.append("[renderer] FAILED: chapter 1; final_draft.mp4 not updated")
+    assert run.info()["notice"].startswith("FAILED: chapter 1")
+
+
+def test_mode_name_cannot_point_outside_the_modes_folder(ws):
+    r = client.post("/api/run", json={"mode": "..\\settings", "input_folder": "."})
+    assert r.status_code == 400

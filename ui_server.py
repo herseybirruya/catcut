@@ -171,6 +171,9 @@ class RunState:
             m = re.match(r"\[media_tagger\] RESUME: (.+)$", line)
             if m:
                 self.notice = m.group(1).strip()
+            m = re.match(r"\[renderer\] ((?:WARNING: rendered without|FAILED): .+)$", line)
+            if m:  # a degraded or failed render is said on screen, not only in the log
+                self.notice = m.group(1).strip()
             self.lines.append(line)
             if len(self.lines) > MAX_LOG_LINES:
                 drop = len(self.lines) - MAX_LOG_LINES
@@ -358,7 +361,7 @@ def update_settings(patch: dict = Body(...)):
 def run_pipeline(payload: dict = Body(...)):
     mode = str(payload.get("mode", "")).strip()
     folder = str(payload.get("input_folder", "")).strip()
-    if not mode or "/" in mode or not (MODES_DIR / f"{mode}.json").is_file():
+    if not mode or "/" in mode or "\\" in mode or not (MODES_DIR / f"{mode}.json").is_file():
         raise HTTPException(400, f"Unknown mode: {mode!r}")
     folder_path = Path(folder).expanduser()
     if not folder or not folder_path.is_dir():
