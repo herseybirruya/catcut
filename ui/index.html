@@ -1379,7 +1379,7 @@ function sayNote(note) {
   if (LANG === "en") return note;
   return String(note).split(" · ").map(n => {
     const ai = n.match(/^AI (metadata|design|.+?) unavailable \((.*)\)\. /);
-    if (ai) return t(awReasonKey(ai[2])) + (ai[1] === "design" ? " Kapak yerel tasarımla hazırlandı." : ai[1] === "metadata" ? " Başlıklar boş; bölümler, etiketler ve kapak kareleri hazır." : "");
+    if (ai) return t(awReasonKey(ai[2])).replace("“Tekrar Dene”ye bas", "yeniden dene") + (ai[1] === "design" ? " Kapak yerel tasarımla hazırlandı." : ai[1] === "metadata" ? " Başlıklar boş; bölümler, etiketler ve kapak kareleri hazır." : "");
     const hit = NOTE_TR.find(([re]) => re.test(n));
     return hit ? n.replace(hit[0], hit[1]) : n;
   }).join(" · ");
