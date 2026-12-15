@@ -151,6 +151,44 @@ def test_effects_and_titles_need_no_ai(ai, text, want):
     assert {k: sc.get(k) for k in want} == want
 
 
+@pytest.mark.parametrize("text, order", [
+    ("konuşmasız sahneleri sil", ["in", "t1", "t2", "bye", "out"]),
+    ("remove the silent scenes", ["in", "t1", "t2", "bye", "out"]),
+    ("Phuket dediğim sahneleri sil", _without("t2")), ("köprüden bahsettiğim sahneyi sil", _without("t1")),
+    ("içinde köprü geçen sahneleri kaldır", _without("t1")), ("delete the scenes where I say Phuket", _without("t2")),
+    ("30 saniyeden kısa sahneleri sil", ALL), ("remove scenes shorter than 4.5 seconds", _without("boat", "sun1", "sun2")),
+    ("tekrar eden sahneleri sil", ALL), ("pat dediğim sahneyi sil", ALL),
+])
+def test_scenes_named_by_what_they_are(ai, text, order):
+    index = json.loads(ui_server.MEDIA_INDEX.read_text(encoding="utf-8"))
+    scenes = {s["scene_id"]: s for c in json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))["chapters"]
+              for s in c["scenes"]}
+    for sid, words in (("t1", "Şu köprüde durduk, patika güzeldi."), ("t2", "Phuket'e geldik.")):
+        s = scenes[sid]
+        index["clips"][s["clip_id"]].setdefault("transcript_segments", []).append(
+            {"start": s["start"], "end": s["end"], "text": words})
+    ui_server.MEDIA_INDEX.write_text(json.dumps(index), encoding="utf-8")
+    p = _ask(text).json()
+    assert p["source"] == "local"
+    if order == ALL:                     # all of them or none: said, not done
+        assert not p["changes"] and p["note"]
+    else:
+        _apply(p)
+        assert _order() == order
+
+
+def test_repeated_and_long_scenes(ai):
+    plan = json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))
+    boat = next(s for s in plan["chapters"][0]["scenes"] if s["scene_id"] == "boat")
+    plan["chapters"][-1]["scenes"].insert(-1, {**boat, "scene_id": "again"})
+    ui_server.EDIT_PLAN.write_text(json.dumps(plan), encoding="utf-8")
+    assert [c["patch"]["scene_id"] for c in _ask("tekrar eden sahneleri sil").json()["changes"]] == ["again"]
+    longest = max(s["end"] - s["start"] for c in plan["chapters"] for s in c["scenes"])
+    cut = _ask(f"{longest - 1:g} saniyeden uzun sahneleri kısalt").json()
+    assert cut["source"] == "local" and cut["changes"]
+    assert all(c["patch"]["duration"] == longest - 1 for c in cut["changes"])
+
+
 def test_effects_and_titles_are_removed_by_a_sentence(ai):
     def scene():
         plan = json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))

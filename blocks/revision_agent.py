@@ -461,6 +461,14 @@ EFFECT_OFF = rf"(.*{SCENE}) (?:(.+?) )?(efekt\w*|yazi\w*|basli[gk]\w*|(?:fiyat )
 EFFECT_OFF_EN = rf"(?:remove|delete) (?:(.+?) )?(effects?|title|text|price tag) (?:from|of) (.*{SCENE}.*)"
 CAPTION = (rf"(.*{SCENE}) (?:(fiyat )?(?:etiket|baslik|basli[gk]|yazi|diye)\w* )?(?:ekle|yaz|koy|yapistir){ASK}",
            rf"(?:add|write|put) (?:(price )?(?:title|text|tag) )?(?:to|on) (.*{SCENE}.*)")
+# Scenes named by what they are, not by a number or a tag
+SILENT = rf"(?:konusmasiz|sessiz|konusmadigi\w+) {SCENE}|(?:silent|speechless) {SCENE}|{SCENE} without (?:talking|speech|words)"
+REPEATED = rf"(?:tekrar eden|tekrarla(?:nan|yan)|tekrar|yinelenen|ayni) {SCENE}|(?:duplicate|repeat(?:ed|ing)) {SCENE}"
+BY_LENGTH = (rf"{NUM} ?{UNIT}d[ae]n (?:daha )?(kisa|uzun) {SCENE}",
+             rf"{SCENE} (?:that are )?(shorter|longer) than {NUM} ?{UNIT}")
+BY_WORDS = (rf"icinde (.+?)(?: kelimesi| sozu)? {SCENE}", rf"(.+?)(?:[td][ae]n) bahsettigi\w+ {SCENE}",
+            rf"(.+) (?:dedigi|soyledigi)\w+ {SCENE}",
+            rf"{SCENE} (?:where|in which) (?:i|we) (?:say|said|mention|mentioned|talk about|talked about) (.+)")
 ELSEWHERE = (  # understood, but another control does it
     (rf"(?:son \w+ )?geri al{ASK}|undo(?: \w+)*",
      ("Yalnız son değişiklik için sahnelerin altındaki “Son Değişikliği Geri Al”, hepsi için “Önceki Plana Dön” "
@@ -574,6 +582,40 @@ def _line_up(ids, to, target):
     """Moves that put the scenes next to the target, in the given order."""
     return [{"op": "move", "scene_id": ids[0], "to": to, "target_scene_id": target}] + [
         {"op": "move", "scene_id": b, "to": "after", "target_scene_id": a} for a, b in zip(ids, ids[1:])]
+
+
+def _words(text):
+    return f" {' '.join(re.sub(r'[^a-z0-9]+', ' ', _fold(text)).split())} "
+
+
+def _spoken(sc, ctx):
+    return _words(" ".join(str(g.get("text", "")) for g in (ctx["clips"].get(sc["clip_id"]) or {}).get(
+        "transcript_segments", []) if sc["start"] < (g["start"] + g["end"]) / 2 < sc["end"]))
+
+
+def _scenes_by_kind(subject, story, ctx):
+    """(scenes, length limit or None) of "the silent scenes", "scenes shorter than 3 seconds", "the
+    scenes where I say Phuket"; None when the subject is not of that sort."""
+    if re.fullmatch(SILENT, subject):
+        return [x for x in story if x.get("role") != "a_roll"], None
+    if re.fullmatch(REPEATED, subject):  # footage that an earlier scene already showed
+        return [x for i, x in enumerate(story) if any(
+            o["clip_id"] == x["clip_id"] and min(o["end"], x["end"]) - max(o["start"], x["start"])
+            > _length(x) / 2 for o in story[:i])], None
+    for n, rx in enumerate(BY_LENGTH):
+        m = re.fullmatch(rx, subject)
+        if m:
+            word, value, unit = (m[1], m[2], m[3]) if n else (m[3], m[1], m[2])
+            limit = _seconds(value, unit, None, None)
+            shorter = word in ("kisa", "shorter")
+            return [x for x in story if (_length(x) < limit if shorter else _length(x) > limit)], limit
+    for rx in BY_WORDS:
+        m = re.fullmatch(rx, subject)
+        if m:
+            said = _words(m[1]).rstrip()  # endings may follow: kopru -> koprude; not after a short word
+            said += "" if len(said) > 4 else " "
+            return [x for x in story if x.get("role") == "a_roll" and said in _spoken(x, ctx)], None
+    return None
 
 
 def _swap_places(story, scenes):
@@ -704,6 +746,11 @@ def parse_request(text, plan, ctx):
             raise EditError(f"Videoda {len(story)} sahne var (intro/outro hariç)",
                             f"The video has {len(story)} scenes (intro/outro not counted)")
         scenes = [story[n - 1] for n in numbers]
+    elif action != "swap" and (kind := _scenes_by_kind(subject, story, ctx)):
+        scenes, limit = kind
+        if not scenes:
+            raise EditError("Videoda buna uyan sahne yok", "No scene in the video fits that")
+        seconds = seconds or limit
     else:
         words = _topic_words(subject, ctx)
         if words is None or action == "swap":
