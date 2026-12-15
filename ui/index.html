@@ -532,7 +532,7 @@
     <div class="field">
       <label class="f" for="folder" data-i="folder_lbl"></label>
       <div class="frow">
-        <input type="text" id="folder" spellcheck="false" placeholder="~/Desktop/test_videolar">
+        <input type="text" id="folder" spellcheck="false" placeholder="/path/to/your/footage">
         <button type="button" class="ghost" id="pick-folder-btn" data-i-title="pick_t"><span data-i="pick_btn"></span></button>
         <button type="button" class="ghost" id="new-proj-btn"><span data-i="np_btn"></span></button>
       </div>
@@ -775,7 +775,6 @@
 
 <script>
 const $ = (id) => document.getElementById(id);
-const DEFAULT_FOLDER = "~/Desktop/test_videolar";
 const PREFERRED = ["final_draft.mp4"];  // always matches edit_plan.json
 
 
@@ -806,6 +805,11 @@ const L = {
   np_done: ["🧹 Eski proje arşive taşındı ({0} dosya, {1}): {2}. Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Previous project archived ({0} files, {1}): {2}. Pick the new folder and hit Generate Draft."],
   np_done_empty: ["🧹 Temiz sayfa hazır (arşivlenecek bir şey yoktu). Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Clean slate ready (nothing to archive). Pick the new folder and hit Generate Draft."],
   np_fail: ["Yeni proje başlatılamadı: ", "Could not start a new project: "],
+  folder_needed: ["Önce ham videoların olduğu klasörü seç.", "Pick the folder with your raw videos first."],
+  final_pending: ["Render edilmemiş {0} değişiklik var. 4K Final onları yok sayardı: önce \"Değişiklikleri Renderla\" ile taslağı güncelle, sonra 4K al.", "{0} change(s) are not rendered yet. 4K Final would ignore them: update the draft with \"Render changes\" first, then run 4K."],
+  final_cancel: ["4K Final iptal edildi", "4K Final cancelled"],
+  pub_regen_confirm: ["Yayın paketi yeniden oluşturulsun mu?\n\nBaşlıklar, açıklama ve etiketler yeniden yazılır; kutuya elle yazdığın açıklama değişiklikleri kaybolur. Önce kopyalamak istersen Vazgeç'e bas.", "Regenerate the publish kit?\n\nTitles, description and tags are rewritten; description edits you typed into the box are lost. Press Cancel to copy them first."],
+  pub_regen_cancel: ["Yayın paketi olduğu gibi bırakıldı", "Publish kit left as it is"],
   cache_lbl: ["Disk alanı", "Disk space"],
   cache_hint: ["Proxy'ler silinse de AI etiketleri ve transkriptler kalır; yalnız 360p kopyalar yeniden üretilir. Arşiv silinirse eski projelerin taslak/final videoları kalıcı olarak gider.", "Deleting proxies keeps AI tags and transcripts; only the 360p copies are rebuilt. Deleting the archive permanently removes the draft/final videos of old projects."],
   cache_proxies: ["🗑️ Proxy'leri sil ({0})", "🗑️ Delete proxies ({0})"], cache_archive: ["🗑️ Arşivi sil ({0})", "🗑️ Delete archive ({0})"],
@@ -1080,7 +1084,7 @@ const L = {
 };
 let LANG = localStorage.getItem("avs.lang") === "en" ? "en" : "tr";
 let FS = Math.min(2, Math.max(0, parseInt(localStorage.getItem("avs.fs") || "0", 10) || 0));
-const t = (k, ...a) => { const e = L[k]; let x = e ? e[LANG === "en" ? 1 : 0] : k; a.forEach((v, i) => { x = x.replace("{" + i + "}", v); }); return x; };
+const t = (k, ...a) => { const e = L[k]; let x = e ? e[LANG === "en" ? 1 : 0] : k; a.forEach((v, i) => { x = x.split("{" + i + "}").join(v); }); return x; };
 const locale = () => (LANG === "en" ? "en-US" : "tr-TR");
 function applyStatic() {
   document.documentElement.lang = LANG;
@@ -1409,7 +1413,8 @@ async function startJob(path, body) {
   pollStatus();   // raw log stays collapsed; users can open it via ">_ Log"
 }
 $("run-btn").addEventListener("click", async () => {
-  const folder = $("folder").value.trim() || DEFAULT_FOLDER;
+  const folder = $("folder").value.trim();
+  if (!folder) { toast(t("folder_needed"), false); $("folder").focus(); return; }
   localStorage.setItem("avs.folder", folder);
   try { await startJob("/api/run", { mode: $("mode").value, input_folder: folder, target_length: $("tlen").value || targetLength }); } catch (e) { errToast(e); }
 });
@@ -1726,7 +1731,8 @@ document.addEventListener("keydown", (e) => {
 
 // ---- 4K final render ----------------------------------------------------
 $("final-btn").addEventListener("click", async () => {
-  if (!confirm(t("confirm_4k"))) return;
+  if (pendingCount() > 0) { toast(t("final_pending", pendingCount()), false, { ms: 9000 }); return; }
+  if (!confirm(t("confirm_4k"))) { toast(t("final_cancel"), "info"); return; }
   try { await startJob("/api/rerender", { excluded: [], final: true }); } catch (e) { errToast(e); }
 });
 
@@ -2729,6 +2735,7 @@ async function designThumb() {
 }
 async function genKit() {
   if (kitBusy) return;
+  if (KIT && !confirm(t("pub_regen_confirm"))) { toast(t("pub_regen_cancel"), "info"); return; }
   kitBusy = true; renderKit(); toast(t("pub_gen_busy"), "info");
   try { setKit(await post("/api/publish-kit/generate")); toast(t("pub_gen_done"), true); }
   catch (e) { pubErr("pub_gen_fail", e); }
@@ -2945,7 +2952,7 @@ document.querySelectorAll("#fs-seg button").forEach(b => b.addEventListener("cli
 
 // ---- init ---------------------------------------------------------------
 (async function init() {
-  $("folder").value = localStorage.getItem("avs.folder") || DEFAULT_FOLDER;
+  $("folder").value = localStorage.getItem("avs.folder") || "";
   applyStatic(); $("run-label").textContent = t("gen"); $("badge").textContent = t("st_idle"); renderProgress({ status: "idle" });
   await Promise.allSettled([loadModes(), loadSettings(), loadOutputs(), loadPlan(), loadClips(), loadKeyStatus(), loadKit(), loadReels()]);
   renderPublish(); updateCapBtn(); npBtnState();
