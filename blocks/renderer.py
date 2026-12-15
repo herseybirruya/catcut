@@ -937,6 +937,10 @@ def run(settings, mode, input_dir, workspace, index):
     for stem in [k for k in man["chapters"] if k not in stems]:
         man["chapters"].pop(stem)
         (cache_dir / f"{stem}.wav").unlink(missing_ok=True)
+    # draft and final outputs live side by side: a 4K/final render never overwrites the light
+    # final_draft.mp4 the UI previews and reels_maker prototypes from
+    final = out_dir / (DRAFT_OUTPUT if draft else FINAL_OUTPUT)
+    had_final = final.is_file()  # a previous good video of this kind exists
     rendered, cached = [], 0  # [(chapter mp4, cached PCM audio, chapter hash)]
     fails, warns = [], []  # what is missing (fails: no usable output; warns: degraded output)
     for n, ch in enumerate(chapters):
@@ -1038,9 +1042,9 @@ def run(settings, mode, input_dir, workspace, index):
                                     draft)
             if dur is None:
                 print(f"[renderer] FAILED scene {j['scene_id']} ({j['clip_id']}), skipping")
-                # an older good chapter is kept instead; with none to protect (first render)
-                # the scene is only missed, so a draft is still produced
-                (fails if dst.is_file() else warns).append(f"scene {j['scene_id']} ({j['clip_id']})")
+                # an older good chapter / final is kept instead; with none to protect (first
+                # render) the scene is only missed, so a draft is still produced
+                (fails if dst.is_file() or had_final else warns).append(f"scene {j['scene_id']} ({j['clip_id']})")
                 continue
             parts.append(part)
             if j["role"] == "a_roll":
@@ -1109,9 +1113,6 @@ def run(settings, mode, input_dir, workspace, index):
             print(f"[renderer] chapter {ch['chapter_id']} encode failed")
             fails.append(f"chapter {ch['chapter_id']}")
 
-    # draft and final outputs live side by side: a 4K/final render never overwrites the light
-    # final_draft.mp4 the UI previews and reels_maker prototypes from
-    final = out_dir / (DRAFT_OUTPUT if draft else FINAL_OUTPUT)
     final_key = _digest([k for _, _, k in rendered])
     if cached:
         print(f"[renderer] chapter cache: {cached}/{len(chapters)} chapter(s) reused, "

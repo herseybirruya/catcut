@@ -248,3 +248,19 @@ def test_first_render_with_a_lost_scene_still_writes_a_draft(project, monkeypatc
     assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"final"
     assert "chapter_01" not in _manifest(out)["chapters"]  # redone on the next run
     assert any("s1b" in ln for ln in _lines(capsys, "[renderer] WARNING: rendered without"))
+
+
+# after a draft <-> 4K switch the chapter files are gone, but the old final is still worth keeping
+def test_lost_scene_does_not_replace_a_good_final_without_chapter_files(project, monkeypatch):
+    ws, out, index = project
+    _plan(ws, 1)
+    plan = json.loads((ws / "edit_plan.json").read_text(encoding="utf-8"))
+    plan["chapters"][0]["scenes"].append({"scene_id": "s1b", "clip_id": "b", "start": 0.0,
+                                         "end": 2.0, "role": "a_roll"})
+    (ws / "edit_plan.json").write_text(json.dumps(plan), encoding="utf-8")
+    (out / renderer.DRAFT_OUTPUT).write_bytes(b"old good")
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        None if "s1b" in str(dst) else _write(dst) and length)
+    with pytest.raises(RuntimeError):
+        renderer.run(SETTINGS, {}, None, ws, index)
+    assert (out / renderer.DRAFT_OUTPUT).read_bytes() == b"old good"
