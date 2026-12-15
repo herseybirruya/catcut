@@ -386,3 +386,16 @@ def test_sidecar_that_cannot_be_updated_is_reported_and_cleaned_up(ws, monkeypat
     assert res["ok"] and res["subtitles"]["ass_path"] is None
     assert any("reel_01.ass" in w for w in res["warnings"])
     assert [f.name for f in dst.parent.iterdir()] == ["reel_01.mp4"]
+
+
+def test_top_up_note_counts_what_was_really_added(ws, monkeypatch):
+    monkeypatch.setattr(reels_maker, "_context", _fake_context(ws))
+    monkeypatch.setattr(reels_maker, "gemini_json", _no_ai)
+    monkeypatch.setattr(reels_maker, "_deterministic", _fake_windows)
+    old = {"candidates": [{"id": f"reel_custom_0{n}", "source": "manual", "start_sec": 100.0 * n,
+                           "end_sec": 100.0 * n + 30} for n in range(3)]}
+    (ws / "outputs" / "reels_candidates.json").write_text(json.dumps(old), encoding="utf-8")
+    res = reels_maker.suggest_reels(ws, SETTINGS)
+    assert not [c for c in res["candidates"] if c["source"] == "fallback"]
+    assert not any("topped up" in n for n in res["notes"])
+    assert any("no new candidate" in n for n in res["notes"])

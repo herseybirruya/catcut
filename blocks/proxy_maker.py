@@ -173,7 +173,7 @@ def run(settings, mode, input_dir, workspace, index):
             seen.discard(clip_id)  # its analysis goes back to the cache below
             continue
         old = entry.get("sig", sig)
-        old = old[0] if isinstance(old, list) else old  # earlier builds stored [size, mtime_ns]
+        old = old[0] if isinstance(old, list) and old else old  # earlier builds stored [size, mtime_ns]
         if old != sig:  # a different recording under the same name
             print(f"[proxy_maker] {step} changed on disk, analysing again: {src.name}")
             entry.clear()

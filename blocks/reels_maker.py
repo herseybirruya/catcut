@@ -694,7 +694,7 @@ def suggest_reels(workspace_dir, settings):
                          f"{dst.with_suffix('.bak').name}")
     # a kept reel is not offered a second time under a new id: its window is taken out before
     # the count is applied, so the free windows still fill the list
-    spans = [(k["start_sec"], k["end_sec"]) for k in kept
+    spans = [(k.get("start_sec", 0), k["end_sec"]) for k in kept
              if k.get("end_sec", 0) > k.get("start_sec", 0)]
     free = lambda c: not any(_overlap(c["start_sec"], c["end_sec"], a, b)
                              > MAX_OVERLAP * min(c["end_sec"] - c["start_sec"], b - a)
@@ -703,9 +703,10 @@ def suggest_reels(workspace_dir, settings):
     picked.sort(key=lambda c: (bool(c.get("broll_inside")), -c["score"]))
     cands = _dedupe(picked, count)
     if len(cands) < count:  # top up with deterministic windows that do not overlap
-        if picked:
-            notes.append(f"{count - len(cands)} candidate(s) topped up deterministically")
+        n = len(cands)
         cands = _dedupe(cands + fallback, count)
+        if picked and len(cands) > n:
+            notes.append(f"{len(cands) - n} candidate(s) topped up deterministically")
     if not cands and kept:
         notes.append("no new candidate outside the reels you already kept")
     taken = {c.get("id") for c in kept}
