@@ -552,6 +552,7 @@ def test_the_dot_of_an_ordinal_number_does_not_end_a_sentence():
 @pytest.mark.parametrize("title, want", [
     ("Tayland gezisi 3. gün gece pazarı turu", "Tayland gezisi 3. gün gece pazarı"),
     ("Dr. Ali ve St. George kilisesi gezisi burada", "Dr. Ali ve St. George kilisesi"),
+    ("Burada hiç su yok. Çok sıcak oldu bugün burada", "Burada hiç su yok"),
     ("Pazar çok kalabalıktı. Sonra eve döndük hemen", "Pazar çok kalabalıktı")])
 def test_a_shortened_banner_does_not_end_at_an_ordinal_or_abbreviation(title, want):
     assert reels_maker._hook_banner(title) == want
