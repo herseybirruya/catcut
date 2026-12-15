@@ -840,3 +840,15 @@ def test_failed_cat_does_not_lose_the_scene(project, monkeypatch, capsys):
     _many(ws, 1, effects=["cat_walk"])
     renderer.run(SETTINGS, {}, None, ws, index)
     assert "rendered without: cat_walk on s0" in capsys.readouterr().out
+
+
+def test_failed_caption_keeps_the_effects_of_its_scene(project, monkeypatch, capsys):
+    ws, out, index = project
+    done = []
+    monkeypatch.setattr(renderer, "_caption_font", lambda text: "font.ttf")
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        None if k.get("caption") else done.append(a[10]) or _write(dst) and length)
+    _many(ws, 1, caption=CAPTION, effects=["punch_in"])
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert done == [["punch_in"]]
+    assert "rendered without: caption on s0\n" in capsys.readouterr().out

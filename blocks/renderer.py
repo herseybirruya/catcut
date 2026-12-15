@@ -1311,6 +1311,13 @@ def run(settings, mode, input_dir, workspace, index):
                                           j["overlays"], j["eq"], draft, fx, stickers=stickers,
                                           sfx=sfx, **above)
             # (the fallbacks below are never cached: the next render tries the full scene again)
+            if dur is None and src and above:  # first, so a bad drawing costs nothing else
+                dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
+                                    j["eq"], draft, fx, stickers=stickers, sfx=sfx)
+                if dur is not None:
+                    lost = " and ".join("cat_walk" if k == "cat" else k for k in above)
+                    print(f"[renderer] {lost} failed on {j['scene_id']}, rendered without")
+                    warns.append(f"{lost} on {j['scene_id']}")
             if dur is None and src and sfx:
                 print(f"[renderer] WARNING: sound effect {meme[0].name} failed on "
                       f"{j['scene_id']}, rendering the scene without it")
@@ -1339,12 +1346,6 @@ def run(settings, mode, input_dir, workspace, index):
                 warns.append(f"effects on {j['scene_id']}")
                 dur = _render_scene(src, j["start"], j["length"], part, *args, (), j["eq"],
                                     draft, **above)
-            if dur is None and src and above:
-                lost = " and ".join("cat_walk" if k == "cat" else k for k in above)
-                print(f"[renderer] {lost} failed on {j['scene_id']}, rendering without")
-                warns.append(f"{lost} on {j['scene_id']}")
-                dur = _render_scene(src, j["start"], j["length"], part, *args, (), j["eq"],
-                                    draft)
             if dur is None:
                 print(f"[renderer] FAILED scene {j['scene_id']} ({j['clip_id']}), skipping")
                 # an older good chapter / final is kept instead; with none to protect (first
