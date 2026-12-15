@@ -131,6 +131,16 @@ def stash_clips(workspace, clips):
     os.replace(tmp, path)
 
 
+def _sig(src):
+    """What tells a re-recorded file from the one already analysed: its size. The modified time
+    is left out on purpose: FAT drives shift it by an hour on a DST change and copy tools rewrite
+    it, and a false "changed" would throw paid tags away."""
+    try:
+        return src.stat().st_size
+    except OSError:
+        return None
+
+
 def run(settings, mode, input_dir, workspace, index):
     """Block entry point. Mutates and returns `index` (the media_index dict)."""
     cfg = _cfg(settings)
@@ -157,8 +167,11 @@ def run(settings, mode, input_dir, workspace, index):
         proxy = proxy_dir / f"{clip_id}_{height}p{fps}.mp4"  # fps in the name: re-proxy on change
         seen.add(clip_id)
         entry = index["clips"].setdefault(clip_id, cache.get(clip_id, {}))
-        st = src.stat()
-        sig = [st.st_size, st.st_mtime_ns]
+        sig = _sig(src)
+        if sig is None:  # broken link, or removed since the folder was listed
+            print(f"[proxy_maker] {step} unreadable, skipped: {src.name}")
+            seen.discard(clip_id)  # its analysis goes back to the cache below
+            continue
         if entry.get("sig", sig) != sig:  # a different recording under the same name
             print(f"[proxy_maker] {step} changed on disk, analysing again: {src.name}")
             entry.clear()

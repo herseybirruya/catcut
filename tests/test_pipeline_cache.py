@@ -106,3 +106,24 @@ def test_gpu_failure_falls_back_to_cpu(monkeypatch):
 def test_relative_music_folder_is_resolved_from_the_project_root():
     from blocks import beat_detector
     assert beat_detector._music_folder({"audio": {"music_folder": "music"}}) == beat_detector.ROOT / "music"
+
+
+def test_touched_file_with_the_same_content_keeps_its_analysis(project):
+    import os
+    ws, raw, src, cid = project
+    (ws / "proxies" / f"{cid}_360p30.mp4").write_bytes(b"proxy")
+    index = proxy_maker.run({}, {}, raw, ws, {"clips": {cid: {**TAGGED, "path": str(src)}}})
+    st = src.stat()
+    os.utime(src, (st.st_atime, st.st_mtime + 3600))  # FAT drive after a DST change, a copy tool
+    index = proxy_maker.run({}, {}, raw, ws, index)
+    assert index["clips"][cid]["tags"] == ["#sunset"]  # paid tags are not thrown away
+
+
+def test_unreadable_source_is_skipped_not_fatal(project, monkeypatch):
+    ws, raw, src, cid = project
+    (ws / "proxies" / f"{cid}_360p30.mp4").write_bytes(b"proxy")
+    assert proxy_maker._sig(raw / "gone.mp4") is None  # broken link, file removed mid-run
+    monkeypatch.setattr(proxy_maker, "_sig", lambda p: None)
+    index = proxy_maker.run({}, {}, raw, ws, {"clips": {cid: {**TAGGED, "path": str(src)}}})
+    assert cid not in index["clips"]
+    assert proxy_maker.load_clip_cache(ws)[cid]["tags"] == ["#sunset"]
