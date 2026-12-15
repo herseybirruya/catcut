@@ -191,7 +191,10 @@ PUNCH_IN_ZOOM = 1.2
 BW_DRAMATIC = "hue=s=0,eq=contrast=1.18:brightness=-0.04"
 VOICE_PITCH = 0.86          # pitch-down factor (asetrate), tempo restored with atempo
 VOICE_DISTORT = (f"asetrate={round(SR * VOICE_PITCH)},aresample={SR},atempo={1 / VOICE_PITCH:.6f},"
-                 "vibrato=f=6:d=0.12,bass=g=5:f=110,highpass=f=70,lowpass=f=6500")
+                 # vibrato starts on uninitialised memory (now and then NaN, which then kills the
+                 # AAC encode): let it warm up on 20 ms of silence that is cut off again
+                 "adelay=20:all=1,vibrato=f=6:d=0.12,atrim=start=0.02,asetpts=PTS-STARTPTS,"
+                 "bass=g=5:f=110,highpass=f=70,lowpass=f=6500")
 EFFECTS = ("punch_in", "bw_dramatic", "voice_distort")
 # Meme cutaways (edit_plan.json `meme_after` / `meme_insert`) played right after a scene.
 MEME_MAX_S = 3.0            # default cap of a meme cutaway (renderer.meme_max_sec)

@@ -545,3 +545,9 @@ def test_look_follows_the_exposure_correction(project, monkeypatch):
 def test_shipped_settings_use_a_known_look_that_changes_nothing():
     settings = json.loads((renderer.ROOT / "settings.json").read_text(encoding="utf-8"))
     assert renderer.LOOKS[settings["visuals"]["lut_preset"]]["filter"] == ""
+
+
+def test_voice_distort_cuts_off_the_uninitialised_start_of_vibrato():
+    chain = renderer.VOICE_DISTORT.split(",")
+    i = next(n for n, f in enumerate(chain) if f.startswith("vibrato"))
+    assert chain[i - 1] == "adelay=20:all=1" and chain[i + 1] == "atrim=start=0.02"
