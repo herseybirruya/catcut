@@ -64,8 +64,9 @@ def test_proxy_is_converted_and_labelled_like_the_render(tagged, tmp_path, monke
     cmds = []
     monkeypatch.setattr(proxy_maker, "_h264_encoder", lambda: "libx264")
     monkeypatch.setattr(proxy_maker, "_cfr_args", lambda: [])
-    monkeypatch.setattr(proxy_maker.subprocess, "run", lambda cmd, **k: cmds.append(cmd) or
-                        Path(cmd[-1]).write_bytes(b"p") and type("R", (), {"returncode": 0}))
+    monkeypatch.setattr(proxy_maker, "_probe", lambda src: None)
+    monkeypatch.setattr(proxy_maker, "_encode", lambda cmd, *a: cmds.append(cmd) or
+                        bool(Path(cmd[-1]).write_bytes(b"p")))
     for src, converted in ((tagged("a.mov"), False), (tagged("b.mov", color_space="bt470bg"), True)):
         assert proxy_maker._make_proxy(src, tmp_path / "p.mp4", 360)
         vf = cmds[-1][cmds[-1].index("-vf") + 1]
