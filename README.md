@@ -84,6 +84,7 @@ If you prefer, create `.env` by hand:
 
 ```
 GEMINI_API_KEY=your-key-here
+GEMINI_API_KEYS=backup-key-1,backup-key-2   # optional, used on 429
 JAMENDO_CLIENT_ID=optional-client-id
 ```
 
@@ -184,6 +185,28 @@ a different folder from a clean state.
 **Privacy Radar:** the `#child_visible` / `#plate_visible` tags are an AI-assisted helper warning, not a guarantee, so always review your footage before publishing.
 
 New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a button in the UI.
+
+---
+
+## Recent features
+
+- **Native folder picker:** click **📁 Browse** (`📁 Seç` in Turkish) to choose your footage folder with the system dialog instead of typing a path.
+- **Multiple Gemini keys:** set `GEMINI_API_KEYS` in `.env` as comma-separated backup keys. On a 429 (quota) error CatCut switches to the next key automatically.
+- **Incremental saving & resume:** tagging results are saved after every clip. If the quota runs out, processed clips are kept and the next run continues where it stopped.
+- **Run summary:** shows processed clip count, size (GB) and total raw duration.
+- **Clean downloads:** **⬇️ Download** saves the final video named after your folder.
+
+---
+
+## Large Projects / Tips
+
+For very large folders (50+ GB), keep your computer awake so the run isn't interrupted:
+
+- **macOS:** `caffeinate -i python start.py`
+- **Windows:** set power settings to "never sleep", or use PowerToys Awake.
+- **Linux:** `systemd-inhibit python start.py`
+
+If the quota still runs out, just run again: finished clips are not re-processed.
 
 ---
 
