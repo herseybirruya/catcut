@@ -120,6 +120,7 @@ RELAXED_SHAKY_S = 8.0     # cap used when most of the folder is handheld/shaky
 SHAKY_MAJORITY = 0.5
 FILL_SEG_S = 4.5          # default B-roll segment length when filling
 FILL_GAP_S = 2.0          # natural spacing between segments of the same clip
+BALANCE_STRETCH_S = 15.0  # the fallback plan picks about this much from each stretch of footage
 SMALL_TARGET_S = (30, 90)   # single-chapter draft length range (tight pacing)
 SMALL_KEEP = 0.45           # share of raw footage a small draft keeps
 SMALL_FOLDER_RANGE = (3, 6)  # minutes: folders shorter than this (+1) become one chapter
@@ -306,7 +307,8 @@ def _blocks(segs, used=()):
 def _summary(index, speech):
     """Compact, token-cheap view of usable clips (no paths, no video)."""
     clips = []
-    for cid, c in index["clips"].items():
+    # files added to the folder later sit at the end of the index: put them in their place
+    for cid, c in sorted(index["clips"].items(), key=lambda x: Path(x[1].get("path") or "")):
         if SKIP_FLAGS & set(c.get("flags", [])) or "duration" not in c:
             continue
         item = {"id": cid, "dur": round(c["duration"], 1), "tags": c.get("tags", []),
@@ -317,32 +319,71 @@ def _summary(index, speech):
     return clips
 
 
-def _fallback(summary, cfg, preferred, split_s, speech_only=False):
-    """Deterministic plan: speech as a_roll thoughts, a short middle window of the rest as b_roll
-    (speech_only: B-roll is left to _fill, which interleaves it between spoken passages)."""
-    clips = sorted(summary, key=lambda c: -len(set(c["tags"]) & preferred))  # stable sort
-    chapters, cur, cur_len = [], [], 0.0
+def _balanced(items, budget):
+    """Subset of time-ordered (seconds, priority, item) tuples that adds up to about `budget`
+    seconds and represents the whole list evenly: the list is cut into equal stretches and each
+    one spends its own share on its highest-priority, then longest items. Order is kept."""
+    total = sum(n for n, _, _ in items)
+    if total <= budget:
+        return [x for _, _, x in items]
+    count = max(1, round(budget / BALANCE_STRETCH_S))
+    stretches, at = [[] for _ in range(count)], 0.0
+    for i, (n, priority, _) in enumerate(items):
+        stretches[min(count - 1, int((at + n / 2) / total * count))].append((priority, n, -i))
+        at += n
+    chosen, left = [], 0.0
+    for stretch in stretches:
+        left += budget / count  # what one stretch over- or underspends moves to the next
+        for _, n, i in sorted(stretch, reverse=True):
+            if n / 2 <= left:
+                chosen.append(-i)
+                left -= n
+    return [items[i][2] for i in sorted(chosen)]
 
-    def push(s, e, role, cid):
-        nonlocal cur, cur_len
-        cur.append({"clip_id": cid, "start": s, "end": e, "role": role, "reason": "auto"})
-        cur_len += e - s
-        if cur_len >= split_s:
-            chapters.append({"title": f"Chapter {len(chapters) + 1}", "scenes": cur})
-            cur, cur_len = [], 0.0
 
-    for c in clips:
-        if c.get("speech"):
-            for a, b in _blocks([{"start": s, "end": e} for s, e, _ in c["speech"]]):
-                if b - a >= MIN_BLOCK_S:
-                    push(a, b, "a_roll", c["id"])
-        elif not speech_only:
-            win = cfg["max_shaky_clip_seconds"] if SHAKY_FLAGS & set(c["flags"]) else 8
-            s = max(0.0, c["dur"] / 2 - win / 2)
-            push(s, min(c["dur"], s + win), "b_roll", c["id"])
-    if cur:
-        chapters.append({"title": f"Chapter {len(chapters) + 1}", "scenes": cur})
-    return {"chapters": chapters}
+def _fallback(summary, cfg, preferred, chapter_s, n_chapters=1, speech_only=False):
+    """Deterministic plan in recording order: speech as a_roll thoughts, windows of the rest as
+    b_roll (speech_only: B-roll is left to _fill, which interleaves it between spoken passages).
+    More footage than n_chapters * chapter_s is thinned evenly over the whole folder."""
+    budget = chapter_s * n_chapters
+    talk = {c["id"]: [(a, b) for a, b in _blocks([{"start": s, "end": e} for s, e, _ in c["speech"]])
+                      if b - a >= MIN_BLOCK_S] for c in summary if c.get("speech")}
+
+    def candidates(per_clip):
+        out = []
+        for c in summary:
+            shaky, dur = bool(SHAKY_FLAGS & set(c["flags"])), c["dur"]
+            if c["id"] in talk:
+                ranges, role = talk[c["id"]], "a_roll"
+            elif speech_only:
+                continue
+            else:  # evenly spaced windows; a single one sits in the middle of the clip
+                win, role = min(dur, cfg["max_shaky_clip_seconds"] if shaky else 8), "b_roll"
+                k = max(1, min(per_clip, int((dur + FILL_GAP_S) // (win + FILL_GAP_S))))
+                ranges = [(m - win / 2, m + win / 2) for m in (dur * (j + .5) / k for j in range(k))]
+            rank = len(set(c["tags"]) & preferred) - shaky
+            # a clip's middle window goes before any clip's extra windows: no clip is skipped early
+            out += [(b - a, (role == "a_roll" or j == len(ranges) // 2, rank),
+                     {"clip_id": c["id"], "start": a, "end": b, "role": role, "reason": "auto"})
+                    for j, (a, b) in enumerate(ranges)]
+        return out
+
+    per_clip, items = 1, candidates(1)
+    while sum(n for n, _, _ in items) < budget:
+        more = candidates(per_clip + 1)
+        if len(more) == len(items):
+            break  # every clip is used up
+        per_clip, items = per_clip + 1, more
+    scenes = _balanced(items, budget)
+    total = _secs(scenes)
+    n_chapters = min(n_chapters, max(1, round(total / chapter_s)))
+    chapters, at = [[] for _ in range(n_chapters)], 0.0
+    for s in scenes:
+        length = s["end"] - s["start"]
+        chapters[min(n_chapters - 1, int((at + length / 2) / total * n_chapters))].append(s)
+        at += length
+    return {"chapters": [{"title": f"Chapter {n}", "scenes": ch}
+                         for n, ch in enumerate(filter(None, chapters), 1)]}
 
 
 def _length_profile(cfg):
@@ -1160,17 +1201,18 @@ def _arrange_broll(chapters, index, speech, cfg, preferred, lex=None, mentions=N
                 stats["reaction shifted"] += mv
                 stats["reaction skipped"] += dr
 
-            def pool(only=None):
+            def pool(p, only=None):  # nearest to the clip on screen at timeline position p
+                near = run[max(0, sum(t0 <= p for t0 in starts) - 1)]["clip_id"]
                 busy = _used(chapters)
                 for s in supply:
                     busy.setdefault(s["clip_id"], []).append((s["start"], s["end"]))
                 return _pool_window(index, speech, busy, d, set(run[0].get("tags", [])),
-                                    preferred, order, run[0]["clip_id"], only)
+                                    preferred, order, near, only)
 
             for p, k, extra in slots:
                 src = None
                 if k:  # matching footage first: folded supply, then the folder
-                    src = _take_supply(supply, p, d, min_s, lex[k][1]) or pool(lex[k][1])
+                    src = _take_supply(supply, p, d, min_s, lex[k][1]) or pool(p, lex[k][1])
                     if src:
                         topics[k]["cutaways"] += 1
                     elif extra:
@@ -1178,7 +1220,7 @@ def _arrange_broll(chapters, index, speech, cfg, preferred, lex=None, mentions=N
                     else:
                         k = None
                 if not src:
-                    src = _take_supply(supply, p, d, min_s) or pool()
+                    src = _take_supply(supply, p, d, min_s) or pool(p)
                 if src:
                     _attach_overlay(run, starts, p, src, k)
                     stats["overlays"] += 1
@@ -2057,6 +2099,10 @@ def run(settings, mode, input_dir, workspace, index):
           f"usable speech in {len(speech)} clip(s){' (speech-dominant)' if vlog else ''}")
 
     split_s = target_s * (cfg["min_speech_ratio"] if vlog else 1.0)
+    n_chapters = 1 if single else max(1, round((total_lo + total_hi) / 2 / chapter_min))
+    if episodes and not single:
+        n_chapters = min(max(n_chapters, episodes[0]), episodes[1])
+    fallback = lambda: _fallback(summary, cfg, preferred, target_s, n_chapters, vlog)
     fallback_reason, ai_info = None, {}
     try:
         from providers import get_provider
@@ -2068,7 +2114,7 @@ def run(settings, mode, input_dir, workspace, index):
         fallback_reason = _safe_reason(e)
         print(f"[ai_director] WARNING: AI planning failed ({fallback_reason}); using "
               f"deterministic fallback")
-        raw, source = _fallback(summary, cfg, preferred, split_s, vlog), "fallback"
+        raw, source = fallback(), "fallback"
 
     has_intro = intro_dur is not None
     try:
@@ -2087,8 +2133,7 @@ def run(settings, mode, input_dir, workspace, index):
         fallback_reason = fallback_reason or ("AI plan had no valid scenes after validation "
                                               "(unknown clip ids or invalid time ranges)")
         print(f"[ai_director] WARNING: {fallback_reason}; using deterministic fallback")
-        chapters = _clean(_fallback(summary, cfg, preferred, split_s, vlog), index, cfg, speech,
-                          use_speech, single, has_intro)
+        chapters = _clean(fallback(), index, cfg, speech, use_speech, single, has_intro)
         source = "fallback"
     if episodes and not single:
         merged = _merge_episodes(chapters, episodes[1])
@@ -2098,7 +2143,8 @@ def run(settings, mode, input_dir, workspace, index):
     vlog_cfg = {"ratio": cfg["min_speech_ratio"], "cap": cfg["max_consecutive_broll_sec"]}
     if vlog:
         _speech_topup(chapters, index, speech, split_s)
-    _fill(chapters, index, cfg, speech, target_s, preferred, vlog_cfg if vlog else None)
+    if vlog or source == "ai":  # without speech the fallback already is full length, in order
+        _fill(chapters, index, cfg, speech, target_s, preferred, vlog_cfg if vlog else None)
     outro = _outro(chapters, index, speech, cfg, preferred)
     if outro:
         print(f"[ai_director] outro: {outro}")
