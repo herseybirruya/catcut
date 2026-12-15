@@ -181,3 +181,19 @@ def test_edit_plan_is_written_atomically(tmp_path, monkeypatch):
         _scene("clip0", 0, 8)]}]})
     assert seen == ['{"old": true}'] and plan["source"] == "ai"
     assert not list(tmp_path.glob("*.tmp"))
+
+
+def test_tagger_without_key_does_not_stop_the_run(tmp_path, monkeypatch, capsys):
+    """First run with no key: the edit must go on (the director has a fallback plan)."""
+    import providers
+    from blocks import media_tagger
+
+    def no_key(settings):
+        raise RuntimeError("GEMINI_API_KEY missing (add it to .env)")
+    monkeypatch.setattr(providers, "get_provider", no_key)
+    proxy = tmp_path / "p.mp4"
+    proxy.write_bytes(b"x")
+    index = {"clips": {"a": {"proxy_path": str(proxy)}}}
+    assert media_tagger.run({}, {}, tmp_path, tmp_path, index) is index
+    assert "visual_summary" not in index["clips"]["a"]   # still untagged: a later run with a key tags it
+    assert "GEMINI_API_KEY missing" in capsys.readouterr().out

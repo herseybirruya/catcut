@@ -55,7 +55,11 @@ def run(settings, mode, input_dir, workspace, index):
         return index
 
     from providers import get_provider  # lazy: no API client unless there is work
-    provider = get_provider(settings)
+    try:
+        provider = get_provider(settings)
+    except Exception as e:   # no key yet: the director still has its fallback edit
+        print(f"[media_tagger] AI tagging skipped: {e}")
+        return index
 
     for n, (cid, clip) in enumerate(todo, 1):
         print(f"[media_tagger] ({n}/{len(todo)}) tagging {cid}")  # "(i/N)" drives the UI bar
