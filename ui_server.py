@@ -137,6 +137,8 @@ class RunState:
     def _advance(self, i, total, inside):
         """The "(i/N)" line is printed when clip i starts: i-1 clips are done."""
         now, sub = time.time(), (i - 1 + inside / 100) / total
+        if self.step is None:  # loading a model, measuring light...: not the pace of the clips
+            self.began = self.seen_at = now
         if sub > self.sub:
             if inside or now - self.seen_at >= 0.2:
                 self.worked += min(sub - self.sub, 1 / total)  # a longer jump = unchanged chapter

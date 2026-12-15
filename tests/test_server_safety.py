@@ -261,8 +261,9 @@ def test_time_left_in_a_step_ignores_what_was_ready_before(monkeypatch):
     for i in range(1, 7):
         say(f"[proxy_maker] ({i}/10) cached  {i}.mov")
     say("[proxy_maker] (7/10) encoding 7.mov")
+    say("[renderer] (1/30) not this block", 40)
     assert run.info()["step_left"] is None       # nothing measured yet
-    say("[proxy_maker] (8/10) encoding 8.mov", 60)
+    say("[proxy_maker] (8/10) encoding 8.mov", 20)
     assert run.info()["step_left"] == 180        # 8, 9 and 10 are left, a minute each
     say("[proxy_maker] (8/10) 50% 8.mov", 30)
     assert run.info()["step_left"] == 150
@@ -271,7 +272,7 @@ def test_time_left_in_a_step_ignores_what_was_ready_before(monkeypatch):
     now[0] += 500
     assert run.info()["step_left"] is None       # the guess was wrong: say nothing
     say("[orchestrator] running 'renderer'")
-    say("[renderer] (1/30) scene a")
+    say("[renderer] (1/30) scene a", 45)         # measuring light and music first: not the pace
     say("[renderer] (12/30) scene l", 20)        # ten of these came from an unchanged chapter
     assert run.info()["step_left"] == 380
 

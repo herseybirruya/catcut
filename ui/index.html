@@ -989,6 +989,7 @@ const L = {
   pub_srt_ok: ["{0} indirildi. YouTube Studio'da Altyazılar bölümünden yükle.", "{0} downloaded. Upload it under Subtitles in YouTube Studio."],
   pub_srt_stale: ["{0} indirildi ama kurgu son videodan sonra değişti: önce renderla, sonra yeniden indir.", "{0} downloaded, but the edit changed after the last video: render first, then download again."],
   pub_srt_none: ["Videoda konuşma yok, altyazı çıkmadı.", "Nobody speaks in this video, so there are no subtitles."],
+  step_prep: ["ışık ve müzik ölçülüyor", "measuring light and music"],
   step_left: ["bu adım yaklaşık {0} dk daha sürer", "about {0} min left in this step"], step_left1: ["bu adım birazdan biter", "this step is nearly done"],
   step_scene: ["sahne {0} / {1}", "scene {0} of {1}"], step_file: ["dosya {0} / {1}", "file {0} of {1}"],
   look_h: ["Renk görünümü", "Colour look"], look_hint: ["Örnekler kendi görüntündendir. Açılış/kapanış ve meme'lere uygulanmaz.", "Samples are your own footage. Not applied to the intro, outro or memes."],
@@ -1665,7 +1666,7 @@ function renderProgress(st) {
   const pct = st.status === "done" ? 100 : st.status === "idle" ? 0 : Math.max(0, Math.min(100, st.percent || 0));
   const stage = st.status === "error" ? t("stage_error") : st.status === "idle" ? t(plan.chapters.length ? "stage_kept" : "stage_idle") : t("stage_" + (st.stage || "starting"));
   const step = st.status === "running" && st.step;
-  $("pstage").textContent = stage + (step ? " · " + t(st.stage === "render" ? "step_scene" : "step_file", step[0], step[1]) + (step[2] ? ` · %${step[2]}` : "") : "")
+  $("pstage").textContent = stage + (step ? " · " + t(st.stage === "render" ? "step_scene" : "step_file", step[0], step[1]) + (step[2] ? ` · %${step[2]}` : "") : st.status === "running" && st.stage === "render" ? " · " + t("step_prep") : "")
     + (st.step_left ? " · " + (st.step_left < 60 ? t("step_left1") : t("step_left", Math.round(st.step_left / 60))) : "");
   $("ppct").textContent = st.status === "idle" ? "" : "%" + pct;
   $("pfill").style.width = pct + "%";
