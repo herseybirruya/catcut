@@ -2118,6 +2118,11 @@ let plan = { chapters: [] }, playPlan = { chapters: [] }, excluded = new Set(), 
 // "Remove" marks live on this page only, until the next render
 const marksNote = () => excluded.size ? "\n\n" + t("marks_lost", excluded.size) : "";
 window.addEventListener("beforeunload", (e) => { if (excluded.size) e.preventDefault(); });
+let marks = [];   // scenes marked or unmarked since the last saved edit, newest last: Ctrl+Z takes these back first
+function toggleMark(id) {
+  excluded.has(id) ? excluded.delete(id) : excluded.add(id);
+  confirming = false; renderScenes(); updateNow();
+}
 const pendingCount = () => excluded.size + pendingEdits;
 let planLoad = 0, planReset = false;
 async function loadPlan(keepPending = false) {
@@ -2125,7 +2130,7 @@ async function loadPlan(keepPending = false) {
   if (!keepPending) planReset = true;
   let got; try { got = await api("/api/edit-plan"); } catch { got = { chapters: [] }; }
   if (mine !== planLoad) return;  // a newer load does the rest
-  plan = got;
+  plan = got; marks = [];
   if (!planReset) {
     const ids = new Set(plan.chapters.flatMap(c => c.scenes.map(s => s.scene_id)));
     excluded = new Set([...excluded].filter(id => ids.has(id)));
@@ -2237,9 +2242,7 @@ function renderScenes() {
       el.querySelector(".txt").style.cursor = "pointer";
       el.querySelector(".txt").addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
       el.querySelector(".rm").addEventListener("click", () => {
-        excluded.has(sc.scene_id) ? excluded.delete(sc.scene_id) : excluded.add(sc.scene_id);
-        confirming = false;
-        renderScenes(); updateNow();
+        marks.push(sc.scene_id); toggleMark(sc.scene_id);
       });
       if (locked) { el.classList.add("locked"); el.title = t("dd_locked"); }
       else {
@@ -2478,7 +2481,9 @@ $("nb-apply").addEventListener("click", doApply);
 $("cancel-btn").addEventListener("click", () => setConfirming(false));
 $("nb-cancel").addEventListener("click", () => setConfirming(false));
 async function stepBack() {
-  if (!plan.can_step_back || $("badge").classList.contains("running")) return;
+  if ($("badge").classList.contains("running")) return;
+  if (marks.length) { toggleMark(marks.pop()); return; }
+  if (!plan.can_step_back) return;
   try { await post("/api/step-back", {}); } catch (e) { errToast(e); return; }
   pendingEdits = Math.max(1, pendingEdits - 1);
   await loadPlan(true);
@@ -2489,7 +2494,7 @@ $("step-btn").addEventListener("click", stepBack);
 document.addEventListener("keydown", (e) => {
   if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
   if (openDlg() || e.target.closest("input, textarea, select, [contenteditable]")) return;   // the field undoes its own text
-  if (plan.can_step_back) { e.preventDefault(); stepBack(); }
+  if (plan.can_step_back || marks.length) { e.preventDefault(); stepBack(); }
 });
 $("nb-undo").addEventListener("click", () => $("undo-btn").click());
 $("undo-btn").addEventListener("click", async () => {
@@ -2593,8 +2598,7 @@ $("nb-prev").addEventListener("click", () => jumpScene(-1));
 $("nb-next").addEventListener("click", () => jumpScene(1));
 $("nb-rm").addEventListener("click", () => {
   const id = $("nb-rm").dataset.sid; if (!id) return;
-  excluded.has(id) ? excluded.delete(id) : excluded.add(id);
-  confirming = false; renderScenes(); updateNow();
+  marks.push(id); toggleMark(id);
 });
 const movedIds = new Set();
 async function moveScene(direction) {

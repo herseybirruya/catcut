@@ -317,7 +317,8 @@ def _pump(proc, mode, look, sound):
         # before the status changes: the UI reads the plan as soon as the job is over
         if code == 0 and not RUN.cancelled:
             _set_state(unseen_plan=None)
-            if mode != "render_final":  # the shown draft now is this plan
+            # the shown video now is this plan: the draft, or the 4K video when there is no draft
+            if mode != "render_final" or not (OUTPUTS_DIR / "final_draft.mp4").is_file():
                 _keep_plan(EDIT_PLAN, WORKSPACE / RENDERED_PLAN)
                 _set_state(rendered_look=look, rendered_sound=sound)
         elif mode not in ("rerender", "render_final") and EDIT_PLAN_BAK.is_file() \
@@ -473,6 +474,12 @@ def _back_up_plan():
 
 
 OLDER_BAK = None  # content of the backup before the running job replaced it
+
+
+def _can_undo():
+    """False too when the backup is this same plan (an edit that was taken back)."""
+    return EDIT_PLAN_BAK.is_file() and not (
+        EDIT_PLAN.is_file() and _read_dict(EDIT_PLAN_BAK) == _read_dict(EDIT_PLAN))
 
 
 def _plan_mark():
@@ -1009,7 +1016,7 @@ def _plan_origin(plan):
 def get_edit_plan(shown: bool = False):
     """The current plan; shown: the plan of the draft on screen, without un-rendered edits."""
     if not EDIT_PLAN.is_file():
-        return {"chapters": [], "can_undo": EDIT_PLAN_BAK.is_file(), "can_step_back": False, "needs_render": False}
+        return {"chapters": [], "can_undo": _can_undo(), "can_step_back": False, "needs_render": False}
     plan = read_json(_shown_plan() if shown else EDIT_PLAN)
     clips = _read_or(MEDIA_INDEX, {}).get("clips", {})
     suggestions = _plan_suggestions(plan, clips)
@@ -1054,7 +1061,7 @@ def get_edit_plan(shown: bool = False):
             ch_t += dur
         chapters.append({"chapter_id": ch.get("chapter_id"), "title": ch.get("title", ""), "scenes": scenes,
                          "timeline_start": round(ch_global_start, 3), "timeline_end": round(t_total, 3)})
-    return {"chapters": chapters, "total_duration": round(t_total, 3), "can_undo": EDIT_PLAN_BAK.is_file(),
+    return {"chapters": chapters, "total_duration": round(t_total, 3), "can_undo": _can_undo(),
             "can_step_back": _can_step_back(),
             "needs_render": _needs_render(), **_plan_origin(plan)}
 
@@ -1715,14 +1722,14 @@ def save_api_key(payload: dict = Body(...)):
 
 @app.get("/api/can-undo")
 def can_undo():
-    return {"can_undo": EDIT_PLAN_BAK.is_file()}
+    return {"can_undo": _can_undo()}
 
 
 @app.post("/api/undo-plan")
 @_locked
 def undo_plan():
     """Restore edit_plan.bak.json -> edit_plan.json and run the fast renderer."""
-    if not EDIT_PLAN_BAK.is_file():
+    if not _can_undo():
         raise HTTPException(400, "Geri alınacak bir şey yok / There is nothing to undo")
     if not PYTHON.exists():
         raise HTTPException(500, f"Python bulunamadı, kurulumu yinele: {PYTHON} / "

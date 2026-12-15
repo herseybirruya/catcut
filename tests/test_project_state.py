@@ -403,3 +403,24 @@ def test_a_cut_shown_as_a_draft_is_not_unseen_any_more(proj, monkeypatch):
     ui_server._set_state(unseen_plan=ui_server._plan_mark())
     _job(monkeypatch, "pass", "rerender")
     assert not ui_server._read_dict(ui_server.WORKSPACE / ui_server.PROJECT_META).get("unseen_plan")
+
+
+def test_previous_plan_is_not_offered_when_it_is_this_same_plan(proj, monkeypatch):
+    _job(monkeypatch, "pass", "rerender")
+    _edit(9)
+    assert client.get("/api/edit-plan").json()["can_undo"]
+    client.post("/api/step-back")
+    assert client.get("/api/edit-plan").json()["can_undo"] is False
+    assert client.get("/api/can-undo").json() == {"can_undo": False}
+    assert client.post("/api/undo-plan").status_code == 400
+    _edit(8)
+    assert client.get("/api/edit-plan").json()["can_undo"]
+
+
+def test_a_project_with_only_a_4k_video_is_up_to_date_after_its_4k_render(proj, monkeypatch):
+    draft = ui_server.OUTPUTS_DIR / "final_draft.mp4"
+    draft.replace(ui_server.OUTPUTS_DIR / "final_4k.mp4")
+    _edit(9)
+    assert _needs()
+    _job(monkeypatch, "pass", "render_final")
+    assert not _needs()
