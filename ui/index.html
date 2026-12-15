@@ -1319,6 +1319,42 @@ function renderKeyStatus() {
   const m = keyInfo.music, me = $("mkey-stat");
   if (m) { me.className = "kstat" + (m.set ? " ok" : ""); me.textContent = m.set ? t("key_set", m.masked) : t("mkey_none"); }
 }
+// Pipeline notes are English (they are also log lines); the Turkish page shows them in Turkish.
+const NOTE_TR = [
+  [/^only (\d+) chapter\(s\): YouTube needs >= (\d+).*/, "YouTube bölümleri göstermek için en az $2 zaman damgası ister; bu videoda $1 bölüm var."],
+  [/^\S+ is ([\d.]+)s but edit_plan\.json adds up to ([\d.]+)s.*/, "Video $1 sn, kurgu $2 sn: zamanların tutması için değişiklikleri renderla."],
+  [/^edit_plan\.json is newer than.*/, "Kurgu videodan daha yeni: yayınlamadan önce değişiklikleri renderla."],
+  [/^final_4k\.mp4 could not be read.*/, "4K video okunamadı (render yarım kalmış olabilir); taslak video kullanıldı."],
+  [/^final_4k\.mp4 .*does not match.*/, "4K video şimdiki kurguyla aynı değil; taslak video kullanıldı."],
+  [/^neither final_4k\.mp4.*/, "Henüz video yok: kapak kareleri için önce render al."],
+  [/^FFmpeg not found.*/, "FFmpeg bulunamadı, kapak kareleri atlandı."],
+  [/^ffprobe not found.*/, "ffprobe bulunamadı, video süreleri kontrol edilemedi. FFmpeg'i ffprobe ile birlikte kur."],
+  [/^designed thumbnails of the previous.*/, "Önceki karelerden yapılan kapaklar arşiv klasörüne taşındı (outputs/thumbnails/archive)."],
+  [/^only (\d+) usable thumbnail frame.*/, "Yalnız $1 uygun kapak karesi bulundu."],
+  [/^publishing_playbook\.md not found.*/, "Yayın rehberi (publishing_playbook.md) bulunamadı; başlıklar hazır kurallarla yazıldı."],
+  [/^AI chapter titles did not match.*/, "Yapay zekânın bölüm adları bölüm sayısına uymadı; kurgudaki adlar kaldı."],
+  [/^Gemini returned (\d+) title.*/, "Gemini 5 yerine $1 başlık verdi."],
+  [/^only (\d+) usable thumbnail text.*/, "Yalnız $1 kapak yazısı fikri çıktı."],
+  [/^only (\d+) tag\(s\) available.*/, "Yalnız $1 etiket bulundu (hedef 15-20)."],
+  [/^playbook-banned phrase\(s\).*?: (.*)$/, "Yayın rehberinin yasakladığı sözler var, yayınlamadan önce düzelt: $1"],
+  [/^reel is (\d+)s;.*/, "Reel $1 sn; Reels ve Shorts 60 sn altında daha iyi gider."],
+  [/^standalone music-only B-roll trimmed.*\(start \+([\d.]+)s, end -([\d.]+)s\)/, "Kenarlardaki konuşmasız bölümler kırpıldı (baştan $1 sn, sondan $2 sn)."],
+  [/^standalone music-only B-roll inside the reel at (.*?) - .*/, "Reel'in ortasında konuşmasız bölüm var ($1); daha dar bir aralık seçebilirsin."],
+  [/^(\d+) edited subtitle cue\(s\).*/, "$1 altyazı satırı boş ya da aralık dışındaydı, atlandı."],
+  [/^no transcript speech in this range.*/, "Bu aralıkta konuşma yok; altyazısız hazırlandı."],
+  [/^no usable edited subtitle cues.*/, "Kullanılabilir altyazı satırı kalmadı; altyazısız hazırlandı."],
+  [/^subtitle burn-in failed.*/, "Altyazı videoya yazılamadı; altyazısız hazırlandı."],
+  [/^this FFmpeg build has no libass.*/, "Bu FFmpeg altyazı yazamıyor (libass yok); reel yazısız hazırlandı. Mac'te “brew install ffmpeg-full” bunu çözer."],
+];
+function sayNote(note) {
+  if (LANG === "en") return note;
+  return String(note).split(" · ").map(n => {
+    const ai = n.match(/^AI (metadata|design|.+?) unavailable \((.*)\)\. /);
+    if (ai) return t(awReasonKey(ai[2])) + (ai[1] === "design" ? " Kapak yerel tasarımla hazırlandı." : ai[1] === "metadata" ? " Başlıklar boş; bölümler, etiketler ve kapak kareleri hazır." : "");
+    const hit = NOTE_TR.find(([re]) => re.test(n));
+    return hit ? n.replace(hit[0], hit[1]) : n;
+  }).join(" · ");
+}
 const openKeyInfo = () => { $("kmodal").classList.add("open"); };
 const closeKeyInfo = () => { $("kmodal").classList.remove("open"); };
 $("key-info").addEventListener("click", openKeyInfo);
@@ -1819,8 +1855,9 @@ let retryBusy = false;
 function awReasonKey(r) {
   if (/API_KEY missing/i.test(r)) return "aw_r_nokey";
   if (/API key not valid|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|\b40[13]\b/i.test(r)) return "aw_r_badkey";
+  if (/key rejected/i.test(r)) return "aw_r_badkey";
   if (/RESOURCE_EXHAUSTED|quota|rate.?limit|\b429\b/i.test(r)) return "aw_r_quota";
-  if (/UNAVAILABLE|overloaded|INTERNAL|\b50[0234]\b/i.test(r)) return "aw_r_busy";
+  if (/UNAVAILABLE|service busy|overloaded|INTERNAL|\b50[0234]\b/i.test(r)) return "aw_r_busy";
   if (/getaddrinfo|connect|network|timed? ?out|Errno|SSL/i.test(r)) return "aw_r_net";
   if (/cut off|no answer|empty answer|generation stopped|JSON|unusable/i.test(r)) return "aw_r_answer";
   return "aw_r_other";
@@ -2785,10 +2822,10 @@ function renderKit() {
   }
   h += "</div>";
   if (!k) { body.innerHTML = h + `<div class="pempty">${esc(t("pub_none"))}</div>`; pubBtnState(); return; }
-  if ((k.notes || []).length) h += `<div class="pwarn">${k.notes.map(esc).join("<br>")}</div>`;
+  if ((k.notes || []).length) h += `<div class="pwarn">${k.notes.map(n => esc(sayNote(n))).join("<br>")}</div>`;
   const hasEn = (k.titles || []).some(x => x.en);
   if (!hasEn) kitLang = "pri";
-  h += `<div class="psec"><h4>${esc(t("pub_titles"))}<span class="sp"></span>${hasEn ? `<span class="langpill"><button type="button" data-act="title-lang" data-l="pri" class="${kitLang === "pri" ? "on" : ""}">TR</button><button type="button" data-act="title-lang" data-l="en" class="${kitLang === "en" ? "on" : ""}">EN</button></span>` : ""}</h4><div class="ptitles">` + (k.titles || []).map((x, i) =>
+  if ((k.titles || []).length) h += `<div class="psec"><h4>${esc(t("pub_titles"))}<span class="sp"></span>${hasEn ? `<span class="langpill"><button type="button" data-act="title-lang" data-l="pri" class="${kitLang === "pri" ? "on" : ""}">TR</button><button type="button" data-act="title-lang" data-l="en" class="${kitLang === "en" ? "on" : ""}">EN</button></span>` : ""}</h4><div class="ptitles">` + (k.titles || []).map((x, i) =>
     `<button type="button" class="ptitle ${i === selTitle ? "sel" : ""}" data-act="copy-title" data-i="${i}" title="${esc(t("pub_title_copy_t"))}">${esc(kitLang === "en" && x.en ? x.en : x.title)}<span class="cp">⧉</span></button>`).join("") + "</div></div>";
   h += `<div class="psec"><h4>${esc(t("pub_desc"))}<span class="sp"></span><button class="pcopy" data-act="copy-desc">${esc(t("pub_copy_all"))}</button></h4><textarea class="ptext" id="kit-desc" spellcheck="false">${esc(kitDesc)}</textarea>
     <div class="tagbar"><b>${esc(t("pub_tags_n", (k.tags || []).length))}</b><span class="sp"></span><button class="pcopy" data-act="copy-tags">${esc(t("pub_copy_tags"))}</button><button type="button" class="tgl" data-act="tags-toggle">${esc(t(tagsOpen ? "pub_tags_hide" : "pub_tags_show"))}</button></div>
@@ -2808,7 +2845,7 @@ function renderKit() {
       ${dm === "ai_design" ? `<div class="hint" style="margin-top:6px">${esc(t("tm_note"))}</div>` : ""}
       ${res ? `<div class="dres"><img data-act="zoom-url" data-url="${esc(res.url)}" src="${esc(res.url)}" alt="" title="${esc(t("dsg_zoom_t"))}"><div>
         <div class="pbadge ok">${esc(t("dsg_used", modeLbl(res.mode_used)))}</div>
-        ${res.note ? `<div class="pwarn">${esc(res.note)}</div>` : ""}
+        ${res.note ? `<div class="pwarn">${esc(sayNote(res.note))}</div>` : ""}
         <div style="margin-top:8px"><button class="ghost" data-act="open"><svg class="i"><use href="#i-folder"/></svg>${esc(t("open_finder"))}</button></div></div></div>` : ""}
     </div>`;
   } else if (th.length) h += `<div class="hint" style="margin-bottom:10px">${esc(t("dsg_hint"))}</div>`;
@@ -2903,7 +2940,7 @@ function renderReels() {
         <button class="secondary" id="r-prev" data-act="r-prev">${reelBusy === "preview" ? spin() + " " + esc(t("rl_rendering")) : esc(t("rl_prev"))}</button>
         <button class="primary sm" id="r-final" data-act="r-final">${reelBusy === "final" ? spin() + " " + esc(t("rl_rendering")) : esc(t("rl_final"))}</button>
       </div>
-      ${rWarn ? `<div class="pwarn">${esc(t("rl_warn"))}${esc(rWarn)}</div>` : ""}
+      ${rWarn ? `<div class="pwarn">${esc(t("rl_warn"))}${esc(sayNote(rWarn))}</div>` : ""}
       ${(c.broll_inside || []).length ? `<div class="pwarn">${esc(t("rl_broll_mid", c.broll_inside.map(s => fmtTime(s[0]) + "–" + fmtTime(s[1])).join(", ")))}</div>` : ""}
     </div></div>`;
 

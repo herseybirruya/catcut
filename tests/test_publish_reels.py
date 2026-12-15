@@ -399,3 +399,12 @@ def test_top_up_note_counts_what_was_really_added(ws, monkeypatch):
     assert not [c for c in res["candidates"] if c["source"] == "fallback"]
     assert not any("topped up" in n for n in res["notes"])
     assert any("no new candidate" in n for n in res["notes"])
+
+
+def test_placeholder_chapter_titles_use_the_video_language():
+    from blocks import publish_kit
+    tl = [{"chapter_id": 1, "chapter_title": "Chapter 1", "t0": 0.0, "t1": 60.0},
+          {"chapter_id": 2, "chapter_title": "Chapter 22 bar", "t0": 60.0, "t1": 120.0},
+          {"chapter_id": 3, "chapter_title": "", "t0": 120.0, "t1": 180.0}]
+    titles = [c["title"] for c in publish_kit.youtube_chapters(tl, 180.0, "tr")]
+    assert titles == ["Bölüm 1", "Chapter 22 bar", "Bölüm 3"]

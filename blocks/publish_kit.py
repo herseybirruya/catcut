@@ -86,6 +86,9 @@ LANG_NAMES = {"tr": "Turkish", "en": "English", "de": "German", "es": "Spanish",
 CHAPTERS_HEADER = {"tr": "Bölümler", "en": "Chapters", "de": "Kapitel", "es": "Capítulos",
                    "fr": "Chapitres", "it": "Capitoli", "pt": "Capítulos"}
 
+CHAPTER_WORD = {"tr": "Bölüm", "de": "Kapitel", "es": "Capítulo", "fr": "Chapitre", "it": "Capitolo",
+                "pt": "Capítulo"}
+
 METADATA_PROMPT = """You write YouTube publishing metadata for a creator's finished video.
 Stay true to the creator's voice (CHANNEL DNA) and follow the PUBLISHING PLAYBOOK strictly:
 natural, friend-to-friend spoken language, no robotic or clickbait clichés, no fake urgency,
@@ -404,7 +407,7 @@ def kit_video(workspace, timeline=None):
 
 
 # ---------------------------------------------------------------- chapters -----------------
-def youtube_chapters(timeline, duration=None):
+def youtube_chapters(timeline, duration=None, lang="en"):
     """[{start_sec, timestamp, title, chapter_ids}] - first at 00:00, each >= 10 s."""
     starts = []
     for sc in timeline:
@@ -413,6 +416,8 @@ def youtube_chapters(timeline, duration=None):
                            or f"Chapter {sc['chapter_id']}", "chapter_ids": [sc["chapter_id"]]})
     if not starts:
         return []
+    for s in starts:   # the plan's placeholder title, in the language of the video
+        s["title"] = re.sub(r"^Chapter (?=\d+$)", CHAPTER_WORD.get(lang, "Chapter") + " ", s["title"])
     starts[0]["start_sec"] = 0.0
     end = duration if duration else timeline[-1]["t1"]
     # whole-second starts (what YouTube parses), then merge chapters shorter than 10 s
@@ -1160,7 +1165,7 @@ def generate_publish_kit(workspace_dir, settings, channel_dna_path=None):
     notes += vnotes
     duration = ffprobe_duration(final) if final.is_file() else None
     notes += sync_notes(timeline, final, duration)
-    chapters = youtube_chapters(timeline, duration)
+    chapters = youtube_chapters(timeline, duration, lang)
     if len(chapters) < MIN_YT_CHAPTERS:
         notes.append(f"only {len(chapters)} chapter(s): YouTube needs >= {MIN_YT_CHAPTERS} "
                      f"timestamps to show chapters")

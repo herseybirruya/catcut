@@ -58,3 +58,33 @@ def test_fallback_reason_is_explained(raw, key):
 @pytest.mark.parametrize("title,shown", [("Chapter 1", ""), ("Bölüm 2", ""), ("Sahil: ilk gün", ": Sahil: ilk gün"), ("", "")])
 def test_generic_chapter_title_is_not_repeated(title, shown):
     assert run_js(func("chapTitle") + f"\nconsole.log(JSON.stringify(chapTitle({json.dumps(title)})))") == shown
+
+
+NOTES = [
+    "only 1 chapter(s): YouTube needs >= 3 timestamps to show chapters",
+    "AI metadata unavailable (GEMINI_API_KEY missing (add it to .env)). Add GEMINI_API_KEY in Settings and re-run. "
+    "Titles and thumbnail texts left empty; chapters, description skeleton, deterministic tags and thumbnails are ready.",
+    "final_draft.mp4 is 120.0s but edit_plan.json adds up to 124.5s - re-render so timestamps match exactly",
+    "edit_plan.json is newer than final_draft.mp4 - re-render before publishing",
+    "edit_plan.json is newer than final_draft.mp4 - re-render it so reel timestamps and subtitles match the current edit",
+    "only 3 usable thumbnail frame(s) found",
+    "only 9 tag(s) available (target 15-20)",
+    "reel is 74s; Reels/Shorts perform best under 60s",
+    "no transcript speech in this range - rendered without subtitles",
+    "playbook-banned phrase(s) slipped through, edit before publishing: title: 'x'",
+    "AI design unavailable (quota exhausted (429)). Try again later. Used local styling instead.",
+]
+
+
+@node
+def test_notes_are_turkish_on_the_turkish_page_and_unknown_ones_survive():
+    js = (TABLE + "\nlet LANG = 'tr';\n" + func("t") + "\n" + func("awReasonKey") + "\n" + func("NOTE_TR") + "\n"
+          + func("sayNote") + f"\nconst N = {json.dumps(NOTES)};\n"
+          "const out = {tr: N.map(sayNote), joined: sayNote(N[7] + ' · ' + N[8]), odd: sayNote('brand new note')};\n"
+          "LANG = 'en'; out.en = N.map(sayNote); console.log(JSON.stringify(out))")
+    out = run_js(js)
+    for raw, tr in zip(NOTES, out["tr"]):
+        assert tr != raw and not re.search(r"\b(the|render before|needs|only|found)\b", tr), tr
+    assert "74" in out["joined"] and " · " in out["joined"] and "speech" not in out["joined"]
+    assert out["odd"] == "brand new note"
+    assert out["en"] == NOTES
