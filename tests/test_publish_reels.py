@@ -719,3 +719,15 @@ def test_privacy_warnings_are_times_in_the_kit_and_never_youtube_tags(ws, monkey
     assert [n for n in kit["notes"] if n.startswith("privacy")] == [
         "privacy: a child's face or a readable plate may be visible at 00:00, 00:35; blur it before publishing"]
     assert "market" in kit["tags"] and not [x for x in kit["tags"] if "visible" in x]
+
+
+def test_a_new_design_moves_the_paid_one_to_the_archive(ws):
+    Image = pytest.importorskip("PIL.Image")
+    th = ws / "outputs" / "thumbnails"
+    Image.new("RGB", (320, 180), "red").save(th / "thumb_01.jpg")
+    (th / "designed_thumb_01.jpg").write_bytes(b"paid AI design")
+    (ws / "outputs" / "publish_kit.json").write_text(json.dumps({"designed_thumbnails": [
+        {"name": "designed_thumb_01.jpg", "mode_used": "ai_design"}]}), encoding="utf-8")
+    for _ in range(2):  # the free design made next needs no copy
+        assert publish_kit.design_thumbnail(ws, "thumb_01.jpg", "x", "raw", SETTINGS)["ok"]
+    assert [p.read_bytes() for p in (th / "archive").rglob("*.jpg")] == [b"paid AI design"]

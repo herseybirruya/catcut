@@ -24,6 +24,7 @@ Source video: final_4k.mp4 when it matches the edit plan (crisper frames), else 
   to local styling with a fallback_note), "local_styled" (Pillow: contrast/colour boost,
   vignette, bold outlined Turkish-safe text, 0 tokens) or "raw" -> thumbnails/designed_<stem>.jpg
   (a fallback never overwrites an existing design: it goes to designed_<stem>_local.jpg).
+- A new design moves the AI design it replaces to thumbnails/archive/<time>/.
 - Regenerating moves the previous thumb_* frames and their designs to thumbnails/archive/<time>/
   only after the new frames exist.
 
@@ -726,13 +727,18 @@ def thumb_name(entry):
     return PureWindowsPath(str(entry.get("path") or entry.get("name") or "")).name  # splits / and \\
 
 
-def _update_kit(workspace_dir, fn):
-    """Read-modify-write publish_kit.json (atomic replace); creates a minimal kit if none."""
-    path = _kit_path(workspace_dir)
+def _read_kit(workspace_dir):
+    """publish_kit.json, a minimal kit if there is none."""
     try:
-        kit = json.loads(path.read_text(encoding="utf-8"))
+        return json.loads(_kit_path(workspace_dir).read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        kit = {"status": "partial", "thumbnails": [], "notes": []}
+        return {"status": "partial", "thumbnails": [], "notes": []}
+
+
+def _update_kit(workspace_dir, fn):
+    """Read-modify-write publish_kit.json (atomic replace)."""
+    path = _kit_path(workspace_dir)
+    kit = _read_kit(workspace_dir)
     fn(kit)
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".tmp")
@@ -1055,6 +1061,9 @@ def design_thumbnail(workspace_dir, frame_filename, overlay_text, mode=None, set
     stem = stem[len("designed_"):] if stem.startswith("designed_") else stem
     dst = thumbs / f"designed_{stem}.jpg"
     used, model, note, font = requested, None, None, None
+    paid = next((d["name"] for d in _read_kit(ws).get("designed_thumbnails") or []
+                 if d.get("name") == dst.name and d.get("mode_used") == "ai_design" and dst.is_file()), None)
+    before = dst.read_bytes() if paid else None
     try:
         if requested == "ai_design":
             if not text:
@@ -1085,6 +1094,10 @@ def design_thumbnail(workspace_dir, frame_filename, overlay_text, mode=None, set
     from PIL import Image
     with Image.open(dst) as im:
         w, h = im.size
+    if paid == dst.name:  # replaced: an AI design costs money and never comes out the same again
+        keep = thumbs / "archive" / datetime.now().strftime("%Y%m%d-%H%M%S") / dst.name
+        keep.parent.mkdir(parents=True, exist_ok=True)
+        keep.write_bytes(before)
     entry = {"path": str(dst), "name": dst.name, "source_frame": name, "overlay_text": text,
              "mode_requested": requested, "mode_used": used, "model": model, "font": font,
              "width": w, "height": h,
