@@ -174,14 +174,6 @@ Satır numaraları denetim anındaki koda göredir ve kaymış olabilir; işlev 
 - **Neden bekliyor:** Çalışmayan bir parametre, zararı yok. Temizlik işi.
 - **Önerilen en küçük düzeltme:** ui_server.py: 664. satırı sil, imzadaki varsayılanı 15.0 yap.
 
-## sunucu-12: İndirme adı tahmini, nokta içeren klasör adlarında yanlış klasörü seçiyor
-
-- **Önem:** Düşük · **Alan:** Sunucu · **Durum:** açık
-- **Yer:** `ui_server.py:1369`
-- **Ne oluyor:** Klasör adında nokta varsa ('Kapadokya.2026' gibi), indirilen videonun adı proje adı yerine üst klasörün adıyla çıkıyor.
-- **Neden bekliyor:** Yalnız indirilen dosyanın adını etkiliyor.
-- **Önerilen en küçük düzeltme:** ui_server.py _start_process: `if folder is not None: RUN.input_folder = folder`. _project_folder: `return common.parent if common and common.is_file() else common`.
-
 ## sunucu-13: Ölü alanlar ve kopyalanıp kaymış mantık: RUN.pipeline okunmuyor, sahne-id üretimi iki yerde farklı
 
 - **Önem:** Düşük · **Alan:** Sunucu · **Durum:** açık
