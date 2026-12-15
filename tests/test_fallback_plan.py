@@ -100,3 +100,9 @@ def test_files_added_later_go_to_their_place(tmp_path, monkeypatch):
     _, scenes = _plan(tmp_path, monkeypatch, "short", RIDE, index)
     order = list(dict.fromkeys(s["clip_id"] for s in scenes))
     assert order.index("late") == 3
+    assert ai_director._recorded(index).index("late") == 3  # cutaway choice uses the same order
+
+
+def test_clips_too_short_to_use_give_an_empty_plan_not_a_crash():
+    assert ai_director._fallback([{"id": "a", "dur": 0.0, "tags": [], "flags": []}],
+                                 ai_director._cfg({}), set(), 60, 2) == {"chapters": []}

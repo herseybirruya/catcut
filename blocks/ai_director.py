@@ -304,11 +304,16 @@ def _blocks(segs, used=()):
     return [tuple(b) for b in out]
 
 
+def _recorded(index):
+    """Clip ids in recording (path) order: files added to the folder later sit at the index's end."""
+    return sorted(index["clips"], key=lambda cid: Path(index["clips"][cid].get("path") or ""))
+
+
 def _summary(index, speech):
     """Compact, token-cheap view of usable clips (no paths, no video)."""
     clips = []
-    # files added to the folder later sit at the end of the index: put them in their place
-    for cid, c in sorted(index["clips"].items(), key=lambda x: Path(x[1].get("path") or "")):
+    for cid in _recorded(index):
+        c = index["clips"][cid]
         if SKIP_FLAGS & set(c.get("flags", [])) or "duration" not in c:
             continue
         item = {"id": cid, "dur": round(c["duration"], 1), "tags": c.get("tags", []),
@@ -376,6 +381,8 @@ def _fallback(summary, cfg, preferred, chapter_s, n_chapters=1, speech_only=Fals
         per_clip, items = per_clip + 1, more
     scenes = _balanced(items, budget)
     total = _secs(scenes)
+    if not total:
+        return {"chapters": []}
     n_chapters = min(n_chapters, max(1, round(total / chapter_s)))
     chapters, at = [[] for _ in range(n_chapters)], 0.0
     for s in scenes:
@@ -1112,7 +1119,7 @@ def _arrange_broll(chapters, index, speech, cfg, preferred, lex=None, mentions=N
     head, d = cfg["talking_head_max_sec"], max(cfg["overlay_sec"], floor)
     min_s = max(OVERLAY_MIN_S, floor)
     cap = cfg["max_consecutive_broll_sec"]
-    order = {cid: i for i, cid in enumerate(index["clips"])}
+    order = {cid: i for i, cid in enumerate(_recorded(index))}
     stats, lex, mentions = Counter(), lex or {}, mentions or {}
     topics = {}
     for n, ch in enumerate(chapters):
