@@ -256,6 +256,18 @@ def load_segments(workspace, index, clip_id):
     return [s for s in segs if s.get("text", "").strip() and s["end"] > s["start"]]
 
 
+def timed_words(text, t0, t1):
+    """[(start, end, word)]: word times estimated from the share of characters."""
+    words = text.split()
+    total = sum(len(w) + 1 for w in words) or 1
+    out, t = [], t0
+    for w in words:
+        end = t + (t1 - t0) * (len(w) + 1) / total
+        out.append((t, end, w))
+        t = end
+    return out
+
+
 def timeline_speech(timeline, workspace, index):
     """Audible speech mapped onto the final timeline: [{t0, t1, text, scene_id, ...}].
     Only a_roll scenes (b_roll audio is music/muted, bumper transcripts are noise)."""
@@ -268,9 +280,14 @@ def timeline_speech(timeline, workspace, index):
             a, b = max(g["start"], sc["src_start"]), min(g["end"], sc["src_end"])
             if b - a < 0.2:
                 continue
+            # a cut or split inside a sentence keeps only the words said on this side of it
+            text = " ".join(w for x, z, w in timed_words(g["text"], g["start"], g["end"])
+                            if a <= (x + z) / 2 < b)
+            if not text:
+                continue
             t0 = sc["t0"] + (a - sc["src_start"])
             out.append({"t0": t0, "t1": min(sc["t1"], t0 + (b - a)),
-                        "text": g["text"].strip(), "scene_id": sc["scene_id"],
+                        "text": text, "scene_id": sc["scene_id"],
                         "chapter_id": sc["chapter_id"], "clip_id": sc["clip_id"]})
     out.sort(key=lambda x: x["t0"])
     return out

@@ -896,6 +896,10 @@ const L = {
   ki_2: ["<code>.env</code>, <code>.gitignore</code> ile hariç tutulur; hiçbir üçüncü taraf sunucuya yüklenmez veya gönderilmez.", "<code>.env</code> is excluded via <code>.gitignore</code> and is never uploaded or sent to any third-party server."],
   ki_3: ["Anahtar, bir iş çalıştırdığında doğrudan bilgisayarından yalnızca resmi API sağlayıcısına gönderilir. Açık kaynak kodu istediğin zaman inceleyebilirsin.", "The key is sent directly from your machine only to the official API provider when you run a job. You can inspect the open-source code anytime."],
   t_scene_n: ["Sahne {0}", "Scene {0}"], log_btn: ["Kayıtlar", "Log"],
+  pub_srt: ["⬇ Altyazı dosyası (.srt)", "⬇ Subtitles (.srt)"], pub_srt_t: ["YouTube'a yüklenecek altyazı; konuşmalardan hazırlanır", "Subtitles to upload to YouTube, made from the speech"],
+  pub_srt_ok: ["{0} indirildi. YouTube Studio'da Altyazılar bölümünden yükle.", "{0} downloaded. Upload it under Subtitles in YouTube Studio."],
+  pub_srt_stale: ["{0} indirildi ama kurgu son videodan sonra değişti: önce renderla, sonra yeniden indir.", "{0} downloaded, but the edit changed after the last video: render first, then download again."],
+  pub_srt_none: ["Videoda konuşma yok, altyazı çıkmadı.", "Nobody speaks in this video, so there are no subtitles."],
   keys_btn: ["Klavye kısayolları", "Keyboard shortcuts"], keys_title: ["Klavye kısayolları", "Keyboard shortcuts"],
   keys_play: ["Oynat / durdur", "Play / pause"], keys_5: ["5 saniye geri / ileri", "Back / forward 5 seconds"], keys_1: ["1 saniye geri / ileri", "Back / forward 1 second"],
   keys_np: ["Sonraki / önceki sahneye git", "Go to the next / previous scene"], keys_x: ["İzlediğin sahneyi çıkar ya da geri al", "Remove the scene you are watching, or bring it back"],
@@ -2850,6 +2854,17 @@ async function loadKit() {
   try { setKit(await api("/api/publish-kit")); } catch (e) { KIT = null; pubErr("pub_gen_fail", e); }
   if (pubTab === "kit") renderKit();
 }
+async function downloadSrt() {
+  try {
+    const r = await api("/api/captions");
+    if (!r.text) { toast(t("pub_srt_none"), "info"); return; }
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([r.text], { type: "application/x-subrip" }));
+    a.download = r.filename; a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
+    toast(t(r.stale ? "pub_srt_stale" : "pub_srt_ok", r.filename), r.stale ? "info" : "good");
+  } catch (e) { errToast(e); }
+}
 function renderKit() {
   const body = $("pub-body"); if (!body) return;
   const k = KIT;
@@ -2865,7 +2880,7 @@ function renderKit() {
   if (!hasEn) kitLang = "pri";
   if ((k.titles || []).length) h += `<div class="psec"><h4>${esc(t("pub_titles"))}<span class="sp"></span>${hasEn ? `<span class="langpill"><button type="button" data-act="title-lang" data-l="pri" class="${kitLang === "pri" ? "on" : ""}">TR</button><button type="button" data-act="title-lang" data-l="en" class="${kitLang === "en" ? "on" : ""}">EN</button></span>` : ""}</h4><div class="ptitles">` + (k.titles || []).map((x, i) =>
     `<button type="button" class="ptitle ${i === selTitle ? "sel" : ""}" data-act="copy-title" data-i="${i}" title="${esc(t("pub_title_copy_t"))}">${esc(kitLang === "en" && x.en ? x.en : x.title)}<span class="cp">⧉</span></button>`).join("") + "</div></div>";
-  h += `<div class="psec"><h4>${esc(t("pub_desc"))}<span class="sp"></span><button class="pcopy" data-act="copy-desc">${esc(t("pub_copy_all"))}</button></h4><textarea class="ptext" id="kit-desc" spellcheck="false">${esc(kitDesc)}</textarea>
+  h += `<div class="psec"><h4>${esc(t("pub_desc"))}<span class="sp"></span><button class="pcopy" data-act="srt" title="${esc(t("pub_srt_t"))}">${esc(t("pub_srt"))}</button><button class="pcopy" data-act="copy-desc">${esc(t("pub_copy_all"))}</button></h4><textarea class="ptext" id="kit-desc" spellcheck="false">${esc(kitDesc)}</textarea>
     <div class="tagbar"><b>${esc(t("pub_tags_n", (k.tags || []).length))}</b><span class="sp"></span><button class="pcopy" data-act="copy-tags">${esc(t("pub_copy_tags"))}</button><button type="button" class="tgl" data-act="tags-toggle">${esc(t(tagsOpen ? "pub_tags_hide" : "pub_tags_show"))}</button></div>
     ${tagsOpen ? `<div class="ptags">${(k.tags || []).map(x => `<span class="ptag">${esc(x)}</span>`).join("")}</div>` : ""}</div>`;
   h += `<div class="psec"><h4>${esc(t("pub_thumbs"))}</h4>`;
@@ -3072,6 +3087,7 @@ $("pub-card").addEventListener("click", (ev) => {
   else if (a === "tags-toggle") { tagsOpen = !tagsOpen; renderKit(); }
   else if (a === "dsg-prompt") copyText(buildAiPrompt(), t("dsg_prompt_done"));
   else if (a === "copy-desc") copyText($("kit-desc").value, t("pub_copied"));
+  else if (a === "srt") downloadSrt();
   else if (a === "copy-tags") copyText(KIT.tags_csv || (KIT.tags || []).join(", "), t("pub_copied"));
   else if (a === "thumb-zoom") { $("imodal-img").src = KIT.thumbnails[+el.dataset.i].url; $("imodal").classList.add("open"); }
   else if (a === "zoom-url") { $("imodal-img").src = el.dataset.url; $("imodal").classList.add("open"); }

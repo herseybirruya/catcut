@@ -50,6 +50,7 @@ import re
 import shutil
 import subprocess
 import sys
+import textwrap
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -60,7 +61,7 @@ if str(ROOT) not in sys.path:
 from blocks.publish_kit import (LANG_NAMES, ai_failure_note, block_cfg, build_timeline, ffprobe_duration,  # noqa: E402
                                 fmt_ts, gemini_json, load_channel_dna, load_inputs,
                                 load_playbook, load_settings, primary_language, sync_notes,
-                                timeline_speech)
+                                timed_words, timeline_speech)
 from blocks.renderer import _h264_encoder  # noqa: E402  (shared cross-platform encoder probe)
 
 # Read from settings["reels_maker"]; auto-rendered by the UI settings drawer.
@@ -92,6 +93,7 @@ FRAMINGS = ("crop", "blur_fill")
 DEFAULT_FRAMING = "crop"                 # full-screen 9:16; blur_fill only on explicit request
 BANNER_MARGIN_V = 200                    # top hook banner distance from the top (px at 1920p)
 BANNER_WORDS = (3, 6)                    # hook banner length in words
+CAPTION_LINE = 42                        # characters per line in the .srt of the whole video
 CUE_WORDS = (2, 4)                       # bottom subtitle burst length in words
 PAD_BEFORE_S, PAD_AFTER_S = 0.15, 0.4   # breathing room around the first/last sentence
 HOOK_BACKOFF_S = 0.2                     # start this early when trimming fillers mid-line
@@ -835,14 +837,8 @@ def subtitle_cues(speech, start, end):
     for s in speech:
         if _overlap(s["t0"], s["t1"], start, end) <= 0:
             continue
-        words = s["text"].split()
-        total = sum(len(w) + 1 for w in words) or 1
-        t, timed = s["t0"], []
-        for w in words:
-            t1 = t + (s["t1"] - s["t0"]) * (len(w) + 1) / total
-            if start <= (t + t1) / 2 < end:
-                timed.append((t, t1, w))
-            t = t1
+        timed = [x for x in timed_words(s["text"], s["t0"], s["t1"])
+                 if start <= (x[0] + x[1]) / 2 < end]
         for c in _chunk_words(timed) if timed else []:
             cues.append([max(0.0, c[0][0] - start), min(dur, c[-1][1] - start),
                          " ".join(w for _, _, w in c)])
@@ -976,9 +972,30 @@ Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
     dst.write_text(head + "\n".join(events) + "\n", encoding="utf-8")
 
 
+def srt_text(cues):
+    return "\n".join(f"{n}\n{_srt_time(a)} --> {_srt_time(b)}\n{t}\n"
+                     for n, (a, b, t) in enumerate(cues, 1))
+
+
 def write_srt(cues, dst):
-    dst.write_text("\n".join(f"{n}\n{_srt_time(a)} --> {_srt_time(b)}\n{t}\n"
-                             for n, (a, b, t) in enumerate(cues, 1)), encoding="utf-8")
+    dst.write_text(srt_text(cues), encoding="utf-8")
+
+
+def video_captions(workspace_dir, settings=None):
+    """.srt text for the whole video (YouTube captions): sentences in blocks of at most two
+    42-character lines, timed on the edit plan like the chapters. "" when nobody speaks."""
+    settings = settings if settings is not None else load_settings()
+    cues = []
+    for s in _context(Path(workspace_dir), settings)[1]:
+        words = iter(timed_words(s["text"], s["t0"], s["t1"]))
+        for sentence in re.split(r"(?<=[.!?…])\s+", s["text"]):
+            lines = textwrap.wrap(sentence, CAPTION_LINE, break_long_words=False,
+                                  break_on_hyphens=False)
+            for i in range(0, len(lines), 2):
+                part = "\n".join(lines[i:i + 2])
+                timed = [next(words) for _ in part.split()]
+                cues.append((timed[0][0], timed[-1][1], part))
+    return srt_text(cues)
 
 
 # ---------------------------------------------------------------- stage 2 ------------------

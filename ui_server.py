@@ -1584,6 +1584,27 @@ def get_publish_kit():
     return {"exists": True, **_enrich_kit(kit)}
 
 
+@app.get("/api/captions")
+def get_captions():
+    """Subtitle file of the whole video for YouTube: {filename, text, stale}. stale = the plan
+    was edited after the last render, so the times belong to the next video."""
+    from blocks import publish_kit, reels_maker
+    settings = _read_or(SETTINGS_FILE, {})
+    try:
+        text = reels_maker.video_captions(WORKSPACE, settings)
+        plan, _, _ = publish_kit.load_inputs(WORKSPACE)
+    except FileNotFoundError as e:
+        raise HTTPException(400, f"Önce bir taslak oluştur / Generate a draft first: {e}")
+    timeline = publish_kit.build_timeline(plan, settings)
+    video, _ = publish_kit.kit_video(WORKSPACE, timeline)
+    stale = bool(publish_kit.sync_notes(timeline, video, publish_kit.ffprobe_duration(video)
+                                        if video.is_file() else None))
+    folder = _project_folder()
+    slug = _slug(folder.name) if folder else ""
+    lang = publish_kit.primary_language(settings)
+    return {"filename": f"{slug or 'video'}_{lang}.srt", "text": text, "stale": stale}
+
+
 @app.post("/api/publish-kit/generate")
 def generate_publish_kit_route():
     """Runs blocks.publish_kit in the worker threadpool (event loop stays free)."""

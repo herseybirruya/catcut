@@ -426,3 +426,55 @@ def test_placeholder_chapter_titles_use_the_video_language():
           {"chapter_id": 3, "chapter_title": "", "t0": 120.0, "t1": 180.0}]
     titles = [c["title"] for c in publish_kit.youtube_chapters(tl, 180.0, "tr")]
     assert titles == ["Bölüm 1", "Chapter 22 bar", "Bölüm 3"]
+
+
+# ---------------------------------------------------------------- captions of the video -----
+def _spoken(ws, text, start, end, *scenes):
+    (ws / "edit_plan.json").write_text(json.dumps(_plan(*scenes)), encoding="utf-8")
+    (ws / "media_index.json").write_text(json.dumps({"clips": {"a": {"transcript_segments": [
+        {"start": start, "end": end, "text": text}]}}}), encoding="utf-8")
+
+
+def test_a_sentence_cut_by_two_scenes_is_not_written_twice(ws):
+    _spoken(ws, "bir iki üç dört beş altı yedi sekiz", 0, 8,
+            _scene("s1", "a", 0, 4), _scene("s2", "a", 4, 8))
+    plan, index, _ = publish_kit.load_inputs(ws)
+    speech = publish_kit.timeline_speech(publish_kit.build_timeline(plan, SETTINGS), ws, index)
+    assert " ".join(s["text"] for s in speech) == "bir iki üç dört beş altı yedi sekiz"
+    assert all(s["text"] for s in speech) and len(speech) == 2
+
+
+def test_captions_are_readable_lines_on_the_video_timeline(ws):
+    text = ("Günaydın, bugün adanın en eski kahvaltıcısındayız. Burası sabahın altısında açılıyor ve "
+            "balıkçılar denize çıkmadan önce burada oturup uzun uzun sohbet ediyorlar. Harika!")
+    _spoken(ws, text, 10, 22, _scene("s0", "b", 0, 5, role="b_roll"), _scene("s1", "a", 10, 22))
+    srt = reels_maker.video_captions(ws, SETTINGS)
+    blocks = [b.split("\n") for b in srt.strip().split("\n\n")]
+    assert [b[0] for b in blocks] == [str(n) for n in range(1, len(blocks) + 1)]
+    assert blocks[0][1].startswith("00:00:05,000 --> ")
+    assert all(len(line) <= 42 for b in blocks for line in b[2:]) and all(len(b) <= 4 for b in blocks)
+    assert " ".join(" ".join(b[2:]) for b in blocks) == text
+    times = [t for b in blocks for t in b[1].split(" --> ")]
+    assert times == sorted(times) and times[-1] <= "00:00:17,000"
+
+
+def test_captions_of_a_silent_video_are_empty(ws):
+    _spoken(ws, "x", 0, 1, _scene("s0", "b", 0, 5, role="b_roll"))
+    assert reels_maker.video_captions(ws, SETTINGS) == ""
+
+
+def test_captions_endpoint_names_the_file_and_tells_when_the_edit_is_newer(ws, monkeypatch):
+    import ui_server
+    from fastapi.testclient import TestClient
+    client = TestClient(ui_server.app)
+    monkeypatch.setattr(ui_server, "WORKSPACE", ws)
+    monkeypatch.setattr(ui_server, "_project_folder", lambda: Path("/x/Tayland Günü"))
+    monkeypatch.setattr(ui_server, "_read_or", lambda p, d: SETTINGS)
+    monkeypatch.setattr(publish_kit, "ffprobe_duration", lambda p: 8.0)
+    assert client.get("/api/captions").status_code == 400
+    _spoken(ws, "Merhaba dünya.", 0, 8, _scene("s1", "a", 0, 8))
+    (ws / "outputs" / "final_draft.mp4").write_bytes(b"x")
+    r = client.get("/api/captions").json()
+    assert r["filename"] == "tayland_gunu_tr.srt" and "Merhaba dünya." in r["text"] and not r["stale"]
+    monkeypatch.setattr(publish_kit, "ffprobe_duration", lambda p: 20.0)
+    assert client.get("/api/captions").json()["stale"]
