@@ -128,21 +128,34 @@ def _features(track):
     return {"bpm": round(float(np.atleast_1d(tempo)[0]), 1), "energy": round(energy, 3)}
 
 
+def _key(track):
+    st = track.stat()
+    return f"{st.st_size}:{int(st.st_mtime)}"
+
+
+def _load_cache(workspace):
+    try:
+        return json.loads((Path(workspace) / "music_analysis.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
+def _save_cache(workspace, cache):
+    (Path(workspace) / "music_analysis.json").write_text(
+        json.dumps(cache, indent=2, ensure_ascii=False), encoding="utf-8")
+
+
 def _analyze_all(tracks, workspace):
     """BPM/energy per track, cached by path + size + mtime in workspace/music_analysis.json."""
-    cache_path = Path(workspace) / "music_analysis.json"
-    try:
-        cache = json.loads(cache_path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        cache = {}
+    cache = _load_cache(workspace)
     out, dirty = {}, False
-    for t in tracks:
-        st = t.stat()
-        key = f"{st.st_size}:{int(st.st_mtime)}"
+    for n, t in enumerate(tracks, 1):
+        key = _key(t)
         hit = cache.get(str(t))
         if hit and hit.get("key") == key:
             out[t] = hit
             continue
+        print(f"[beat_detector] ({n}/{len(tracks)}) listening to {t.name}")  # drives the UI bar
         try:
             feat = _features(t)
         except ImportError:
@@ -154,7 +167,7 @@ def _analyze_all(tracks, workspace):
         out[t] = cache[str(t)] = {"key": key, **feat}
         dirty = True
     if dirty:
-        cache_path.write_text(json.dumps(cache, indent=2, ensure_ascii=False), encoding="utf-8")
+        _save_cache(workspace, cache)
     return out
 
 
@@ -273,7 +286,7 @@ def _local_attribution(track):
 
 # ---------------------------------------------------------------- beats --------------------
 def _detect(track):
-    """Return (tempo_bpm, beat_times_seconds, duration_seconds)."""
+    """Return (tempo_bpm, beat_times_seconds, duration_seconds, measured)."""
     try:
         import librosa
         y, sr = librosa.load(str(track), sr=22050, mono=True)
@@ -281,7 +294,7 @@ def _detect(track):
         beats = librosa.frames_to_time(frames, sr=sr).tolist()
         tempo = float(tempo if getattr(tempo, "ndim", 0) == 0 else tempo[0])
         if beats:
-            return tempo, beats, float(len(y) / sr)
+            return tempo, beats, float(len(y) / sr), True
         print("[beat_detector] librosa found no beats, using constant-tempo grid")
     except ImportError:
         print("[beat_detector] librosa not installed, using constant-tempo grid")
@@ -289,7 +302,20 @@ def _detect(track):
         print(f"[beat_detector] librosa failed ({e}), using constant-tempo grid")
     dur = _ffprobe_duration(track)
     step = 60.0 / FALLBACK_BPM
-    return FALLBACK_BPM, [round(i * step, 3) for i in range(int(dur / step) + 1)], dur
+    return FALLBACK_BPM, [round(i * step, 3) for i in range(int(dur / step) + 1)], dur, False
+
+
+def _beats(track, workspace):
+    """_detect, remembered next to the track's BPM/energy (it decodes the whole song)."""
+    cache, key = _load_cache(workspace), _key(track)
+    entry = cache.get(str(track)) or {}
+    if entry.get("key") == key and entry.get("beats"):
+        return entry["tempo"], entry["beats"], entry["duration"]
+    tempo, beats, duration, measured = _detect(track)
+    if measured and entry.get("key") == key:
+        cache[str(track)] = {**entry, "tempo": tempo, "beats": beats, "duration": duration}
+        _save_cache(workspace, cache)
+    return tempo, beats, duration
 
 
 def _music_folder(settings):
@@ -339,9 +365,10 @@ def run(settings, mode, input_dir, workspace, index):
                   f"score {_score(feats[p], vibe):.2f}")
 
     tracks = []
-    for p in playlist:
+    for n, p in enumerate(playlist, 1):
         origin, attribution = candidates[p]
-        tempo, beats, duration = _detect(p)
+        print(f"[beat_detector] ({n}/{len(playlist)}) beats of {p.name}")  # drives the UI bar
+        tempo, beats, duration = _beats(p, workspace)
         tracks.append({"track": str(p), "source": origin, "energy": feats.get(p, {}).get("energy"),
                        "attribution": attribution, "tempo": round(tempo, 1),
                        "duration": round(duration, 2), "beats": [round(b, 3) for b in beats]})

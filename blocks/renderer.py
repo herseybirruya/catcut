@@ -991,6 +991,7 @@ def run(settings, mode, input_dir, workspace, index):
         if old not in beds:
             old.unlink(missing_ok=True)
     rendered, cached = [], 0  # [(chapter mp4, cached PCM audio, chapter hash)]
+    total, seen = sum(len(ch["scenes"]) for ch in chapters), 0
     fails, warns = [], []  # what is missing (fails: no usable output; warns: degraded output)
     for ch, track in zip(chapters, picks):
         stem = f"chapter_{ch['chapter_id']:02d}"
@@ -1030,11 +1031,14 @@ def run(settings, mode, input_dir, workspace, index):
             print(f"[renderer] chapter {ch['chapter_id']} cached (unchanged)")
             rendered.append((dst, audio, key))
             cached += 1
+            seen += len(jobs)
             continue
         n_fails, n_warns = len(fails), len(warns)
 
         parts, timeline, t, spoken = [], [], 0.0, []
         for j in jobs:
+            seen += 1
+            print(f"[renderer] ({seen}/{total}) scene {j['scene_id']}")  # drives the UI bar
             src, part = j["src"], seg_dir / f"{j['scene_id']}.mov"
             meme = j.get("meme") if src else None
             image = bool(meme) and _is_image(meme[0])

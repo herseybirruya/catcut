@@ -916,6 +916,14 @@ const L = {
   mv_cross: ["Sahne {0}. bölüme taşındı • Değişiklikleri Renderla'ya bas", "Scene moved into chapter {0} • Click Render Changes to preview"],
   dd_done: ["Sahne sırası güncellendi • Değişiklikleri Renderla'ya bas", "Scene order updated • Click Render Changes to preview"],
   dd_locked: ["Intro/Outro kilitli: sürüklenemez ve üzerine bırakılamaz", "Intro/Outro are locked: can't be dragged or dropped onto"],
+  step_scene: ["sahne {0} / {1}", "scene {0} of {1}"], step_file: ["dosya {0} / {1}", "file {0} of {1}"],
+  pj_sum: ["📁 Önceki projeler ({0})", "📁 Earlier projects ({0})"], pj_open: ["Aç", "Open"], pj_name: ["Adını değiştir", "Rename"],
+  pj_name_q: ["Projenin yeni adı:", "New name of the project:"], pj_meta: ["{0} sahne", "{0} scenes"], pj_4k: ["4K hazır", "4K ready"],
+  pj_confirm: ["“{0}” açılsın mı?\n\nEkrandaki proje silinmez, önceki projeler arasına taşınır.", "Open “{0}”?\n\nThe project on screen is not deleted, it moves to the earlier projects."],
+  pj_opened: ["“{0}” açıldı, kaldığın yerden devam edebilirsin.", "“{0}” is open, carry on where you left off."],
+  pj_render: ["Videosu kurgusundan eski: değişiklikleri renderla.", "Its video is older than its edit: render the changes."],
+  pj_miss_src: ["Ham dosyası bulunamayan {0} klip var; taslak çalışır, 4K için dosyaları eski yerine koy: {1}", "{0} clip(s) have no original file; drafts work, for 4K put the files back: {1}"],
+  pj_miss_all: ["Dosyası bulunamayan {0} klip var, sahneleri render edilemez: {1}", "{0} clip(s) have no file at all, their scenes cannot be rendered: {1}"],
   dd_handle: ["Sürükleyip bırakarak sırayı değiştir", "Drag and drop to reorder"],
   dd_busy: ["Render sürerken sahneler sürüklenemez", "Can't reorder scenes while a job is running"],
   t_ov_early: ["Bu overlay'i 1sn erkene al", "Shift this overlay 1s earlier"], t_ov_late: ["Bu overlay'i 1sn geç al", "Shift this overlay 1s later"],
@@ -931,7 +939,7 @@ const L = {
   st_idle: ["Hazır", "Ready"], st_running: ["Çalışıyor", "Running"], st_done: ["Tamamlandı", "Done"], st_error: ["Hata", "Error"],
   stage_starting: ["Başlatılıyor", "Starting"], stage_analysis: ["Analiz & Transkripsiyon", "Analysis & Transcription"],
   stage_director: ["AI Yönetmen", "AI Director"], stage_render: ["Render", "Render"], stage_done: ["Tamamlandı", "Done"],
-  stage_idle: ["Hazır — taslak oluşturmak için başla", "Ready — start by generating a draft"], stage_error: ["Hata oluştu — Log'a bak", "Something went wrong — check the Log"],
+  stage_idle: ["Hazır — taslak oluşturmak için başla", "Ready — start by generating a draft"], stage_error: ["Hata oluştu — Kayıtlar'a bak", "Something went wrong — check the log"],
   preview_h: ["Taslak Önizleme", "Draft Preview"], fresh: ["Yeni taslak hazır • Az önce güncellendi", "New draft ready • Just updated"],
   sk_a: ["Konuşma", "Talking"], sk_b: ["Manzara", "B-roll"], sk_x: ["Açılış / kapanış", "Opening / closing"],
   nb_lbl: ["Şu An İzlediğin Sahne", "Scene Now Playing"], nb_prev: ["← Önceki", "← Previous"], nb_next: ["Sonraki →", "Next →"], nb_first_t: ["Bu ilk sahne", "This is the first scene"], nb_last_t: ["Bu son sahne", "This is the last scene"],
@@ -1487,7 +1495,8 @@ let lastSt = null;
 function renderProgress(st) {
   const pct = st.status === "done" ? 100 : st.status === "idle" ? 0 : Math.max(0, Math.min(100, st.percent || 0));
   const stage = st.status === "error" ? t("stage_error") : st.status === "idle" ? t("stage_idle") : t("stage_" + (st.stage || "starting"));
-  $("pstage").textContent = stage;
+  const step = st.status === "running" && st.step;
+  $("pstage").textContent = stage + (step ? " · " + t(st.stage === "render" ? "step_scene" : "step_file", step[0], step[1]) : "");
   $("ppct").textContent = st.status === "idle" ? "" : "%" + pct;
   $("pfill").style.width = pct + "%";
   $("pbar").classList.toggle("error", st.status === "error");

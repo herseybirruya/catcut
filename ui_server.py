@@ -41,8 +41,9 @@ IS_WIN = os.name == "nt"
 MAX_LOG_LINES = 5000
 # Progress bar (%): per-clip analysis blocks advance inside their range on every
 # "[block] (i/N) ..." log line; the rest sit at a fixed point.
-STAGE_RANGES = {"proxy_maker": (5, 35), "transcriber": (35, 60), "media_tagger": (60, 80)}
-STAGE_FIXED = {"beat_detector": 80, "ai_director": 82, "renderer": 85}
+STAGE_RANGES = {"proxy_maker": (5, 25), "transcriber": (25, 40), "media_tagger": (40, 52),
+                "beat_detector": (52, 56), "renderer": (60, 98)}
+STAGE_FIXED = {"ai_director": 57}
 CLIP_PROGRESS_RE = re.compile(r"\[(\w+)\] \((\d+)/(\d+)\)")
 TARGET_LENGTHS = ("short", "medium", "long", "series")
 # True while un-rendered plan edits exist; the backup then already holds the
@@ -121,12 +122,13 @@ class RunState:
         self.stage = None  # block currently running
         self.sub = 0.0     # 0..1 share of the current block done (per-clip "(i/N)" log lines)
         self.peak = 0      # progress never moves backwards within a run
+        self.step = None   # [i, N] of the current block's last "(i/N)" line
         self.cancelled = False
         self.stats = None   # "18 klip · 4.2 GB · 24 dk 15 sn ham video işlendi" (orchestrator)
         self.notice = None  # quota stop / resume summary (media_tagger RESUME line)
 
     def reset_progress(self, stage=None):
-        self.stage, self.sub, self.peak = stage, 0.0, 0
+        self.stage, self.sub, self.peak, self.step = stage, 0.0, 0, None
 
     def _percent(self):
         """Progress estimate: per-clip blocks advance through their range with every
@@ -137,6 +139,8 @@ class RunState:
             return 0 if self.status != "running" else 3
         if self.stage in STAGE_RANGES:
             lo, hi = STAGE_RANGES[self.stage]
+            if self.mode in ("rerender", "render_final"):  # nothing runs before the renderer
+                lo = 3
             pct = lo + int((hi - lo) * min(1.0, self.sub))
         elif self.stage in STAGE_FIXED:
             pct = STAGE_FIXED[self.stage]
@@ -158,7 +162,7 @@ class RunState:
         with self.lock:
             m = re.match(r"\[orchestrator\] running '([\w]+)'", line)
             if m:
-                self.stage, self.sub = m.group(1), 0.0
+                self.stage, self.sub, self.step = m.group(1), 0.0, None
             m = re.match(r"\[orchestrator\] finished '([\w]+)'", line)
             if m and m.group(1) == self.stage:
                 self.sub = 1.0
@@ -166,6 +170,7 @@ class RunState:
             if m and m.group(1) == self.stage and int(m.group(3)) > 0:
                 # "(i/N)" is printed when clip i starts: i-1 clips are done
                 self.sub = max(self.sub, (int(m.group(2)) - 1) / int(m.group(3)))
+                self.step = [int(m.group(2)), int(m.group(3))]
             m = re.match(r"\[orchestrator\] stats: (.+)$", line)
             if m:
                 self.stats = m.group(1).strip()
@@ -202,6 +207,7 @@ class RunState:
                 "exit_code": self.exit_code,
                 "log_count": self.base + len(self.lines),
                 "stage": self._stage_group(),
+                "step": self.step if self.status == "running" else None,
                 "percent": self._percent(),
                 "output": _latest_output(self.mode) if self.status == "done" else None,
                 "project_stats": self.stats,

@@ -135,3 +135,29 @@ def test_older_signature_format_does_not_force_a_new_analysis(project):
     old = {**TAGGED, "path": str(src), "sig": [src.stat().st_size, 1234567890]}
     index = proxy_maker.run({}, {}, raw, ws, {"clips": {cid: old}})
     assert index["clips"][cid]["tags"] == ["#sunset"]
+
+
+def test_beats_of_an_unchanged_song_are_not_computed_again(tmp_path, monkeypatch):
+    from blocks import beat_detector
+    song, calls = tmp_path / "song.mp3", []
+    song.write_bytes(b"mp3")
+    monkeypatch.setattr(beat_detector, "_features", lambda t: {"bpm": 100.0, "energy": 0.5})
+    monkeypatch.setattr(beat_detector, "_detect", lambda t: calls.append(t) or (100.0, [0.6, 1.2], 30.0, True))
+    for _ in range(2):
+        feats = beat_detector._analyze_all([song], tmp_path)
+        assert feats[song]["bpm"] == 100.0
+        assert beat_detector._beats(song, tmp_path) == (100.0, [0.6, 1.2], 30.0)
+    assert len(calls) == 1
+    song.write_bytes(b"another song")
+    beat_detector._beats(song, tmp_path)
+    assert len(calls) == 2
+
+
+def test_the_constant_grid_fallback_is_not_remembered(tmp_path, monkeypatch):
+    from blocks import beat_detector
+    song, calls = tmp_path / "song.mp3", []
+    song.write_bytes(b"mp3")
+    monkeypatch.setattr(beat_detector, "_detect", lambda t: calls.append(t) or (120.0, [0.5], 30.0, False))
+    beat_detector._beats(song, tmp_path)
+    beat_detector._beats(song, tmp_path)
+    assert len(calls) == 2
