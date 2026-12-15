@@ -404,6 +404,11 @@
   .trow b { min-width: 64px; font-weight: 600; }
   .trow input[type=number] { width: 84px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink); font: inherit; }
   .tvwrap { overflow: hidden; border-radius: 10px; background: #000; line-height: 0; }
+  .tvwrap { position: relative; }
+  .tcap { position: absolute; pointer-events: none; line-height: 1.2; font-weight: 800; color: #fff; overflow-wrap: anywhere; }
+  .tcap.title { left: 8%; right: 8%; top: 12%; text-align: center; font-size: clamp(1rem, 4cqw, 2.2rem); text-shadow: 0 2px 8px #000, 0 0 2px #000; }
+  .tcap.price { right: 4%; top: 6%; max-width: 60%; padding: .3em .7em; border-radius: .5em; background: var(--cherry); font-size: clamp(.8rem, 2.6cqw, 1.4rem); }
+  .tvwrap { container-type: inline-size; }
   .tvwrap #tvideo { transition: transform .15s ease, filter .15s ease; transform-origin: center center; border-radius: 0; }
   .tvwrap.fx-punch #tvideo { transform: scale(1.2); }
   .tvwrap.fx-bw #tvideo { filter: grayscale(1) contrast(1.18) brightness(0.96); }
@@ -765,7 +770,7 @@
   <div class="mbox">
     <div class="mhead"><b id="ttitle"></b><button class="star-btn" id="t-star"></button><button class="ghost" id="tclose" data-i="close"></button></div>
     <div class="ttop">
-    <div class="tvwrap" id="tvwrap"><video id="tvideo" playsinline preload="metadata"></video></div>
+    <div class="tvwrap" id="tvwrap"><video id="tvideo" playsinline preload="metadata"></video><div class="tcap" id="t-cap-prev" aria-hidden="true"></div></div>
     <div id="tbarwrap">
       <div id="tbar" data-i-title="t_bar_t">
         <div class="z z1"><span></span></div><div class="z z2"><span id="t-zmain"></span><i class="cutband"></i></div><div class="z z3"><span></span></div>
@@ -812,6 +817,11 @@
       <div class="accb"><div class="accin"><div id="t-sugg"></div><div class="fxrow" id="t-fx"></div></div></div></div>
     <div class="acc" data-acc="e" id="t-meme-sec"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="meme_h"></span><span class="accbd" id="acc-bd-e"></span></button>
       <div class="accb"><div class="accin"><div id="t-meme"></div></div></div></div>
+    <div class="acc" data-acc="f"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="cap_h"></span><span class="accbd" id="acc-bd-f"></span></button>
+      <div class="accb"><div class="accin">
+      <div class="trow"><input type="text" id="t-cap" maxlength="80" style="flex:1;min-width:160px" data-i-ph="cap_ph" data-i-aria="cap_h"><select id="t-cap-style" data-i-aria="cap_style"><option value="title" data-i="cap_title"></option><option value="price" data-i="cap_price"></option></select></div>
+      <div id="t-price"></div>
+      <div class="hint" data-i="cap_hint"></div></div></div></div>
     </div>
     <div class="tfoot">
       <button class="primary sm" id="t-save" data-i="t_save"></button>
@@ -1075,6 +1085,12 @@ const L = {
   meme_playing: ["🔊 Çalıyor: {0}", "🔊 Playing: {0}"], meme_stopped: ["Önizleme durduruldu", "Preview stopped"], meme_play_fail: ["Ses çalınamadı: ", "Could not play sound: "],
   meme_audio_t: ["Ses efekti: video kesilmez, konuşmanın üzerine sahne sonunda bindirilir", "Sound effect: the video is not cut, it is mixed over the speech at the end of the scene"],
   sg_sfx: ["Ses efekti: {0}", "Sound effect: {0}"], meme_badge_sfx_t: ["Sahne sonu ses efekti: {0}", "Sound effect at scene end: {0}"],
+  cap_h: ["F) 🔤 Ekrana Yazı", "F) 🔤 On-Screen Text"], cap_ph: ["Örn: Phuket'e varış", "E.g. Arriving in Phuket"], cap_style: ["Yazının biçimi", "Text style"],
+  cap_title: ["Başlık (üstte, büyük)", "Title (top, large)"], cap_price: ["Fiyat etiketi (köşede)", "Price tag (corner)"],
+  cap_hint: ["Sahnenin ilk 4 saniyesinde görünür. Silmek için kutuyu boşalt.", "Shown for the first 4 seconds of the scene. Empty the box to remove it."],
+  cap_said: ["Bu sahnede fiyat geçiyor: {0}", "A price is spoken here: {0}"], cap_add: ["Etiket olarak ekle", "Add as a tag"],
+  cap_badge_t: ["Ekran yazısı: {0}", "On-screen text: {0}"], cap_price_t: ["Konuşmada fiyat geçiyor. Tek tıkla köşeye “{0}” etiketi ekler; istemezsen görmezden gel.", "A price is spoken. One click adds a “{0}” tag in the corner; ignore it if you don't want it."],
+  cap_added: ["Fiyat etiketi eklendi: {0}. Videoda görmek için değişiklikleri renderla.", "Price tag added: {0}. Render the changes to see it."],
   sg_badge: ["💡 Öneri", "💡 Suggestion"], sg_t: ["Öneri ({0}): {1}\nTek tıkla İnce Ayar efektlerine ekler; istemezsen görmezden gel.", "Suggestion ({0}): {1}\nOne click adds it to the Fine-Tune effects; or just ignore it."],
   sg_busy_t: ["Bir render sürüyor; bitince uygulayabilirsin", "A render is running; apply it when it finishes"],
   sg_applied: ["Öneri uygulandı: {0} • Değişiklikleri renderlamayı unutma", "Suggestion applied: {0} • Remember to render the changes"],
@@ -2100,14 +2116,16 @@ function renderScenes() {
       el.dataset.ci = ci; el.dataset.si = si;
       const text = sceneText(sc);
       el.innerHTML = `<img class="sthumb" loading="lazy" decoding="async" draggable="false" alt="" src="/api/frame/${encodeURIComponent(sc.clip_id)}?t=${((sc.clip_start + sc.clip_end) / 2).toFixed(1)}">
-        <div class="top">${locked ? "" : `<span class="grip" title="${esc(t("dd_handle"))}">⋮⋮</span>`}${locked ? "" : `<b>${++no}</b>`}<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span><span>${sc.duration}s</span><span style="margin-left:auto">${sugBadge(sc)}${fxBadges(sc)}${sc.muted ? "🔇" : "🔊"}</span>${!locked && (sc.role !== "a_roll" || sc.cutaways) ? `<button class="pbtn swbtn" title="${esc(t("sw_btn"))}" aria-label="${esc(t("sw_btn"))}">⇄</button>` : ""}<button class="pbtn prev" title="${esc(t("preview_t"))}" aria-label="${esc(t("preview_t"))}">▶</button></div>
+        <div class="top">${locked ? "" : `<span class="grip" title="${esc(t("dd_handle"))}">⋮⋮</span>`}${locked ? "" : `<b>${++no}</b>`}<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span><span>${sc.duration}s</span><span style="margin-left:auto">${sugBadge(sc)}${sc.price && !sc.caption ? `<button type="button" class="sugb prc" title="${esc(t("cap_price_t", sc.price))}">🏷️ ${esc(sc.price)}</button>` : ""}${fxBadges(sc)}${sc.muted ? "🔇" : "🔊"}</span>${!locked && (sc.role !== "a_roll" || sc.cutaways) ? `<button class="pbtn swbtn" title="${esc(t("sw_btn"))}" aria-label="${esc(t("sw_btn"))}">⇄</button>` : ""}<button class="pbtn prev" title="${esc(t("preview_t"))}" aria-label="${esc(t("preview_t"))}">▶</button></div>
         <div class="txt">${esc(text)}</div>
         <button class="rm">${excluded.has(sc.scene_id) ? t("undo_back") : t("remove")}</button>`;
       const label = `${t("chapter")} ${ch.chapter_id} · ${sc.type} · ${sc.clip_start.toFixed(1)}–${sc.clip_end.toFixed(1)}s`;
       const sw = el.querySelector(".swbtn");
       if (sw) sw.addEventListener("click", () => openSwap(ci, si, sc));
       el.querySelector(".prev").addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
-      const sb = el.querySelector(".sugb");
+      const pr = el.querySelector(".prc");
+      if (pr) pr.addEventListener("click", (e) => { e.stopPropagation(); addPrice(ci, si, sc, pr); });
+      const sb = el.querySelector(".sugb:not(.prc)");
       if (sb) sb.addEventListener("click", (e) => { e.stopPropagation(); applySuggestion(ci, si, sc, sb); });
       const th = el.querySelector(".sthumb");
       th.addEventListener("error", () => th.remove());   // no frame: the card simply stays text-only
@@ -2518,7 +2536,7 @@ $("nb-tune").addEventListener("click", async () => {
     const c = await api(`/api/scene-context/${at.ci}/${at.si}`);
     T = { ...at, ctx: c, start: c.clip_start, end: c.clip_end, ca: null, cb: null,
           overlays: c.overlays.map(o => ({ ...o })),
-          effects: [...(c.effects || [])], meme: c.meme_after ? { file: c.meme_after.file, max_sec: Number(c.meme_after.max_sec) || 3 } : null };
+          effects: [...(c.effects || [])], meme: c.meme_after ? { file: c.meme_after.file, max_sec: Number(c.meme_after.max_sec) || 3 } : null, caption: c.caption ? { ...c.caption } : null };
     openTune();
     loadMemes();
   } catch (e) { errToast(e); }
@@ -2538,6 +2556,7 @@ function accBadges() {
   set("acc-bd-c", T.overlays.length ? `(${T.overlays.length})` : "", true);
   set("acc-bd-d", T.effects.length ? `(${t("acc_active", T.effects.length)})` : "", true);
   const m = T.meme && T.meme.file, ml = m ? ((memeList || []).find(x => x.file === m) || {}).label || m.split("/").pop() : "";
+  set("acc-bd-f", `(${T.caption ? T.caption.text : t("acc_none")})`, !!T.caption);
   set("acc-bd-e", `(${m ? ml : t("acc_none")})`, !!m);
 }
 function splitState() {
@@ -2714,7 +2733,26 @@ function renderTune() {
       ob.appendChild(all);
     }
   } else ob.innerHTML = `<span class="hint">${t("t_ov_none")}</span>`;
-  renderFx(); renderMeme(); accBadges(); splitState();
+  renderFx(); renderMeme(); renderCap(); accBadges(); splitState();
+}
+// ---- on-screen text of the scene ----
+function renderCap() {
+  const c = T.caption, p = $("t-cap-prev");
+  if (document.activeElement !== $("t-cap")) $("t-cap").value = c ? c.text : "";
+  if (c) $("t-cap-style").value = c.style;
+  p.className = "tcap " + (c ? c.style : ""); p.textContent = c ? c.text : "";
+  $("t-price").innerHTML = T.ctx.price && !c ? `<div class="sugrow"><span>${esc(t("cap_said", T.ctx.price))}</span><button type="button" class="sugb">${esc(t("cap_add"))}</button></div>` : "";
+}
+const readCap = () => { const x = $("t-cap").value.trim(); T.caption = x ? { text: x, style: $("t-cap-style").value } : null; renderCap(); accBadges(); };
+$("t-cap").addEventListener("input", readCap); $("t-cap-style").addEventListener("change", readCap);
+$("t-price").addEventListener("click", (e) => { if (!e.target.closest("button")) return; T.caption = { text: T.ctx.price, style: "price" }; renderCap(); accBadges(); $("t-cap").focus(); });
+async function addPrice(ci, si, sc, btn) {
+  if ($("badge").classList.contains("running")) { toast(t("sg_busy_t"), "info"); return; }
+  btn.disabled = true;
+  try {
+    await post("/api/scene-edit", { chapter_idx: ci, scene_idx: si, scene_id: sc.scene_id, caption: { text: sc.price, style: "price" } });
+    await planSaved(t("cap_added", sc.price));
+  } catch (e) { errToast(e); btn.disabled = false; }
 }
 // ---- comedy effects & meme cutaway (Fine-Tune) ----
 const FX = ["punch_in", "bw_dramatic", "voice_distort"], FX_ICON = { punch_in: "🔍", bw_dramatic: "🎬", voice_distort: "🎙️" };
@@ -2732,6 +2770,7 @@ function fxBadges(sc) {
     const mf = sc.meme_after.file.split("/").pop(), snd = isAudioMeme(mf);
     h += `<span class="fxb" title="${esc(t(snd ? "meme_badge_sfx_t" : "meme_badge_t", mf))}">${snd ? "🔊" : "😹"}</span>`;
   }
+  if (sc.caption) h += `<span class="fxb" title="${esc(t("cap_badge_t", sc.caption.text))}">🔤</span>`;
   return h + privBadge(sc.tags);
 }
 // ---- 💡 effect suggestions (optional, never auto-applied) ----
@@ -2943,10 +2982,11 @@ $("t-reset").addEventListener("click", () => {
   T.overlays = T.ctx.overlays.map(o => ({ ...o }));
   T.effects = [...(T.ctx.effects || [])];
   T.meme = T.ctx.meme_after ? { file: T.ctx.meme_after.file, max_sec: Number(T.ctx.meme_after.max_sec) || 3 } : null;
+  T.caption = T.ctx.caption ? { ...T.ctx.caption } : null;
   renderTune();
 });
 function tBody(renderNow) {
-  const body = { chapter_idx: T.ci, scene_idx: T.si, scene_id: T.id, clip_start: T.start, clip_end: T.end, overlays: T.overlays, effects: T.effects, meme_after: T.meme, render_now: renderNow };
+  const body = { chapter_idx: T.ci, scene_idx: T.si, scene_id: T.id, clip_start: T.start, clip_end: T.end, overlays: T.overlays, effects: T.effects, meme_after: T.meme, caption: T.caption, render_now: renderNow };
   if (T.ca != null && T.cb != null && Math.abs(T.cb - T.ca) >= 0.1) body.cut_range = [T.ca, T.cb];
   else if ((T.ca == null) !== (T.cb == null)) { toast(t("t_cut_need")); return null; }
   return body;

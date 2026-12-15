@@ -1,0 +1,75 @@
+"""On-screen text of a scene: validated by the server, prices in the speech are offered, not added."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+from fastapi.testclient import TestClient
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import ui_server  # noqa: E402
+
+client = TestClient(ui_server.app)
+
+
+@pytest.fixture
+def plan(tmp_path, monkeypatch):
+    monkeypatch.setattr(ui_server, "RUN", ui_server.RunState())
+    monkeypatch.setattr(ui_server, "PENDING_BATCH", False)
+    for name, file in (("EDIT_PLAN", "edit_plan.json"), ("EDIT_PLAN_BAK", "edit_plan.bak.json"),
+                       ("MEDIA_INDEX", "media_index.json")):
+        monkeypatch.setattr(ui_server, name, tmp_path / file)
+    segments = [{"start": 1, "end": 4, "text": "Burada motor kiralamak 250 baht."},
+                {"start": 11, "end": 14, "text": "Sonra üç gün kaldık."}]
+    (tmp_path / "media_index.json").write_text(json.dumps({"clips": {"a": {
+        "path": "a.mp4", "duration": 60.0, "transcript_segments": segments}}}), encoding="utf-8")
+    scenes = [{"scene_id": f"s{i}", "clip_id": "a", "start": i * 10.0, "end": i * 10.0 + 8, "role": "a_roll"}
+              for i in range(2)]
+    (tmp_path / "edit_plan.json").write_text(json.dumps(
+        {"mode": "m", "chapters": [{"chapter_id": "c1", "scenes": scenes}]}), encoding="utf-8")
+    return lambda: json.loads((tmp_path / "edit_plan.json").read_text(encoding="utf-8"))["chapters"][0]["scenes"]
+
+
+def _edit(**body):
+    return client.post("/api/scene-edit", json={"chapter_idx": 0, "scene_idx": 0, **body})
+
+
+def test_caption_is_cleaned_saved_listed_and_removed(plan):
+    assert _edit(caption={"text": "  Phuket'e\n varış  ", "style": "title"}).status_code == 200
+    want = {"text": "Phuket'e varış", "style": "title"}
+    assert plan()[0]["caption"] == want
+    assert client.get("/api/edit-plan").json()["chapters"][0]["scenes"][0]["caption"] == want
+    assert client.get("/api/scene-context/0/0").json()["caption"] == want
+    _edit(clip_end=7)  # another edit leaves it alone
+    assert plan()[0]["caption"] == want
+    _edit(caption=None)
+    assert "caption" not in plan()[0]
+
+
+@pytest.mark.parametrize("bad", [{"text": "x" * 81, "style": "title"}, {"text": "x", "style": "huge"}, "x"])
+def test_bad_caption_is_refused(plan, bad):
+    assert _edit(caption=bad).status_code == 400
+
+
+def test_a_split_scene_shows_its_text_once(plan):
+    _edit(caption={"text": "Merhaba", "style": "title"})
+    client.post("/api/scene-split", json={"chapter_idx": 0, "scene_idx": 0, "split_sec": 4})
+    assert ["caption" in s for s in plan()] == [True, False, False]
+    _edit(cut_range=[1, 2])
+    assert ["caption" in s for s in plan()] == [True, False, False, False]
+
+
+def test_a_spoken_price_is_offered(plan):
+    scenes = client.get("/api/edit-plan").json()["chapters"][0]["scenes"]
+    assert [s["price"] for s in scenes] == ["250 baht", ""]
+    assert client.get("/api/scene-context/0/0").json()["price"] == "250 baht"
+
+
+@pytest.mark.parametrize("said, price", [
+    ("Gecesi 1.500 liraya geldi", "1.500 lira"), ("3 bin dolar verdik", "3 bin dolar"),
+    ("sadece 12,5 euro", "12,5 euro"), ("$20 ödedik", "$20"), ("20₺ tuttu", "20₺"),
+    ("günlük üç yüz baht", "300 baht"), ("Yüz elli liraya aldık", "150 lira"), ("bin iki yüz dolar", "1.200 dolar"),
+    ("iki bin beş yüz on lira", "2.510 lira"), ("bir lira", "1 lira"), ("yüzü asıktı, lira yoktu", ""),
+    ("3 gün 2 gece", ""), ("5 bahçe gezdik", ""), ("10 TL'ye aldık", "10 TL")])
+def test_price_words(said, price):
+    assert ui_server._price_said(said) == price

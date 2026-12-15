@@ -595,10 +595,14 @@ def save_key_shots(payload: dict = Body(...)):
     return {"saved": len(shots)}
 
 
-def _preview(clip, start, end):
+def _said(clip, start, end):
     words = [s.get("text", "") for s in clip.get("transcript_segments", [])
              if s.get("start", 0) >= start - 0.05 and s.get("start", 0) < end]
-    text = " ".join(w.strip() for w in words).strip()
+    return " ".join(w.strip() for w in words).strip()
+
+
+def _preview(clip, start, end):
+    text = _said(clip, start, end)
     return text[:110] + ("…" if len(text) > 110 else "")
 
 
@@ -615,6 +619,49 @@ def _clean_effects(raw):
         raw = [raw]
     names = {str(x).strip().lower() for x in (raw or [])}
     return [e for e in COMEDY_EFFECTS if e in names]
+
+
+CAPTION_STYLES, CAPTION_MAX = ("title", "price"), 80
+
+
+def _clean_caption(raw):
+    """Validate a `caption` payload -> {"text", "style"}, or None for an empty text."""
+    if not isinstance(raw, dict) or raw.get("style") not in CAPTION_STYLES:
+        raise HTTPException(400, "caption must be {text, style: title|price} or null")
+    text = " ".join(str(raw.get("text") or "").split())
+    if len(text) > CAPTION_MAX:
+        raise HTTPException(400, f"Ekran yazısı en çok {CAPTION_MAX} karakter olabilir")
+    return {"text": text, "style": raw["style"]} if text else None
+
+
+_WORD_NUM = {w: n for n, w in enumerate("sıfır bir iki üç dört beş altı yedi sekiz dokuz".split())} | {
+    w: n * 10 for n, w in enumerate("on yirmi otuz kırk elli altmış yetmiş seksen doksan".split(), 1)}
+_NUM_WORDS_RE = re.compile(rf"\b(?:(?:{'|'.join(_WORD_NUM)}|yüz|bin)\b\s?)+", re.I)
+
+
+def _digits(m):
+    """Regex callback: spoken Turkish number ("iki bin beş yüz ") -> "2.500 "."""
+    total = part = 0
+    for w in m.group(0).replace("İ", "i").replace("I", "ı").lower().split():
+        if w == "bin":
+            total, part = total + (part or 1) * 1000, 0
+        elif w == "yüz":
+            part = (part or 1) * 100
+        else:
+            part += _WORD_NUM.get(w, 0)
+    return f"{total + part:,} ".replace(",", ".")
+
+
+_NUM = r"\d[\d.,]*(?:\s(?:bin|milyon))?"
+_PRICE_RE = re.compile(rf"([$€₺£฿]\s?\d[\d.,]*\d|[$€₺£฿]\s?\d|{_NUM}\s?[$€₺£฿]|{_NUM}\s"
+                       r"(?:baht(?!iyar)|dolar|euro|avro|lira|tl\b|sterlin|rupi|dong|yen\b|won\b))", re.I)
+
+
+def _price_said(text):
+    """First price in a spoken text ("250 baht"), number words as digits; "" when there is none."""
+    text = text or ""
+    m = _PRICE_RE.search(text) or _PRICE_RE.search(_NUM_WORDS_RE.sub(_digits, text))
+    return m.group(1) if m else ""
 
 
 def _clean_meme(raw):
@@ -732,6 +779,9 @@ def get_edit_plan():
                 "clip_start": sc.get("start", 0),
                 "clip_end": sc.get("end", 0),
                 "effects": _clean_effects(sc.get("effects")),
+                "caption": sc.get("caption"),
+                "price": _price_said(_said(clips.get(sc.get("clip_id"), {}), sc.get("start", 0), sc.get("end", 0)))
+                         if role == "a_roll" else "",
                 "meme_after": sc.get("meme_after") if isinstance(sc.get("meme_after"), dict) else None,
                 "suggested_effects": suggestions.get(sc.get("scene_id"), []),
             })
@@ -814,6 +864,7 @@ def scene_context(chapter_idx: int, scene_idx: int):
         "prev_used_end": prev_used_end, "next_used_start": next_used_start, "used_ranges": used,
         "before_segments": before, "after_segments": after, "overlays": overlays,
         "effects": _clean_effects(sc.get("effects")),
+        "caption": sc.get("caption"), "price": _price_said(_said(clip, start, end)),
         "meme_after": sc.get("meme_after") if isinstance(sc.get("meme_after"), dict) else None,
         "suggested_effects": _plan_suggestions(plan, clips).get(sc.get("scene_id"), []),
     }
@@ -987,6 +1038,13 @@ def scene_edit(payload: dict = Body(...)):
             o.pop("meme_after", None)
         if meme:
             scenes_out[-1]["meme_after"] = meme
+    if "caption" in payload:
+        cap = _clean_caption(payload["caption"]) if payload["caption"] else None
+        scenes_out[0].pop("caption", None)
+        if cap:
+            scenes_out[0]["caption"] = cap
+    for o in scenes_out[1:]:  # the text belongs to the scene's first seconds
+        o.pop("caption", None)
     for o in scenes_out[:-1]:  # a cut splits the scene: the cutaway plays after the LAST piece only
         o.pop("meme_after", None)
 
@@ -1046,6 +1104,7 @@ def scene_split(payload: dict = Body(...)):
     first = {**base, "start": round(start, 3), "end": round(split, 3), **({"overlays": left_ov} if left_ov else {})}
     second = {**base, "scene_id": _next_scene_id(plan, sc), "start": round(split, 3), "end": round(end, 3),
               **({"overlays": right_ov} if right_ov else {})}
+    second.pop("caption", None)  # shown once, at the start
     if isinstance(sc.get("meme_after"), dict):
         second["meme_after"] = sc["meme_after"]
     plan["chapters"][ci]["scenes"][si:si + 1] = [first, second]
