@@ -2067,6 +2067,7 @@ def _new_archive_dir():
 
 
 @app.post("/api/project/reset")
+@_locked  # the plan is moved: no scene edit may write it meanwhile
 def reset_project(payload: dict = Body(default={})):
     """Archive the current project (plan, index, renders) and start clean. Proxies and the
     per-clip analysis are kept. Body (optional): {"input_folder": str} - extra guard so the
