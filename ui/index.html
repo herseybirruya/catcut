@@ -268,7 +268,7 @@
   @media (max-width: 640px) {
     header { flex-wrap: wrap; } .hctl { width: 100%; margin: 0; justify-content: space-between; flex-wrap: nowrap; }
     .frow { flex-wrap: wrap; } .frow input { flex-basis: 100%; } .frow button { flex: 1; justify-content: center; }
-    .scenes { grid-template-columns: 1fr 1fr; } .nowbar .nb-ctl .ghost { flex: 1 1 auto; justify-content: center; }
+    .scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .scene .top { flex-wrap: wrap; } .nowbar .nb-ctl .ghost { flex: 1 1 auto; justify-content: center; }
     #scenes-drawer .dhint { display: none; }
   }
   .strip { display: flex; gap: 2px; height: 22px; }
@@ -1295,7 +1295,7 @@ async function loadSettings() {
 let keyInfo = null;
 async function loadKeyStatus() {
   try { keyInfo = await api("/api/api-key-status"); } catch { keyInfo = null; }
-  renderKeyStatus(); if (!outputs.length) showVideo();
+  renderKeyStatus(); if (loaded && !outputs.length) showVideo();
 }
 function renderKeyStatus() {
   const dot = $("settings-dot"), noKey = !!keyInfo && !keyInfo.set;
@@ -1921,7 +1921,7 @@ function renderScenes() {
   }
   applyState();
 }
-let dragSrc = null;
+let dragSrc = null, loaded = false;   // loaded: first answers are in, so "nothing here" is really true
 function clearDropMarks() { document.querySelectorAll("#scenes .drop-target, #scenes .drop-end").forEach(x => x.classList.remove("drop-target", "drop-end")); }
 async function dropScene(toCi, toSi) {
   const src = dragSrc; dragSrc = null; clearDropMarks();
@@ -1943,7 +1943,7 @@ function setConfirming(on) {
 let draftMode = true;
 const applyLbl = (n) => t(draftMode ? "apply_draft" : "apply_4k", n);
 function applyState() {
-  document.body.classList.toggle("first-run", !outputs.length && !plan.chapters.length);   // nothing to edit or publish yet
+  document.body.classList.toggle("first-run", loaded && !outputs.length && !plan.chapters.length);   // nothing to edit or publish yet
   const n = pendingCount(), nx = excluded.size, running = $("badge").classList.contains("running");
   const btn = $("apply-btn"), label = $("apply-label"), hint = $("apply-hint");
   const rendering = running && (lastMode === "rerender" || lastMode === "render_final");
@@ -3075,6 +3075,7 @@ document.querySelectorAll("#fs-seg button").forEach(b => b.addEventListener("cli
   }
   applyStatic(); $("run-label").textContent = t("gen"); $("badge").textContent = t("st_idle"); renderProgress({ status: "idle" });
   await Promise.allSettled([loadModes(), loadSettings(), loadOutputs(), loadPlan(), loadClips(), loadKeyStatus(), loadKit(), loadReels()]);
+  loaded = true; applyState(); if (!outputs.length) showVideo();
   renderPublish(); updateCapBtn(); npBtnState();
   // Attach to an already-running/finished run (e.g. after page reload).
   try {
