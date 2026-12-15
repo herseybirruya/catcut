@@ -793,7 +793,8 @@ def test_caption_image_fits_and_keeps_its_proportions(tmp_path, w, h, text):
         cw, ch = image.open(tmp_path / "c.png").size
         assert x >= 0 and y >= 0 and x + cw <= w and y + ch <= h
         if style == "title":
-            assert abs(x + cw / 2 - w / 2) <= w * 0.02 and y >= h * 0.6
+            assert abs(x + cw / 2 - w / 2) <= w * 0.02
+            assert y == round(h * 0.12) and y + ch <= h * 0.5
         else:
             assert x > w * 0.3 and x + cw >= w * 0.9 and y + ch <= h * 0.2
 

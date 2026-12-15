@@ -90,7 +90,8 @@ cache hash only when set, so existing plans keep their cache and toggling an eff
 re-renders only that chapter. Meme files are managed by blocks/meme_library.py.
 
 On-screen text (optional, per scene): `"caption": {"text": "...", "style": "title"|"price"}`, at
-most 80 characters. title = large centred text in the lower third (wraps to two lines), price =
+most 80 characters. title = large centred text near the top (the bottom
+belongs to subtitles, Reels buttons and the cat; wraps to two lines), price =
 small solid label in the upper right corner. Drawn with Pillow into a transparent PNG (so no
 FFmpeg text filter is needed) and overlaid above everything else of the scene, from 0.3 s after
 its start for at most 4 s, with a soft fade. Ignored on intro/outro. Without Pillow or a font the
@@ -216,6 +217,7 @@ CAT_WALK = (12, 12, 5.0, 0.16)  # drawings, drawings per second, seconds, width 
 CAPTION_STYLES = ("title", "price")
 CAPTION_MAX_CHARS = 80
 CAPTION_S = (0.3, 4.0, 0.25)  # gap to both scene ends, longest time on screen, fade
+CAPTION_TOP = 0.12          # upper edge of a title, fraction of the frame height
 CAPTION_SIZE = {"title": 0.1, "price": 0.06}
 # tried after publish_kit's bold fonts: older macOS bold fonts may lack newer signs like the lira
 CAPTION_EXTRA_FONTS = ("/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/SFNS.ttf",
@@ -547,7 +549,7 @@ def _caption_image(caption, dst, w, h):
         d = ImageDraw.Draw(img)
         for (x, y), ln in zip(spots, lines):
             d.text((x, y), ln, font=font, fill="white", stroke_width=stroke, stroke_fill=(15, 15, 15))
-        pos = (w - img.width) // 2, round(h * 0.95) - img.height
+        pos = (w - img.width) // 2, round(h * CAPTION_TOP)
     else:
         d = ImageDraw.Draw(img)
         d.rounded_rectangle((0, 0, img.width - 1, img.height - 1), radius=pad, fill=(255, 205, 40))
@@ -700,7 +702,7 @@ def _cached_scene(scene_dir, used, src, start, length, dst, w, h, fps, *args, **
         [CACHE_VERSION, src, start, length, w, h, fps, args, kw, _vcodec("", False),
          PCM, SPEECH_CLEAN, PUNCH_IN_ZOOM, BW_DRAMATIC, VOICE_DISTORT, STICKER_BOX, STICKER_MARGIN,
          STICKER_FADE_S, SFX_FADE_S, SFX_LIMIT,
-         *([CAPTION_S, CAPTION_SIZE] if kw.get("caption") else []),
+         *([CAPTION_S, CAPTION_SIZE, CAPTION_TOP] if kw.get("caption") else []),
          *([CAT_WALK] if kw.get("cat") else [])],
         sort_keys=True, default=_file_sig).encode()).hexdigest()[:20]
     keep = scene_dir / f"{key}.mov" if scene_dir else None
@@ -1038,7 +1040,7 @@ def _chapter_hash(jobs, track, render_key):
                     "overlays": [[_file_sig(o[0]), *o[1:]] for o in j["overlays"]],
                     **({"fx": [PUNCH_IN_ZOOM, BW_DRAMATIC, VOICE_DISTORT]} if j.get("effects")
                        else {}),
-                    **({"cap": [CAPTION_S, CAPTION_SIZE]} if j.get("caption") else {}),
+                    **({"cap": [CAPTION_S, CAPTION_SIZE, CAPTION_TOP]} if j.get("caption") else {}),
                     **({"cat": [CAT_WALK, [_file_sig(f) for f in _cat_frames()]]}
                        if "cat_walk" in j.get("effects", ()) else {}),
                     **({"meme": [_file_sig(j["meme"][0]), j["meme"][1], MEME_GAIN_DB,
