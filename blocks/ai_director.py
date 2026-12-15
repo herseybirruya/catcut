@@ -487,12 +487,17 @@ def _pacing_rules(length, chapter_min, prof, footage_min):
                  "and explanations from setup to punchline, including natural back-and-forth, "
                  "short pauses and reactions. Only cut true dead air, repeated takes, false starts "
                  "and clearly off-topic chatter; never trim a conversation down to its highlights.")
+    much = footage_min > hi * 1.5
+    select = (f"TOO MUCH FOOTAGE FOR THE LENGTH: {footage_min:.0f} min were filmed. Choose: stay under {hi} "
+              "minutes in total, keep the best conversations and stories whole and leave weaker "
+              "topics out completely instead of shortening everything. ")
     if length == "long":
         return ["PACING: relaxed, conversational long-form vlog; let scenes breathe.", keep_talk,
                 f"TARGET LENGTH (long vlog): ~{chapter_min:g} min chapters ({c_lo}-{c_hi} min), "
-                f"about {lo}-{hi} minutes in total. target_chapter_minutes is a goal, NOT a "
+                f"about {lo}-{hi} minutes in total. " + (select if much else
+                "target_chapter_minutes is a goal, NOT a "
                 f"ceiling: do NOT compress {footage_min:.0f} min of footage into a ~10 minute "
-                "cut; keep every meaningful spoken passage. " + no_pad]
+                "cut; keep every meaningful spoken passage. ") + no_pad]
     e_lo, e_hi = prof["episodes"]
     return ["PACING: full edit / series. Viewers watch each episode on its own; keep the full "
             "story and let scenes breathe.", keep_talk,
@@ -500,9 +505,9 @@ def _pacing_rules(length, chapter_min, prof, footage_min):
             f"of ~{chapter_min:g} min ({c_lo}-{c_hi} min), about {lo}-{hi} minutes in total. "
             "Split episodes at the strongest day/location/topic break, in recording order; every "
             "episode opens with a hook or clear setup and ends on a natural closing beat.",
-            f"target_chapter_minutes is a goal, NOT a ceiling: do NOT squeeze "
-            f"{footage_min:.0f} min of footage into a short video; keep nearly all meaningful "
-            "speech. " + no_pad]
+            (select if much else "target_chapter_minutes is a goal, NOT a ceiling: do NOT squeeze "
+             f"{footage_min:.0f} min of footage into a short video; keep nearly all meaningful "
+             "speech. ") + no_pad]
 
 
 def _load_beats(settings, workspace):

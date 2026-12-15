@@ -115,3 +115,12 @@ def test_a_cut_far_over_the_chosen_length_is_said(capsys):
     ai_director._say_if_too_long(scenes(80) + scenes(84), ai_director.LENGTH_PROFILES["series"])
     assert capsys.readouterr().out == ("[ai_director] NOTICE: the cut is 164 min, you chose 45-70 min. "
                                        "To shorten it, type it into the edit box\n")
+
+
+@pytest.mark.parametrize("length", ["long", "series"])
+def test_the_ai_is_told_to_choose_when_there_is_far_more_footage_than_asked_for(length):
+    prof = ai_director.LENGTH_PROFILES[length]
+    rules = lambda minutes: " ".join(ai_director._pacing_rules(length, prof["default"], prof, minutes))
+    assert "TOO MUCH" not in rules(prof["total"][1]) and "meaningful" in rules(prof["total"][1])
+    crowded = rules(240)   # "keep all speech" and "45-70 minutes" cannot both be followed
+    assert f"stay under {prof['total'][1]} minutes" in crowded and "meaningful" not in crowded
