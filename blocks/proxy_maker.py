@@ -197,7 +197,9 @@ def cleanup(workspace):
         p.unlink()
     idx_path = Path(workspace) / "media_index.json"
     if idx_path.exists():
-        idx = json.loads(idx_path.read_text())
+        idx = json.loads(idx_path.read_text(encoding="utf-8"))
         for c in idx.get("clips", {}).values():
             c.pop("proxy_path", None)
-        idx_path.write_text(json.dumps(idx, indent=2, ensure_ascii=False))
+        tmp = idx_path.with_suffix(".json.tmp")  # atomic: a kill mid-write never truncates it
+        tmp.write_text(json.dumps(idx, indent=2, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, idx_path)

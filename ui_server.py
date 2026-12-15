@@ -2064,5 +2064,38 @@ def reset_project(payload: dict = Body(default={})):
             "archived_files": moved, "archived_bytes": moved_bytes, "skipped": skipped}
 
 
+# Disk space. The ONLY code path that deletes cached proxies or archived projects; tags and
+# transcripts live in the index / clip cache and survive both.
+CACHE_KINDS = ("proxies", "archive")
+
+
+@app.get("/api/cache")
+def cache_info():
+    out = {}
+    for kind in CACHE_KINDS:
+        n, b = _tree_size(WORKSPACE / kind) if (WORKSPACE / kind).is_dir() else (0, 0)
+        out[kind] = {"files": n, "bytes": b}
+    return out
+
+
+@app.post("/api/cache/clear")
+def cache_clear(payload: dict = Body(...)):
+    kind = payload.get("what")
+    if kind not in CACHE_KINDS:
+        raise HTTPException(400, f"Unknown cache: {kind!r} (expected one of {', '.join(CACHE_KINDS)})")
+    _need_idle()
+    target = WORKSPACE / kind
+    n, b = _tree_size(target) if target.is_dir() else (0, 0)
+    try:
+        if kind == "proxies":
+            from blocks import proxy_maker
+            proxy_maker.cleanup(WORKSPACE)
+        elif target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+    except OSError as e:
+        raise HTTPException(500, f"Silinemedi / Could not delete {kind}: {e}")
+    return {"ok": True, "removed_files": n, "freed_bytes": b}
+
+
 if __name__ == "__main__":
     uvicorn.run(app, host="127.0.0.1", port=8000, log_level="info")

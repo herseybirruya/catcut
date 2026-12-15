@@ -115,3 +115,38 @@ def test_clips_of_another_folder_leave_the_index_but_stay_cached(tmp_path):
 
     assert index["clips"] == {}
     assert proxy_maker.load_clip_cache(ws)["abc1234567"] == CLIP
+
+
+# ---- disk space: the only code path that deletes proxies or archived projects ----------
+
+def test_cache_info_reports_sizes(ws):
+    reset()
+    info = TestClient(ui_server.app).get("/api/cache").json()
+    assert info["proxies"] == {"files": 1, "bytes": 5}
+    assert info["archive"]["files"] == 4  # index + plan + final render + reel
+
+
+def test_clearing_proxies_keeps_tags_and_archive(ws):
+    c = TestClient(ui_server.app)
+    r = c.post("/api/cache/clear", json={"what": "proxies"})
+    assert r.status_code == 200 and r.json()["freed_bytes"] == 5
+    assert list((ws / "proxies").glob("*.mp4")) == []
+    clip = json.loads((ws / "media_index.json").read_text(encoding="utf-8"))["clips"]["abc1234567"]
+    assert clip["tags"] == ["#sunset"] and clip["transcript"] == "merhaba İstanbul"
+    assert (ws / "outputs" / "final_4k.mp4").exists()
+
+
+def test_clearing_archive_keeps_proxies(ws):
+    reset()
+    c = TestClient(ui_server.app)
+    assert c.post("/api/cache/clear", json={"what": "archive"}).status_code == 200
+    assert not (ws / "archive").exists()
+    assert (ws / "proxies" / "abc1234567_360p30.mp4").exists()
+
+
+def test_clear_rejects_unknown_target_and_running_job(ws, monkeypatch):
+    c = TestClient(ui_server.app)
+    assert c.post("/api/cache/clear", json={"what": "../outputs"}).status_code == 400
+    monkeypatch.setattr(ui_server.RUN, "status", "running")
+    assert c.post("/api/cache/clear", json={"what": "proxies"}).status_code == 409
+    assert (ws / "proxies" / "abc1234567_360p30.mp4").exists()
