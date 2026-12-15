@@ -1,19 +1,42 @@
-"""revision_agent: small edits of an existing edit_plan.json ("swap by tag").
+"""revision_agent: small edits of an existing edit_plan.json ("swap by tag", one-line requests).
 
 Pure functions on an already loaded plan: nothing here reads or writes files (ui_server owns the
-plan file, its backup and Undo). Texts for the screen are [tr, en] pairs, like the UI strings.
+plan file, its backup and Undo). A revision is a list of small patches:
+
+  {"op": "remove_scene",   "scene_id"}
+  {"op": "remove_cutaway", "scene_id", "clip_id"}      B-roll shown over a talking scene
+  {"op": "trim",           "scene_id", "duration"}     shorter only, never mid-sentence
+  {"op": "move",           "scene_id", "to": "start|end|before|after", "target_scene_id"}
+  {"op": "swap_clip",      "scene_id", "clip_id" + "start", or only "tag" (best match is used)}
+  {"op": "set_effect",     "scene_id", "effect", "enabled"}
+
+Common requests (tr / en) become patches locally, with 0 tokens: only when every word of the
+sentence is understood. Anything else goes to the AI provider, which gets the plan summary and
+tags (never video, file names or transcripts). Every patch, wherever it comes from, is checked
+here before it touches the plan; one that does not fit is skipped and reported.
+Texts for the screen are [tr, en] pairs, like the string table of the UI.
+
+In a request "scene 3" is the 3rd scene of the whole video, intro/outro files not counted.
 """
+import copy
 import math
+import re
+import unicodedata
 from collections import Counter
 from pathlib import Path
 
-from .ai_director import (MUTE_TAGS, SHAKY_FLAGS, SKIP_FLAGS, _cfg, _overlay_chains, _pool_window,
-                          _usable_speech, _used)
+from .ai_director import (MUTE_TAGS, SHAKY_FLAGS, SKIP_FLAGS, _balanced, _cfg, _overlay_chains,
+                          _pool_window, _usable_speech, _used)
 
 SETTINGS_SCHEMA = {}        # nothing to configure: floors and topic_keywords come from ai_director
 LOCKED_ROLES = ("intro", "outro")
 PRIVACY_TAGS = ("child_visible", "plate_visible")  # warnings, not subjects: never offered as tags
+EFFECTS = {"punch_in": ("yakınlaştırma", "zoom"), "bw_dramatic": ("siyah beyaz", "black & white"),
+           "voice_distort": ("bozuk ses", "distorted voice")}
 MAX_OPTIONS = 24            # swap candidates returned per request
+SHORTEN_TO = 0.6            # "shorten scene 3" without a number keeps this share
+LENGTH_SLACK = 1.1          # a target length counts as reached up to this much over it
+MIN_OVERLAY_S = 0.5         # same floor as the scene editor
 
 
 class EditError(ValueError):
@@ -41,6 +64,26 @@ def _is_locked(sc):
 
 def _length(sc):
     return float(sc.get("end", 0)) - float(sc.get("start", 0))
+
+
+def _total(plan):
+    return sum(_length(s) for ch in plan.get("chapters", []) for s in ch.get("scenes", []))
+
+
+def _story(plan):
+    return [s for ch in plan.get("chapters", []) for s in ch.get("scenes", []) if not _is_locked(s)]
+
+
+def _locate(plan, scene_id):
+    for ci, ch in enumerate(plan.get("chapters", [])):
+        for si, s in enumerate(ch.get("scenes", [])):
+            if s.get("scene_id") == scene_id:
+                return ci, si
+    raise EditError("Sahne bulunamadı", "Scene not found")
+
+
+def _clip_name(ctx, cid):
+    return Path(str((ctx["clips"].get(cid) or {}).get("path") or cid)).stem
 
 
 def _subject_tags(tags):
@@ -157,3 +200,425 @@ def swap_clip(plan, ci, si, clip_id, start, ctx, overlay_idx=0):
             for k in ("key_shot", "suggested_effects"):  # belonged to the old shot
                 item.pop(k, None)
     return kind
+
+
+# ---------------------------------------------------------------- patches ------------------
+def _remove_scene(plan, ci, si, p, ctx, numbers):
+    if len(_story(plan)) <= 1:
+        raise EditError("videodaki son sahne silinemez", "the last scene of the video cannot be removed")
+    del plan["chapters"][ci]["scenes"][si]
+    if not plan["chapters"][ci]["scenes"]:
+        del plan["chapters"][ci]
+    return "silinir", "is removed"
+
+
+def _remove_cutaway(plan, ci, si, p, ctx, numbers):
+    sc = plan["chapters"][ci]["scenes"][si]
+    keep = [o for o in sc.get("overlays") or [] if o["clip_id"] != p.get("clip_id")]
+    if len(keep) == len(sc.get("overlays") or []):
+        raise EditError("üstünde bu görüntü yok", "has no such cutaway")
+    sc["overlays"] = keep
+    name = _clip_name(ctx, p["clip_id"])
+    return (f"üstündeki “{name}” görüntüsü kalkar, konuşma kalır",
+            f"loses its “{name}” cutaway, the speech stays")
+
+
+def _trim(plan, ci, si, p, ctx, numbers):
+    sc = plan["chapters"][ci]["scenes"][si]
+    want, start, end = float(p.get("duration", 0)), float(sc["start"]), float(sc["end"])
+    if not math.isfinite(want) or want <= 0:
+        raise EditError("geçersiz süre", "invalid duration")
+    talking = sc.get("role") == "a_roll"
+    floor = ctx["cfg"]["min_scene_duration_sec" if talking else "min_broll_duration_sec"]
+    new_end = start + max(want, floor)
+    if talking:
+        segs = sorted((g for g in (ctx["clips"].get(sc["clip_id"]) or {}).get("transcript_segments", [])
+                       if g["end"] > start + 0.05 and g["start"] < end - 0.05), key=lambda g: g["start"])
+        stops, pad = [], ctx["cfg"]["speech_pad_after_sec"]
+        for g, following in zip(segs, [x["start"] for x in segs[1:]] + [end]):
+            stop = min(end, max(g["end"], min(g["end"] + pad, following)))
+            if stop - start >= floor:
+                stops.append(stop)
+        if segs:  # end of the last sentence that fits, or at least of the first one
+            new_end = max([x for x in stops if x <= new_end + 0.05], default=min(stops, default=end))
+    if new_end > end - 0.1:
+        raise EditError("daha fazla kısalamaz" + (", cümle ortasından kesilirdi" if talking else ""),
+                        "cannot get any shorter" + (", it would cut a sentence" if talking else ""))
+    sc["end"] = round(new_end, 2)
+    if sc.get("overlays"):
+        fit = [{**o, "duration": round(min(o["duration"], new_end - start - o["offset_sec"]), 2)}
+               for o in sc["overlays"]]
+        sc["overlays"] = [o for o in fit if o["duration"] >= MIN_OVERLAY_S]
+    return (f"{end - start:.1f} saniyeden {new_end - start:.1f} saniyeye iner",
+            f"goes from {end - start:.1f}s to {new_end - start:.1f}s")
+
+
+def _move(plan, ci, si, p, ctx, numbers):
+    chapters, to = plan["chapters"], p.get("to")
+    if to == "start":
+        tc, ts = 0, sum(map(_is_locked, chapters[0]["scenes"][:1]))
+        where = "en başa alınır", "moves to the start"
+    elif to == "end":
+        tc = len(chapters) - 1
+        ts = len(chapters[tc]["scenes"]) - sum(map(_is_locked, chapters[tc]["scenes"][-1:]))
+        where = "en sona alınır", "moves to the end"
+    elif to in ("before", "after"):
+        tc, ts = _locate(plan, p.get("target_scene_id"))
+        target = chapters[tc]["scenes"][ts]
+        if target.get("role") == ("intro" if to == "before" else "outro"):
+            raise EditError("intro'nun önüne, outro'nun arkasına sahne konmaz",
+                            "nothing goes before the intro or after the outro")
+        n = numbers.get(target["scene_id"])
+        tr, en = (f"{n}. sahnenin", f"scene {n}") if n else (target["role"], f"the {target['role']}")
+        where = ((f"{tr} önüne alınır", f"moves before {en}") if to == "before"
+                 else (f"{tr} arkasına alınır", f"moves after {en}"))
+        ts += to == "after"
+    else:
+        raise EditError("geçersiz hedef", "invalid target")
+    if tc == ci and ts in (si, si + 1):
+        raise EditError("zaten orada", "is already there", unchanged=True)
+    if tc != ci and len(chapters[ci]["scenes"]) <= 1:
+        raise EditError("bölümdeki tek sahne taşınamaz", "the only scene of a chapter cannot be moved")
+    sc = chapters[ci]["scenes"].pop(si)
+    chapters[tc]["scenes"].insert(ts - (tc == ci and ts > si), sc)
+    return where
+
+
+def _swap(plan, ci, si, p, ctx, numbers):
+    if not p.get("clip_id"):
+        options = swap_options(plan, ci, si, ctx, p.get("tag") or "", limit=1)["options"]
+        if not options:
+            raise EditError("uygun, kullanılmamış başka görüntü yok", "no other unused footage fits")
+        p.update(clip_id=options[0]["clip_id"], start=options[0]["start"])
+    kind = swap_clip(plan, ci, si, p["clip_id"], p.get("start", 0), ctx)
+    name = _clip_name(ctx, p["clip_id"])
+    if kind == "overlay":
+        return f"üstündeki görüntü “{name}” olur", f"gets “{name}” as its cutaway"
+    return f"yerine “{name}” gelir", f"is replaced by “{name}”"
+
+
+def _set_effect(plan, ci, si, p, ctx, numbers):
+    sc, effect, on = plan["chapters"][ci]["scenes"][si], p.get("effect"), bool(p.get("enabled", True))
+    if effect not in EFFECTS:
+        raise EditError("bilinmeyen efekt", "unknown effect")
+    now = sc.pop("effects", None) or []
+    now = {k for k, v in now.items() if v} if isinstance(now, dict) else set(now)
+    had, now = effect in now, (now | {effect}) if on else (now - {effect})
+    if now:
+        sc["effects"] = [e for e in EFFECTS if e in now]
+    if had == on:
+        raise EditError("zaten öyle", "is already so", unchanged=True)
+    tr, en = EFFECTS[effect]
+    return ((f"“{tr}” efekti alır", f"gets the “{en}” effect") if on
+            else (f"“{tr}” efekti kalkar", f"loses the “{en}” effect"))
+
+
+OPS = {"remove_scene": _remove_scene, "remove_cutaway": _remove_cutaway, "trim": _trim,
+       "move": _move, "swap_clip": _swap, "set_effect": _set_effect}
+PATCH_KEYS = ("op", "scene_id", "clip_id", "start", "tag", "duration", "to", "target_scene_id",
+              "effect", "enabled")
+
+
+def apply_patches(plan, patches, ctx):
+    """Check and apply patches in order on a COPY of the plan. Returns (new_plan, applied,
+    skipped); both lists hold {"patch", "text": [tr, en]}. An applied patch is complete (the clip
+    chosen for a tag is filled in), so the returned list gives the same result again."""
+    plan = copy.deepcopy(plan)
+    numbers = {s.get("scene_id"): n for n, s in enumerate(_story(plan), 1)}  # as the user sees them
+    applied, skipped = [], []
+    for raw in patches:
+        p, label = {}, ("", "")
+        try:
+            if not isinstance(raw, dict) or raw.get("op") not in OPS:
+                raise EditError("Bilinmeyen işlem", "Unknown operation")
+            p = {k: raw[k] for k in PATCH_KEYS if raw.get(k) not in (None, "")}
+            ci, si = _locate(plan, p.get("scene_id"))
+            sc = plan["chapters"][ci]["scenes"][si]
+            if _is_locked(sc):
+                raise EditError("Intro/Outro sahnesi değiştirilemez", "Intro/outro scenes cannot be edited")
+            n, tags = numbers[sc["scene_id"]], "".join(f", {t}" for t in _subject_tags(sc.get("tags"))[:2])
+            talk = sc.get("role") == "a_roll"
+            label = (f"{n}. sahne ({'konuşma' if talk else 'B-roll'}{tags}, {_length(sc):.1f} sn)",
+                     f"Scene {n} ({'talking' if talk else 'B-roll'}{tags}, {_length(sc):.1f}s)")
+            text = OPS[p["op"]](plan, ci, si, p, ctx, numbers)
+            applied.append({"patch": p, "text": [f"{a} {b}" for a, b in zip(label, text)]})
+        except EditError as e:
+            skipped.append({"patch": p, "unchanged": e.unchanged,
+                            "text": [f"{a}: {b}" if a else b for a, b in zip(label, e.text)]})
+        except (TypeError, ValueError, KeyError, AttributeError):
+            skipped.append({"patch": p, "unchanged": False,
+                            "text": ["Okunamayan değişiklik atlandı", "Unreadable change skipped"]})
+    return plan, applied, skipped
+
+
+def _shorten_video(plan, seconds, ctx):
+    """Patches that bring the whole video down to about `seconds`: scenes are dropped evenly over
+    the video (opening, closing beat and starred shots stay), then the longest ones are trimmed."""
+    before = _total(plan)
+    if seconds >= before - 0.5:
+        raise EditError(f"Video zaten {before:.0f} saniye", f"The video is already {before:.0f}s long")
+    story = _story(plan)
+    rest = [s for s in story[1:-1] if not s.get("key_shot") and not s.get("final_beat")]
+    room = max(0.0, seconds - (before - sum(map(_length, rest))))
+    kept = set(_balanced([(_length(s), 0, s["scene_id"]) for s in rest], room))
+    patches = [{"op": "remove_scene", "scene_id": s["scene_id"]} for s in rest if s["scene_id"] not in kept]
+    work = apply_patches(plan, patches, ctx)[0]
+    for s in sorted(_story(work), key=_length, reverse=True):
+        over = _total(work) - seconds
+        if over <= 1:
+            break
+        work, done, _ = apply_patches(work, [{"op": "trim", "scene_id": s["scene_id"],
+                                              "duration": max(0.1, _length(s) - over)}], ctx)
+        patches += [d["patch"] for d in done]
+    after, note = _total(work), None
+    if after > seconds * LENGTH_SLACK:
+        note = [f"{seconds:.0f} saniyeye inemiyor: intro/outro, açılış, kapanış ve yıldızlı sahneler "
+                f"korunuyor; en kısa hali {after:.0f} saniye",
+                f"Cannot reach {seconds:.0f}s: intro/outro, opening, closing and starred scenes are "
+                f"kept; the shortest cut is {after:.0f}s"]
+    return patches, note
+
+
+# ---------------------------------------------------------------- requests, 0 tokens --------
+# Subject -> spoken words (no accents), next to the user's own ai_director.topic_keywords.
+TOPICS = {
+    "sunset": ["gun batimi", "gunbatimi"], "sunrise": ["gun dogumu", "gundogumu"],
+    "boat": ["tekne", "vapur", "feribot", "ferry", "ship", "gemi"],
+    "beach": ["plaj", "sahil", "kumsal"], "sea": ["deniz", "ocean", "okyanus"],
+    "moon": ["ay", "dolunay", "mehtap", "full moon", "moonlight"],
+    "motorcycle": ["motor", "motosiklet", "motorbike", "scooter"], "road": ["yol"],
+    "market": ["pazar", "gece pazari", "carsi", "night market", "bazaar"],
+    "food": ["yemek", "sokak yemegi", "street food", "meal"], "cafe": ["kafe", "coffee"],
+    "night": ["gece"], "city": ["sehir", "sehr"], "mountain": ["dag"], "forest": ["orman"],
+    "scenic": ["manzara", "view", "landscape"], "sky": ["gokyuzu"], "crowd": ["kalabalik"],
+    "party": ["parti"], "dance": ["dans", "dancing"], "walking": ["yuruyus", "yurume"],
+    "talking": ["konusma", "sohbet"], "car": ["araba"], "dog": ["kopek"], "cat": ["kedi"],
+    "waterfall": ["selale"], "temple": ["tapinak"], "pool": ["havuz"], "hotel": ["otel"],
+    "rain": ["yagmur"], "child": ["cocuk"], "plate": ["plaka"],
+}
+FILLER = set("lutfen please tum butun all the olan iceren gecen gorunen gozuken bulunan with of that "
+             "have has a an containing showing videodan videodaki videonun from video biraz".split())
+CARDINALS = {w: n for n, pair in enumerate((
+    "bir one", "iki two", "uc three", "dort four", "bes five", "alti six", "yedi seven",
+    "sekiz eight", "dokuz nine", "on ten"), 1) for w in pair.split()}
+ORDINALS = {w: n for n, pair in enumerate((
+    "birinci", "ikinci second", "ucuncu third", "dorduncu fourth", "besinci fifth", "altinci sixth",
+    "yedinci seventh", "sekizinci eighth", "dokuzuncu ninth", "onuncu tenth"), 1) for w in pair.split()}
+# Common Turkish endings in any order, or an English plural: tekneli, teknelerin, boats.
+ENDING = r"(?=.{0,12}$)(?:l[ae]r|l[iu]|[iu]m|s?[iu]|n?[iu]n|[yn]?[ae]|n?[dt][ae]n?|y?l[ae]|ki|s)*"
+# Verb endings that still mean "do it": silin, silelim, siler misin, silebilir misin - never silme.
+ASK = r"(?:[iu]n(?:iz)?|[ae]lim|[aeiu]?r mis[iu]n(?:iz)?|[ae]bilir mis[iu]n(?:iz)?)?"
+SCENE = r"(?:sahne\w*|scenes?|klip\w*|clips?|shots?)"
+NUM = rf"(\d+(?:[.,]\d+)?|\d+ bucuk|bir bucuk|yarim|half a|{'|'.join(CARDINALS)})"
+UNIT = r"(dakika|dk|minutes?|mins?|saniye|sn|seconds?|secs?)"
+TIME = rf"{NUM} ?{UNIT}(?:(?: and)? {NUM} ?{UNIT})?"
+DOWN_TO = rf"(?:y[ae]|lig[ae]) (?:indir|dusur|kisalt){ASK}"  # "1 dakika kisalt" = BY one minute
+SHORTEN_VIDEO = (
+    rf"(?:(?:bu )?(?:videoyu|videonun suresini|taslagi|filmi) )?(?:toplam )?{TIME}{DOWN_TO}",
+    rf"(?:(?:bu )?(?:video|videoyu|taslagi|filmi) )?{TIME}(?:lik)? (?:yap{ASK}|olsun)",
+    rf"(?:make|get) (?:the |this )?(?:whole |entire )?(?:video|draft|it) {TIME}(?: long)?",
+    rf"(?:cut|shorten|reduce|trim|get|bring) (?:the |this )?(?:whole |entire )?(?:video|draft|it)"
+    rf"(?: down)? to {TIME}")
+TRIM_SCENE = (rf"(.*{SCENE}) {TIME}{DOWN_TO}",
+              rf"(?:trim|shorten|cut|reduce) (.*{SCENE}(?: #?\d+)?) to {TIME}")
+ACTIONS = (  # the first match wins; group 1 = which scenes
+    ("start", rf"(.+?) (?:en )?(?:one|basa|basina) (?:al|tasi|getir|koy|cikar){ASK}"),
+    ("start", r"(?:move|bring|put) (.+) (?:to|at) the (?:very )?(?:front|start|beginning)(?: of the video)?"),
+    ("end", rf"(.+?) (?:en )?(?:sona|sonuna) (?:al|tasi|getir|koy|at|birak){ASK}"),
+    ("end", r"(?:move|put) (.+) (?:to|at) the (?:very )?end(?: of the video)?"),
+    ("swap", rf"(.*{SCENE})(?: (.+) ile)? degistir{ASK}"),
+    ("swap", rf"(?:swap|replace|change) (.*?{SCENE}(?: #?\d+)?)(?: (?:with|for) (.+))?"),
+    ("remove", rf"(.+) (?:sil|cikar|cikart|kaldir|at){ASK}"),
+    ("remove", r"(?:remove|delete|drop|cut out|take out|cut) (.+)"),
+    ("shorten", rf"(.+) kisalt{ASK}"),
+    ("shorten", r"(?:shorten|trim) (.+?)(?: a (?:bit|little))?"),
+)
+
+
+def _fold(text):
+    """Lower case without accents: İ, I, ı and i become one letter, so "GÜN BATIMI", "gün batımı"
+    and "gun batimi" are equal whatever the keyboard (or a decomposed macOS string) sends."""
+    text = "".join(c for c in unicodedata.normalize("NFKD", str(text)) if not unicodedata.combining(c))
+    return text.casefold().replace("ı", "i")
+
+
+def _seconds(*groups):
+    """(value, unit, value, unit) of a TIME match -> seconds."""
+    total = 0.0
+    for value, unit in (groups[:2], groups[2:]):
+        if value:
+            n = {"yarim": 0.5, "half a": 0.5, "bir bucuk": 1.5}.get(value) or CARDINALS.get(value) or (
+                float(value.split()[0].replace(",", ".")) + 0.5 * value.endswith("bucuk"))
+            total += n * (60 if unit[0] in "dm" else 1)
+    return total
+
+
+def _scene_numbers(subject, count):
+    """Scene numbers named by the subject ("#3 ve #5 sahneyi", "ilk 2 sahne", "scenes 3-5");
+    None when it does not name scenes by number."""
+    s = re.sub(r"(\d) to (#?\d)", r"\1-\2", re.sub(r" (?:ve|and) ", " ", subject))
+    m = re.fullmatch(rf"(ilk|first|son|last)(?: (\d{{1,4}}|{'|'.join(CARDINALS)}))? {SCENE}", s)
+    if m:
+        n = int(CARDINALS.get(m[2]) or m[2] or 1)
+        return list(range(1, n + 1)) if m[1] in ("ilk", "first") else list(range(count - n + 1, count + 1))
+    words = re.sub(rf"^{SCENE} | {SCENE}$", "", s, count=1).replace(",", " ").split()
+    spans = [re.fullmatch(r"#?(\d{1,4})(?:-#?(\d{1,4}))?", w) for w in words]
+    if not words or not all(spans) or words == s.split():
+        return None
+    if not re.match(SCENE, s) and "#" not in words[-1]:
+        return None  # "3 sahne sil" = any three scenes, not "3. sahne"
+    return list(dict.fromkeys(n for m in spans for n in range(int(m[1]), int(m[2] or m[1]) + 1)))
+
+
+def _topic_words(subject, ctx):
+    """Every word of the topics named by a subject such as "tekne ve plaj sahnelerini", or None
+    unless each part is exactly one known topic or tag (a half-understood request is the AI's)."""
+    if not re.search(rf"\b{SCENE}\b", subject):
+        return None
+    tags = {_fold(t).replace("_", " ") for c in ctx["clips"].values() for t in c.get("tags", [])}
+    topics = [{k, *v} for k, v in TOPICS.items()] + [{t} for t in tags if t] + [
+        {_fold(w) for w in [k, *(v if isinstance(v, list) else [])]}
+        for k, v in (ctx["cfg"].get("topic_keywords") or {}).items()]
+    out = set()
+    for phrase in re.split(r"\b(?:ve|and)\b", re.sub(rf"\b{SCENE}\b", " ", subject)):
+        phrase, hits = " ".join(phrase.split()), set()
+        for words in topics:
+            # yemek -> yemegi, kitap -> kitabi: the last consonant may soften. Short words take no
+            # endings: ay (moon) is not ayna (mirror), cat is not cati (roof).
+            if any(re.fullmatch(re.escape(w[:-1]) + {"k": "[kg]", "p": "[pb]"}.get(w[-1], re.escape(w[-1]))
+                                + (ENDING if len(w) > 3 else "s?"), phrase) for w in words if w):
+                hits |= words
+        if not hits:
+            return None
+        out |= hits
+    return out
+
+
+def _has_topic(tags, words):
+    """A tag names the topic when it contains one of its words as a whole word (night_market)."""
+    texts = [f" {_fold(t).replace('_', ' ')} " for t in tags or []]
+    return any(f" {w}{end} " in t for t in texts for w in words for end in ("", "s"))
+
+
+def parse_request(text, plan, ctx):
+    """(patches, note) for a request that is understood completely, else None (ask the AI). The
+    note is a [tr, en] remark or None. EditError: understood, but there is nothing to do."""
+    s = re.sub(r"(\d)['’]y?[iu]\b", r"\1", _fold(text))  # "sahne 3'ü"
+    s = re.sub(r"['’`\"“”]", "", s).strip(" .!?")
+    s = re.sub(r"^(?:lutfen|please|can you|could you)\b,?|,? (?:lutfen|please)$", "", s).strip()
+    s = " ".join(re.sub(r",(?!\d)", " ve ", s).split())
+    for rx in SHORTEN_VIDEO:
+        m = re.fullmatch(rx, s)
+        if m:
+            return _shorten_video(plan, _seconds(*m.groups()), ctx)
+    # "3.", "3uncu", "3rd", "ucuncu", "third" -> "#3"
+    s = re.sub(r"(\d+)(?:\.(?!\d)|(?:[iu]?nc[iu]|st|nd|rd|th)\b)", r"#\1", s)
+    s = " ".join(f"#{ORDINALS[w]}" if w in ORDINALS else w for w in s.split())
+    action = seconds = extra = None
+    for rx in TRIM_SCENE:
+        m = re.fullmatch(rx, s)
+        if m and not action:
+            action, subject, seconds = "shorten", m[1], _seconds(*m.groups()[1:])
+    for name, rx in ACTIONS:
+        m = None if action else re.fullmatch(rx, s)
+        if m:
+            action, subject, extra = name, m[1], m[2] if name == "swap" else None
+    if not action:
+        return None
+    without_filler = lambda x: " ".join(w for w in x.split() if w not in FILLER)
+    subject, story, note, cutaways = without_filler(subject), _story(plan), None, []
+    numbers = _scene_numbers(subject, len(story))
+    if numbers is not None:
+        if not numbers or min(numbers) < 1 or max(numbers) > len(story):
+            raise EditError(f"Videoda {len(story)} sahne var (intro/outro hariç)",
+                            f"The video has {len(story)} scenes (intro/outro not counted)")
+        scenes = [story[n - 1] for n in numbers]
+    else:
+        words = _topic_words(subject, ctx)
+        if words is None or action == "swap":
+            return None
+        talks = [x for x in story if x.get("role") == "a_roll"]
+        scenes = [x for x in story if x.get("role") != "a_roll" and _has_topic(x.get("tags"), words)]
+        cutaways = [(x["scene_id"], o["clip_id"]) for x in talks for o in x.get("overlays") or []
+                    if _has_topic(o.get("tags"), words)]
+        talks = [x for x in talks if _has_topic(x.get("tags"), words)]
+        if not scenes and not cutaways:
+            # only conversations carry the tag: offer those, but the closing beat stays last
+            scenes = [x for x in talks if action not in ("start", "end") or not x.get("final_beat")]
+        elif talks:  # tags describe the whole clip: do not throw away speech because of them
+            note = ["Aynı etiketi taşıyan konuşmalı sahnelere dokunulmadı; istersen numarasıyla söyle",
+                    "Talking scenes with the same tag were left alone; name them by number if needed"]
+        if not scenes and not cutaways:
+            raise EditError("Videoda bu etiketi taşıyan uygun sahne yok",
+                            "No suitable scene in the video has this tag")
+        if not scenes and action != "remove":
+            raise EditError("Bu görüntü yalnız konuşmaların üstünde geçiyor; tek başına taşınamaz ya da "
+                            "kısaltılamaz", "This footage only appears over talking scenes; it cannot be "
+                            "moved or shortened on its own")
+    ids = [x["scene_id"] for x in scenes]
+    if action == "remove":
+        if len(ids) >= len(story):
+            raise EditError("Bu istek videodaki bütün sahneleri silerdi", "This would remove every scene")
+        return [{"op": "remove_scene", "scene_id": i} for i in ids] + [
+            {"op": "remove_cutaway", "scene_id": i, "clip_id": c} for i, c in dict.fromkeys(cutaways)], note
+    if action == "shorten":
+        return [{"op": "trim", "scene_id": x["scene_id"],
+                 "duration": round(seconds or _length(x) * SHORTEN_TO, 2)} for x in scenes], note
+    if action == "swap":
+        words = _topic_words(f"{without_filler(extra)} sahne", ctx) if extra else set()
+        if words is None or len(ids) != 1:
+            return None
+        options = swap_options(plan, *_locate(plan, ids[0]), ctx, limit=None)["options"]
+        pick = next((o for o in options if not words or _has_topic(o["tags"], words)), None)
+        if not pick:
+            raise EditError("Uygun, kullanılmamış başka görüntü yok", "No other unused footage fits")
+        return [{"op": "swap_clip", "scene_id": ids[0], "clip_id": pick["clip_id"],
+                 "start": pick["start"]}], None
+    # a group keeps its own order: one scene goes to the edge, the others line up behind it
+    ids, side = (ids, "after") if action == "start" else (ids[::-1], "before")
+    return [{"op": "move", "scene_id": ids[0], "to": action}] + [
+        {"op": "move", "scene_id": b, "to": side, "target_scene_id": a} for a, b in zip(ids, ids[1:])], note
+
+
+# ---------------------------------------------------------------- proposal -----------------
+def plan_summary(plan, ctx):
+    """What the AI sees: scene ids, roles, lengths and tags. No video, transcript or file name."""
+    n, chapters = 0, []
+    for ch in plan.get("chapters", []):
+        scenes = []
+        for s in ch.get("scenes", []):
+            if _is_locked(s):
+                continue
+            n += 1
+            item = {"n": n, "id": s["scene_id"], "role": s.get("role"), "sec": round(_length(s), 1),
+                    "tags": s.get("tags", [])}
+            if s.get("overlays"):
+                item["cutaways"] = [{"clip_id": o["clip_id"], "tags": o.get("tags", [])}
+                                    for o in s["overlays"]]
+            if s.get("effects"):
+                item["effects"] = s["effects"]
+            scenes.append(item)
+        chapters.append({"title": ch.get("title", ""), "scenes": scenes})
+    counts = Counter(t for c in ctx["pool"].values() for t in _subject_tags(c.get("tags")))
+    return {"total_sec": round(_total(plan), 1), "chapters": chapters, "footage_tags": dict(counts)}
+
+
+def propose(text, plan, ctx, get_provider, language="tr"):
+    """Turn a request into checked changes without touching the plan. get_provider() is only
+    called (and may raise, e.g. without an API key) when the request is not understood locally."""
+    source, note = "local", None
+    try:
+        found = parse_request(text, plan, ctx)
+    except EditError as e:
+        found = [], e.text
+    if found is None:
+        source = "ai"
+        answer = get_provider().suggest_revision(text, plan_summary(plan, ctx), language)
+        found = answer["patches"], [answer["reply"]] * 2 if answer["reply"] else None
+    patches, note = found
+    after, changes, skipped = apply_patches(plan, patches, ctx)
+    if not changes and not note:
+        note = ["Değişecek bir şey çıkmadı", "Nothing to change"]
+    return {"source": source, "changes": changes, "note": note,
+            "skipped": [s for s in skipped if not s["unchanged"]],
+            "before_sec": round(_total(plan), 1), "after_sec": round(_total(after), 1)}

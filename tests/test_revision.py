@@ -1,0 +1,208 @@
+"""One-line revision: common requests are solved locally (tr / en, 0 tokens), the rest goes to the
+provider; every change is checked, reported and undone as one edit. The provider is a fake."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import providers  # noqa: E402
+import ui_server  # noqa: E402
+from blocks import revision_agent as ra  # noqa: E402
+from test_ai_layer import Client, Resp, gp, provider  # noqa: F401 (fixture)
+from test_scene_swap import CLIPS as SWAP_CLIPS, _clip, client, ws  # noqa: F401 (fixture)
+
+CLIPS = {**SWAP_CLIPS, "sun": _clip("08_sun", 30, ["sunset", "sky"]),
+         "market": _clip("09_market", 30, ["night_market", "seafood"])}
+
+
+def _scene(sid, cid, a, b, role="b_roll", **kw):
+    return {"scene_id": sid, "clip_id": cid, "start": a, "end": b, "role": role,
+            "tags": CLIPS[cid]["tags"], **kw}
+
+
+# scene numbers: boat=1 t1=2 sun1=3 t2=4 sun2=5 road=6 bye=7 (intro/outro files not counted)
+PLAN = {"chapters": [
+    {"title": "A", "scenes": [
+        _scene("in", "opener", 0, 3, "intro"), _scene("boat", "boat", 2, 6),
+        _scene("t1", "talk", 0, 10, "a_roll", overlays=[
+            {"clip_id": "boat", "clip_start": 10, "offset_sec": 6, "duration": 3, "tags": ["boat", "sea"]}]),
+        _scene("sun1", "sun", 0, 4)]},
+    {"title": "B", "scenes": [
+        _scene("t2", "talk", 12, 20, "a_roll"), _scene("sun2", "sun", 10, 14), _scene("road", "road", 0, 5),
+        _scene("bye", "talk", 21, 30, "a_roll", final_beat=True), _scene("out", "opener", 5, 8, "outro")]}]}
+
+
+class FakeAI:
+    def __init__(self, answer=None):
+        self.answer, self.seen = answer, []
+
+    def suggest_revision(self, text, summary, language="tr"):
+        self.seen.append((text, summary, language))
+        if isinstance(self.answer, Exception):
+            raise self.answer
+        return self.answer
+
+
+@pytest.fixture
+def ai(ws, monkeypatch):
+    ui_server.MEDIA_INDEX.write_text(json.dumps({"clips": CLIPS}), encoding="utf-8")
+    ui_server.EDIT_PLAN.write_text(json.dumps(PLAN), encoding="utf-8")
+    fake = FakeAI(AssertionError("a local request reached the AI"))
+    monkeypatch.setattr(providers, "get_provider", lambda settings, name=None: fake)
+    return fake
+
+
+def _ask(text, **kw):
+    return client.post("/api/revise", json={"text": text, **kw})
+
+
+def _apply(proposal):
+    return client.post("/api/revise/apply", json={
+        "plan_rev": proposal["plan_rev"], "patches": [c["patch"] for c in proposal["changes"]]})
+
+
+def _order():
+    plan = json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))
+    return [s["scene_id"] for c in plan["chapters"] for s in c["scenes"]]
+
+
+ALL = ["in", "boat", "t1", "sun1", "t2", "sun2", "road", "bye", "out"]
+
+
+def _without(*gone):
+    return [s for s in ALL if s not in gone]
+
+
+SUN_FIRST = ["in", "sun1", "sun2", "boat", "t1", "t2", "road", "bye", "out"]
+
+
+@pytest.mark.parametrize("text, order", [
+    ("3. sahneyi sil", _without("sun1")), ("3'üncü sahneyi çıkarır mısın?", _without("sun1")),
+    ("ÜÇÜNCÜ SAHNEYİ SİL", _without("sun1")), ("Remove scene 3.", _without("sun1")),
+    ("delete the third scene", _without("sun1")), ("sahne 3'ü sil", _without("sun1")),
+    ("1. ve 3. sahneleri sil", _without("boat", "sun1")), ("remove scenes 3-5", _without("sun1", "t2", "sun2")),
+    ("lütfen ilk sahneyi sil", _without("boat")), ("son iki sahneyi sil", _without("road", "bye")),
+    ("gün batımı olan sahneleri öne al", SUN_FIRST), ("GÜN BATIMI OLAN SAHNELERİ ÖNE AL", SUN_FIRST),
+    ("gun batimi sahnelerini en basa al", SUN_FIRST), ("move the sunset scenes to the front", SUN_FIRST),
+    ("tekne sahnelerini çıkar", _without("boat")), ("teknelerin olduğu", None),
+    ("yol ve tekne sahnelerini kaldır", _without("boat", "road")),
+    ("gece pazarı sahnelerini sil", ALL),
+    ("3. sahneyi sona al", ["in", "boat", "t1", "t2", "sun2", "road", "bye", "sun1", "out"]),
+])
+def test_common_requests_need_no_ai(ai, text, order):
+    if order is None:
+        assert ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {})) is None
+        return
+    d = _ask(text).json()
+    assert d["source"] == "local" and not ai.seen
+    if order == ALL:
+        assert not d["changes"] and d["note"]
+        return
+    assert all(len(c["text"]) == 2 and all(c["text"]) for c in d["changes"])
+    assert _order() == ALL                       # a proposal changes nothing
+    assert _apply(d).status_code == 200 and _order() == order
+
+
+@pytest.mark.parametrize("text", [
+    "3. sahneyi silme", "3 sahne sil", "tekne olmayan sahneleri sil", "daha duygusal olsun",
+    "videoyu 1 dakika kısalt", "shorten the video by 10 seconds", "don't remove scene 3",
+    "müziği sil", "tekneyi sil", "3. sahneyi sil ama müzik kalsın", "ayna sahnelerini sil", "çatı sahnelerini sil"])
+def test_half_understood_requests_go_to_the_ai_never_guessed(ai, text):
+    assert ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {})) is None
+
+
+def test_talking_scene_loses_the_cutaway_not_the_speech(ai):
+    d = _ask("tekne sahnelerini çıkar").json()
+    assert [c["patch"]["op"] for c in d["changes"]] == ["remove_scene", "remove_cutaway"]
+    _apply(d)
+    t1 = json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))["chapters"][0]["scenes"][1]
+    assert (t1["start"], t1["end"], t1["overlays"]) == (0, 10, [])
+
+
+def test_tag_is_matched_as_a_whole_word(ai):
+    d = _ask("deniz sahnelerini sil").json()     # sea, but not "seafood"
+    assert {c["patch"]["scene_id"] for c in d["changes"]} == {"boat", "t1"}
+
+
+def test_shorten_first_scene_and_talking_scene_ends_on_a_sentence(ai):
+    d = _ask("ilk sahneyi kısalt").json()
+    assert d["changes"][0]["patch"] == {"op": "trim", "scene_id": "boat", "duration": 2.4}
+    assert d["after_sec"] < d["before_sec"]
+    _apply(_ask("2. sahneyi 7 saniyeye indir").json())
+    t1 = json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))["chapters"][0]["scenes"][2]
+    assert 5.0 <= t1["end"] <= 5.5               # sentences are 0-5 and 5.5-10
+    assert t1.get("overlays") == []              # its cutaway started at 6
+
+
+def test_target_length_keeps_opening_and_closing(ai):
+    total = _ask("3. sahneyi sil").json()["before_sec"]
+    d = _ask("videoyu yarım dakikaya indir").json()
+    assert d["before_sec"] == total == 50.0 and 20 <= d["after_sec"] <= 33
+    _apply(d)
+    assert _order()[:2] == ["in", "boat"] and _order()[-2:] == ["bye", "out"]
+    d = _ask("make the video 5 minutes").json()
+    assert not d["changes"] and d["note"]
+
+
+def test_local_notes_instead_of_silence(ai):
+    for text in ("40. sahneyi sil", "0. sahneyi sil", "plaj sahnelerini sil", "remove scenes 1-7"):
+        d = _ask(text).json()
+        assert d["source"] == "local" and not d["changes"] and len(d["note"]) == 2, text
+
+
+def test_ai_gets_tags_only_and_bad_patches_are_skipped(ai):
+    ai.answer = {"reply": "tamam", "patches": [
+        {"op": "set_effect", "scene_id": "boat", "effect": "bw_dramatic", "enabled": True},
+        {"op": "swap_clip", "scene_id": "road", "tag": "sunset"},
+        {"op": "remove_scene", "scene_id": "in"}, {"op": "remove_scene", "scene_id": "ghost"},
+        {"op": "trim", "scene_id": "sun1", "duration": "x"}, {"op": "format_disk"}, "junk",
+        {"op": ["x"], "scene_id": "boat"}, {"op": "remove_scene", "scene_id": ["x"]}]}
+    d = _ask("daha duygusal olsun").json()
+    assert d["source"] == "ai" and d["note"] == ["tamam", "tamam"]
+    assert len(d["changes"]) == 2 and len(d["skipped"]) == 7
+    assert d["changes"][1]["patch"]["clip_id"] == "sun"     # the tag became a concrete shot
+    sent = json.dumps(ai.seen[0][1], ensure_ascii=False)
+    assert "bugün" not in sent and ".mp4" not in sent and "/raw" not in sent
+    assert _apply(d).json()["saved"]
+
+
+def test_one_undo_for_the_whole_revision_and_no_stale_apply(ai):
+    d = _ask("gün batımı olan sahneleri öne al").json()
+    assert _apply(d).status_code == 200
+    assert json.loads(ui_server.EDIT_PLAN_BAK.read_text(encoding="utf-8")) == PLAN
+    after = ui_server.EDIT_PLAN.read_bytes()
+    assert _apply(d).status_code == 409 and ui_server.EDIT_PLAN.read_bytes() == after
+
+
+def test_apply_checks_every_patch_again(ai):
+    rev = _ask("3. sahneyi sil").json()["plan_rev"]
+    send = lambda p: client.post("/api/revise/apply", json={"plan_rev": rev, "patches": p})
+    assert send([{"op": "remove_scene", "scene_id": "out"}]).status_code == 400
+    assert send([]).status_code == 400 and send("x").status_code == 400
+    assert _order() == ALL and not ui_server.EDIT_PLAN_BAK.exists()
+    r = send([{"op": "remove_scene", "scene_id": "road"}, {"op": "remove_scene", "scene_id": "ghost"}]).json()
+    assert len(r["applied"]) == 1 and len(r["skipped"]) == 1
+
+
+def test_missing_key_and_ai_failure_are_clear(ai, monkeypatch):
+    ai.answer = RuntimeError("boom api_key=AIzaSyA1234567890123456789012345678901")
+    r = _ask("daha duygusal olsun")
+    assert r.status_code == 502 and "AIza" not in r.text
+
+    def no_key(settings, name=None):
+        raise RuntimeError("GEMINI_API_KEY missing (add it to .env)")
+    monkeypatch.setattr(providers, "get_provider", no_key)
+    r = _ask("daha duygusal olsun")
+    assert r.status_code == 400 and "Gemini" in r.json()["detail"]
+    assert _ask("3. sahneyi sil").status_code == 200        # still works without a key
+    assert _ask("  ").status_code == 400 and _ask("x" * 501).status_code == 400
+
+
+def test_provider_revision_answer(provider):  # noqa: F811
+    provider._clients = {0: Client(Resp('{"patches": [], "reply": "ok"}')), 1: Client()}
+    assert provider.suggest_revision('say "hi" {x}', {"total_sec": 1}) == {"patches": [], "reply": "ok"}
+    provider._clients[0].answer = Resp("not json")
+    with pytest.raises(RuntimeError):
+        provider.suggest_revision("x", {})

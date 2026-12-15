@@ -1216,6 +1216,67 @@ def scene_swap(payload: dict = Body(...)):
     return {"saved": True, "swapped": swapped, "scene_id": sc.get("scene_id"), **get_edit_plan()}
 
 
+def _plan_snapshot():
+    """(plan, revision) from one read: an edit proposed for one revision never lands on another."""
+    import hashlib
+    raw = EDIT_PLAN.read_bytes()
+    return json.loads(raw.decode("utf-8")), hashlib.sha256(raw).hexdigest()[:16]
+
+
+@app.post("/api/revise")
+def revise(payload: dict = Body(...)):
+    """Body: {text, language?}. Proposes changes for a one-line request; the plan is not touched.
+    No PLAN_LOCK: an AI answer can take minutes, and /api/revise/apply checks the revision."""
+    _check_idle_and_plan()
+    text = " ".join(str(payload.get("text") or "").split())
+    if not text or len(text) > 500:
+        raise HTTPException(400, "1-500 karakterlik bir istek yaz / Write a request of 1-500 characters")
+    agent, ctx = _edit_context()
+    plan, rev = _plan_snapshot()
+
+    def provider():
+        from providers import get_provider
+        try:
+            return get_provider(_read_or(SETTINGS_FILE, {}))
+        except Exception as e:
+            if "API_KEY missing" not in str(e):
+                raise
+            raise HTTPException(400, "Bu istek yapay zekâ gerektiriyor ama Gemini anahtarı yok. Anahtar ekle "
+                                     "ya da daha basit yaz: \"3. sahneyi sil\" / This request needs AI but there "
+                                     "is no Gemini key. Add one or use simpler words: \"remove scene 3\"")
+
+    try:
+        out = agent.propose(text, plan, ctx, provider, "en" if payload.get("language") == "en" else "tr")
+    except HTTPException:
+        raise
+    except Exception as e:
+        from blocks.ai_director import _safe_reason
+        raise HTTPException(502, f"Yapay zekâ yanıt veremedi / The AI could not answer: {_safe_reason(e)}")
+    return {"plan_rev": rev, **out}
+
+
+@app.post("/api/revise/apply")
+@_locked
+def revise_apply(payload: dict = Body(...)):
+    """Body: {plan_rev, patches}: the `patch` of every accepted change from /api/revise. All of
+    them are one plan edit. Saved to the plan only."""
+    _check_idle_and_plan()
+    patches = payload.get("patches")
+    if not isinstance(patches, list) or not 0 < len(patches) <= 2000:
+        raise HTTPException(400, "patches required")
+    agent, ctx = _edit_context()
+    plan, rev = _plan_snapshot()
+    if payload.get("plan_rev") != rev:
+        raise HTTPException(409, "Plan bu öneriden sonra değişti, isteği yeniden gönder / "
+                                 "The plan changed after this proposal, send the request again")
+    plan, applied, skipped = agent.apply_patches(plan, patches, ctx)
+    if not applied:
+        why = " ".join(" / ".join(s["text"]) for s in skipped[:3])
+        raise HTTPException(400, f"Hiçbir değişiklik uygulanamadı / Nothing could be applied: {why}")
+    _commit_plan_edit(plan)
+    return {"saved": True, "applied": applied, "skipped": skipped, **get_edit_plan()}
+
+
 def _mask_key(key):
     if not key:
         return ""
