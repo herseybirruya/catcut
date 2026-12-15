@@ -1007,6 +1007,8 @@ def get_edit_plan(shown: bool = False):
                 "file": re.split(r"[/\\]", str(clips.get(sc.get("clip_id"), {}).get("path") or ""))[-1],
                 "preview": _preview(clips.get(sc.get("clip_id"), {}), sc.get("start", 0), sc.get("end", 0))
                            if role == "a_roll" else "",
+                "said": _said(clips.get(sc.get("clip_id"), {}), sc.get("start", 0), sc.get("end", 0))
+                        if role == "a_roll" else "",
                 "muted": bool(sc.get("mute_original_audio")),
                 "clip_start": sc.get("start", 0),
                 "clip_end": sc.get("end", 0),

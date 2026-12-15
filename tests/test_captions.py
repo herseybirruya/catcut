@@ -81,6 +81,14 @@ def test_bad_sentence_corrections_are_refused(plan, bad, code):
     assert client.post("/api/transcript", json=body).status_code == code
 
 
+def test_scenes_carry_all_they_say_for_the_search(plan):
+    index = json.loads(ui_server.MEDIA_INDEX.read_text(encoding="utf-8"))
+    index["clips"]["a"]["transcript_segments"][0]["text"] = "uzun " * 40 + "fil"
+    ui_server.MEDIA_INDEX.write_text(json.dumps(index), encoding="utf-8")
+    scene = client.get("/api/edit-plan").json()["chapters"][0]["scenes"][0]
+    assert scene["said"].endswith("fil") and not scene["preview"].endswith("fil")
+
+
 def test_a_spoken_price_is_offered(plan):
     scenes = client.get("/api/edit-plan").json()["chapters"][0]["scenes"]
     assert [s["price"] for s in scenes] == ["250 baht", ""]

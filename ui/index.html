@@ -56,11 +56,11 @@
   @keyframes glow { 0% { box-shadow: 0 0 0 0 var(--glow); border-color: var(--coral); } 40% { box-shadow: 0 0 32px 4px var(--glow); border-color: var(--coral); } 100% { box-shadow: 0 0 0 0 transparent; } }
 
   label.f { display: block; font-size: 0.8125rem; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
-  input[type=text], input[type=password], select {
+  input[type=text], input[type=search], input[type=password], select {
     width: 100%; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--line);
     background: var(--field); color: var(--ink); font: inherit; outline: none;
   }
-  input[type=text]:focus, input[type=password]:focus, select:focus { border-color: var(--coral); box-shadow: 0 0 0 3px var(--glow); }
+  input[type=text]:focus, input[type=search]:focus, input[type=password]:focus, select:focus { border-color: var(--coral); box-shadow: 0 0 0 3px var(--glow); }
   .field { margin-bottom: 16px; }
   .mode-desc { font-size: 0.8125rem; color: var(--muted); margin-top: 6px; min-height: 20px; }
 
@@ -292,6 +292,8 @@
   .scene { background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; transition: opacity .15s; }
   .scene .sthumb { display: block; width: calc(100% + 24px); margin: -10px -12px 4px; aspect-ratio: 16/9; object-fit: cover; border-radius: 11px 11px 0 0; background: #0d0910; cursor: pointer; }
   .scene.off { opacity: .35; }
+  .scene[hidden], .chap[hidden] { display: none; }
+  .find { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; } .find input { flex: 1; min-width: 0; } .find .hint:empty { display: none; }
   .scene.off .txt { text-decoration: line-through; }
   .scene .top { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--muted); }
   .tag-type { padding: 1px 8px; border-radius: 999px; font-weight: 600; font-size: 0.6875rem; background: #2b2233; color: var(--ink); }
@@ -757,6 +759,7 @@
     </div>
     <details class="drawer" id="scenes-drawer">
       <summary><span class="arr">▸</span><span id="scenes-sum"></span><span class="dhint" data-i="open_edit"></span></summary>
+      <div class="find" id="find" style="display:none"><input type="search" id="find-in" maxlength="80" autocomplete="off" data-i-ph="find_ph" data-i-aria="find_ph"><span class="hint" id="find-n" aria-live="polite"></span></div>
       <div id="scenes"></div>
     </details>
     <div class="actions">
@@ -1063,6 +1066,7 @@ const L = {
   dl_btn: ["⬇️ İndir", "⬇️ Download"], dl_t: ["{0} dosyasını indir", "Download {0}"],
   open_finder: ["Çıktı Klasörünü Aç", "Open Output Folder"], done_sum: ["Tamamlandı · {0} · {1} ({2})", "Finished · {0} · {1} ({2})"], final_btn: ["4K Final Render Al", "Render 4K Final"],
   scenes_h: ["Sahneler", "Scenes"], open_edit: ["Aç / Düzenle", "Open / Edit"],
+  find_ph: ["Sahne ara: söylenen söz, etiket, ekran yazısı", "Find a scene: spoken words, tag, on-screen text"], find_n: ["{0} sahne", "{0} scene(s)"],
   all_scenes: ["Tüm Sahneler ({0} sahne)", "All Scenes ({0} scenes)"], to_remove: ["· {0} çıkarılacak", "· {0} to remove"],
   no_plan: ["Henüz plan yok — önce taslak oluştur.", "No plan yet — generate a draft first."],
   chapter: ["Bölüm", "Chapter"], scenes_n: ["{0} sahne", "{0} scenes"], remove: ["Çıkar", "Remove"], preview_t: ["Önizle", "Preview"],
@@ -2169,9 +2173,24 @@ $("retry-ai-btn").addEventListener("click", async () => {
 });
 const chapTitle = (x) => !x || /^(chapter|bölüm)\s*\d+$/i.test(x.trim()) ? "" : ": " + x;   // "Chapter 1" says nothing new
 const sceneText = (sc) => sc.preview || sc.tags.map(x => "#" + x).join(" ") || (sc.role === "intro" || sc.role === "outro" ? t("bump_" + sc.role) : sc.file || "—");
+const plain = (s) => String(s).toLocaleLowerCase("tr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i");   // "kopru" finds "Köprü"
+function findScenes() {
+  const want = plain($("find-in").value).split(/\s+/).filter(Boolean); let n = 0;
+  for (const sec of document.querySelectorAll("#scenes .chap")) {
+    for (const el of sec.querySelectorAll(".scene")) {
+      const sc = plan.chapters[el.dataset.ci].scenes[el.dataset.si];
+      const has = plain([sceneText(sc), sc.said, ...sc.tags.map(x => "#" + x), sc.caption ? sc.caption.text : "", sc.file || ""].join(" "));
+      el.hidden = !want.every(w => has.includes(w)); n += !el.hidden;
+    }
+    sec.hidden = !sec.querySelector(".scene:not([hidden])");
+  }
+  $("find-n").textContent = want.length ? t("find_n", n) : "";
+}
+$("find-in").addEventListener("input", findScenes);
 function renderScenes() {
   const box = $("scenes");
   const nTot = plan.chapters.reduce((a, c) => a + c.scenes.length, 0);
+  $("find").style.display = nTot >= 12 ? "" : "none"; if (nTot < 12) $("find-in").value = "";
   $("scenes-sum").innerHTML = esc(t("all_scenes", nTot)) + (excluded.size ? ` <span class="cnt">${esc(t("to_remove", excluded.size))}</span>` : "");
   if (!plan.chapters.length) { box.innerHTML = `<div class="hint">${esc(t("no_plan"))}</div>`; applyState(); return; }
   box.innerHTML = "";
@@ -2250,6 +2269,7 @@ function renderScenes() {
     });
     box.appendChild(sec);
   }
+  findScenes();
   applyState();
 }
 // ---- colour look: samples made from this project's own footage --------------
