@@ -267,7 +267,7 @@ def _read_stdout(proc):
         pass  # pipe closed under us
 
 
-def _pump(proc, mode, look):
+def _pump(proc, mode, look, sound):
     """Monitor one job. State is driven by proc.wait(), NOT by pipe EOF, so a
     grandchild (ffmpeg) holding the pipe open can't leave the job 'running'.
     `running` is always cleared in the finally block."""
@@ -292,7 +292,7 @@ def _pump(proc, mode, look):
         if code == 0 and not RUN.cancelled:
             if mode != "render_final":  # the shown draft now is this plan
                 _keep_plan(EDIT_PLAN, WORKSPACE / RENDERED_PLAN)
-                _set_state(rendered_look=look)
+                _set_state(rendered_look=look, rendered_sound=sound)
         elif mode not in ("rerender", "render_final") and _pending() \
                 and _read_dict(EDIT_PLAN) == _read_dict(EDIT_PLAN_BAK):
             # it ended before a new plan: Undo leads to the shown video again, not to this same plan
@@ -380,6 +380,8 @@ def update_settings(patch: dict = Body(...)):
     """Deep-merge a partial settings object; unknown keys are preserved."""
     current = read_json(SETTINGS_FILE)
     merged = deep_merge(current, patch)
+    if EDIT_PLAN.is_file() and "rendered_sound" not in _read_dict(WORKSPACE / PROJECT_META):
+        _set_state(rendered_sound=_sound())  # a project of an older version: the video has the sound up to now
     tmp = SETTINGS_FILE.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(merged, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
     os.replace(tmp, SETTINGS_FILE)
@@ -393,6 +395,7 @@ def update_settings(patch: dict = Body(...)):
 # input_folder   the folder the draft was made from
 # look           colour look chosen for this project (written when it is archived)
 # rendered_look  colour look of the shown draft
+# rendered_sound sound settings of the shown draft
 PROJECT_META = "project.json"
 RENDERED_PLAN = "rendered_plan.json"  # copy of the plan the shown draft was rendered from
 
@@ -449,12 +452,21 @@ def _look():
     return (isinstance(visuals, dict) and visuals.get("lut_preset")) or "none"
 
 
+def _sound():
+    """The sound settings a render uses, as chosen in the Settings drawer."""
+    audio = _read_dict(SETTINGS_FILE).get("audio")
+    audio = audio if isinstance(audio, dict) else {}
+    return [audio.get("music_during_speech", "off"), audio.get("mastering_enabled", True),
+            audio.get("broll_music_volume", 0.42)]
+
+
 def _needs_render():
-    """The plan or the colour look has changes the shown draft does not have."""
+    """The plan, the colour look or the sound has changes the shown draft does not have."""
     if not EDIT_PLAN.is_file():
         return False
+    state, sound = _read_dict(WORKSPACE / PROJECT_META), _sound()
     return (_pending() or not any(OUTPUTS_DIR.glob("final_*.mp4"))
-            or _read_dict(WORKSPACE / PROJECT_META).get("rendered_look", "none") != _look())
+            or state.get("rendered_look", "none") != _look() or state.get("rendered_sound", sound) != sound)
 
 
 @app.post("/api/run")
@@ -579,7 +591,7 @@ def _start_process(cmd, mode, folder=None):
     if folder is not None:
         _set_state(input_folder=folder)
     RUN.append(f"[ui] $ {' '.join(cmd[1:3])} ...")
-    threading.Thread(target=_pump, args=(proc, mode, _look()), daemon=True).start()
+    threading.Thread(target=_pump, args=(proc, mode, _look(), _sound()), daemon=True).start()
 
 
 # Renderer-only stage. Settings are overridden IN MEMORY, settings.json is never touched.

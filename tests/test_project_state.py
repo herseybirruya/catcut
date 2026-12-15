@@ -133,6 +133,24 @@ def test_old_errors_are_not_shown_again(proj, monkeypatch):
     assert full["notice"] == "No space left on device"
 
 
+def test_sound_settings_reach_the_video_without_a_new_draft(proj, monkeypatch):
+    sound = lambda **kw: client.post("/api/settings", json={"audio": kw})
+    assert not _needs()                          # a project of an older version: not known, no alarm
+    sound(music_during_speech="duck")
+    assert _needs()                              # but from now on a change is seen
+    assert _job(monkeypatch, "pass", "rerender")["status"] == "done"
+    assert not _needs()
+    for change, back in (({"music_during_speech": "off"}, {"music_during_speech": "duck"}),
+                         ({"mastering_enabled": False}, {"mastering_enabled": True}),
+                         ({"broll_music_volume": 0.25}, {"broll_music_volume": 0.42})):
+        sound(**change)
+        assert _needs(), change
+        sound(**back)
+        assert not _needs(), back
+    sound(music_source="local")                  # only a new draft picks music
+    assert not _needs()
+
+
 def test_colour_look_belongs_to_the_project(proj, monkeypatch):
     look = lambda v: client.post("/api/settings", json={"visuals": {"lut_preset": v}})
     look("warm_sunset")

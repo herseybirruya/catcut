@@ -1034,6 +1034,8 @@ const L = {
   q_rates: ["Fiyatların TL karşılığı", "Prices in Turkish lira"], q_rates_bad: ["Kuru şöyle yaz: baht 1,3", "Write a rate like this: baht 1,3"],
   q_rates_n: ["Para biriminin adını ve 1 biriminin kaç TL ettiğini yaz. Konuşmada geçen fiyatın etiketi “250 baht (325 TL)” olur. Boşsa TL yazılmaz.", "Write the currency (baht, dolar, euro, sterlin) and how many lira one unit is. A spoken price then gets the tag “250 baht (325 TL)”. Leave empty to skip."],
   q_mds: ["Konuşmada müzik", "Music during speech"], q_msrc: ["Müzik kaynağı", "Music source"],
+  q_mvol: ["Müzik seviyesi", "Music volume"], qo_mv_low: ["Kısık", "Low"], qo_mv_mid: ["Normal", "Normal"], qo_mv_high: ["Yüksek", "High"],
+  q_sound_done: ["Ses ayarı değişti. Videoda duymak için değişiklikleri renderla.", "Sound setting changed. Render the changes to hear it."],
   qo_mds_off: ["Kapalı, yalnız manzarada", "Off, B-roll only"], qo_mds_duck: ["Kısık çalsın", "Lowered"],
   qo_src_hybrid: ["İnternet + kendi klasörüm", "Online + my folder"], qo_src_api: ["İnternet (Jamendo)", "Online (Jamendo)"], qo_src_local: ["Yalnız kendi klasörüm", "My folder only"],
   set_fail: ["Ayar kaydedilemedi: ", "Could not save setting: "],
@@ -1413,12 +1415,14 @@ const QUICK = [
   { path: "renderer.draft_mode", label: "q_draft", type: "bool" },
   { path: "audio.mastering_enabled", label: "q_master", type: "bool" },
   { path: "audio.music_during_speech", label: "q_mds", type: "choice", options: [["off", "qo_mds_off"], ["duck", "qo_mds_duck"]] },
+  { path: "audio.broll_music_volume", label: "q_mvol", type: "choice", def: 0.42, options: [[0.25, "qo_mv_low"], [0.42, "qo_mv_mid"], [0.65, "qo_mv_high"]] },
   { path: "audio.music_source", label: "q_msrc", type: "choice",
     options: [["hybrid", "qo_src_hybrid"], ["api", "qo_src_api"], ["local", "qo_src_local"]] },
   { path: "publish_kit.thumbnail_mode", label: "tm_lbl", type: "choice", def: "ai_design", note: "tm_note",
     options: [["ai_design", "tm_ai"], ["local_styled", "tm_local"], ["raw", "tm_raw"]] },
   { path: "visuals.lira_rates", label: "q_rates", type: "text", ph: "baht 1,3 · dolar 42", note: "q_rates_n" },
 ];
+const SOUND = ["audio.mastering_enabled", "audio.music_during_speech", "audio.broll_music_volume"];  // a render is enough for these
 let thumbMode = "ai_design";
 let musicSource = "local";
 function updateMusicKeyBox() { $("mkeybox").style.display = (musicSource === "api" || musicSource === "hybrid") ? "" : "none"; }
@@ -1449,12 +1453,17 @@ async function loadSettings() {
     row.innerHTML = `<span>${t(q.label)}</span>${ctl}${q.note ? `<div class="qnote">${esc(t(q.note))}</div>` : ""}`;
     const input = row.querySelector("input, select");
     input.addEventListener("change", async () => {
-      const v = q.type === "bool" ? input.checked : input.value.trim();
+      const v = q.type === "bool" ? input.checked : typeof q.def === "number" ? Number(input.value) : input.value.trim();
       if (q.path === "visuals.lira_rates" && v && !/\p{L}[\s:=]*\d/u.test(v)) { toast(t("q_rates_bad")); return; }
       try {
         await post("/api/settings", nest(q.path, v));
         if (q.path === "renderer.draft_mode") { draftMode = !!v; applyState(); }
-        if (q.path === "visuals.lira_rates") loadPlan();
+        if (q.path === "visuals.lira_rates") loadPlan(true);
+        if (SOUND.includes(q.path) && plan.chapters.length) {
+          await loadPlan(true);
+          if (!plan.needs_render) pendingEdits = 0; else { pendingEdits = pendingEdits || 1; toast(t("q_sound_done"), true); }
+          applyState(); updateNow();
+        }
         if (q.path === "audio.music_source") { musicSource = v; updateMusicKeyBox(); }
         if (q.path === "publish_kit.thumbnail_mode") { thumbMode = v; dsgMode = null; if (pubTab === "kit") renderKit(); }
         const sv = $("saved"); sv.classList.add("on"); setTimeout(() => sv.classList.remove("on"), 1200);
