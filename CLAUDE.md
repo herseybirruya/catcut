@@ -10,7 +10,7 @@ Talk to the owner in Turkish. Code, comments and commit messages follow what the
 - Never read these whole (2,000+ lines each): `ui/index.html`, `ui_server.py`, `blocks/ai_director.py`. Also large: `blocks/publish_kit.py`, `blocks/reels_maker.py`, `blocks/renderer.py`. Grep for the function or section, then read only that range.
 - Find your way with one grep instead of a read: endpoints `grep -n "^@app\." ui_server.py`, UI sections `grep -n "^// ----" ui/index.html`, functions `grep -n "^def " blocks/<file>.py`.
 - Do not read `workspace/`, `music/`, `assets/`, `.venv/`, media files or `.env`. Open one `workspace/*.json` file only when debugging that file.
-- One block or one concern per session, then commit and `/clear`. State lives in `HANDOFF.md` (read its "Sıradaki Adımlar" section only), not in the chat.
+- One block or one concern at a time, then commit. Long conversations are expected here: `.claude/settings.json` sets auto-compact at 300k tokens (`autoCompactWindow`), so `/clear` is optional. Whatever must survive a compact goes into `HANDOFF.md` (read its "Sıradaki Adımlar" section only), not the chat.
 - Open audit findings are in `docs/denetim-2026-12.md`, one heading each: grep the id, read only that item.
 - While editing, run only the tests of the file you touched. Run the whole suite once before a commit.
 
