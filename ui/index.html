@@ -1063,6 +1063,7 @@ const L = {
   moved: ["Sahne taşındı • Toplu render için hazır", "Scene moved • Ready for batch render"], move_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
   step_back: ["↩ Son Değişikliği Geri Al", "↩ Undo Last Change"], step_done: ["Son değişiklik geri alındı.", "The last change was taken back."],
   undo: ["↶ Önceki Plana Dön", "↶ Restore Previous Plan"], undo_long: ["↶ Önceki Plana Dön (Geri Al)", "↶ Restore Previous Plan (Undo)"], cancel: ["Vazgeç", "Cancel"],
+  pill_all: ["Videonun tamamı", "Whole video"], pill_ch: ["Bölüm {0}", "Chapter {0}"],
   dl_btn: ["⬇️ İndir", "⬇️ Download"], dl_t: ["{0} dosyasını indir", "Download {0}"],
   open_finder: ["Çıktı Klasörünü Aç", "Open Output Folder"], done_sum: ["Tamamlandı · {0} · {1} ({2})", "Finished · {0} · {1} ({2})"], final_btn: ["4K Final Render Al", "Render 4K Final"],
   scenes_h: ["Sahneler", "Scenes"], open_edit: ["Aç / Düzenle", "Open / Edit"],
@@ -1879,10 +1880,14 @@ async function loadOutputs(newest = false, announce = false, prefer = null) {
 }
 function renderPills() {
   $("pills").innerHTML = "";
-  for (const f of outputs) {
+  const chapter = (f) => (f.name.match(/^chapter_(\d+)\.mp4$/) || [])[1], whole = outputs.some(f => f.name === PREFERRED[0]);
+  const same = whole && outputs.filter(chapter).length === 1;   // one chapter: its file is the whole video again
+  const first = (f) => f.name === PREFERRED[0] ? 0 : chapter(f) ? +chapter(f) : 1e3;
+  for (const f of outputs.filter(f => !same || !chapter(f) || f.name === current).sort((a, b) => first(a) - first(b))) {
     const b = document.createElement("button");
     b.className = "pill" + (f.name === current ? " active" : "");
-    b.innerHTML = `${esc(f.name.replace(/\.mp4$/, ""))}<small>${relTime(f.mtime)} · ${fmtSize(f.size)}</small>`;
+    b.title = f.name;
+    b.innerHTML = `${esc(f.name === PREFERRED[0] ? t("pill_all") : chapter(f) ? t("pill_ch", +chapter(f)) : f.name.replace(/\.mp4$/, ""))}<small>${relTime(f.mtime)} · ${fmtSize(f.size)}</small>`;
     b.addEventListener("click", () => { current = f.name; renderPills(); showVideo(); });
     $("pills").appendChild(b);
   }
