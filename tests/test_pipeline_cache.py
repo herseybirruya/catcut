@@ -143,11 +143,12 @@ def test_clips_that_could_not_be_transcribed_are_reported(project, monkeypatch, 
     assert "has_speech" not in index["clips"]["b"]  # tried again by the next run
 
 
-def test_one_clip_that_never_works_does_not_stop_the_next_run(project, monkeypatch, capsys):
+@pytest.mark.parametrize("found", [[], [{"start": 0, "end": 1, "text": "merhaba"}]])  # nobody talks / talks
+def test_one_clip_that_never_works_does_not_stop_the_next_run(project, monkeypatch, capsys, found):
     def one(src):
         if src == "b.mp4":
             raise RuntimeError("bad sound")
-        return {"segments": [{"start": 0, "end": 1, "text": "merhaba"}]}
+        return {"segments": found}
     ws, index = _two_clips(project, monkeypatch, one)
     transcriber.run({}, {}, None, ws, index)
     transcriber.run({}, {}, None, ws, index)  # only b is left to do
@@ -166,6 +167,27 @@ def test_a_half_copied_file_gives_only_what_can_be_read(tmp_path, capsys):
     clip, = proxy_maker.run({}, {}, raw, ws, {"clips": {}})["clips"].values()
     assert 2 < clip["duration"] < 10
     assert "NOTICE: only the first part of 1 file(s) is readable: a.mp4\n" in capsys.readouterr().out
+
+
+def test_silent_clips_do_not_prove_that_the_engine_works(project, monkeypatch):
+    def broken(src):
+        raise RuntimeError("engine is broken")
+    ws, index = _two_clips(project, monkeypatch, broken)
+    monkeypatch.setattr(transcriber, "_has_audio", lambda p: p != "a.mp4")
+    with pytest.raises(RuntimeError, match="failed on every clip"):
+        transcriber.run({}, {}, None, ws, index)
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_file_without_a_written_length_is_used(tmp_path, capsys):
+    ws, raw = tmp_path / "workspace", tmp_path / "raw"
+    ws.mkdir(), raw.mkdir()
+    with open(raw / "live.mkv", "wb") as f:  # a live recording: the length is never filled in
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=320x180:r=30:d=4",
+                        "-f", "matroska", "-"], stdout=f, check=True)
+    clip, = proxy_maker.run({}, {}, raw, ws, {"clips": {}})["clips"].values()
+    assert 3.8 < clip["duration"] < 4.2
+    assert "NOTICE" not in capsys.readouterr().out
 
 
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")

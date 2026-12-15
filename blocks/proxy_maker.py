@@ -55,7 +55,7 @@ def _probe(path):
                     if "rotation" in d), 0)
         if rot in (90, 270):  # phone portrait clips: swap to display orientation
             w, h = h, w
-        return float(out["format"]["duration"]), w, h
+        return float(out["format"].get("duration") or 0), w, h  # 0: not written (a live recording)
     except (subprocess.CalledProcessError, KeyError, IndexError, ValueError):
         return None
 
@@ -239,6 +239,7 @@ def run(settings, mode, input_dir, workspace, index):
                 continue
             entry["duration"], entry["width"], entry["height"] = meta
             readable = (_probe(proxy) or (meta[0],))[0]
+            entry["duration"] = meta[0] or readable
             if readable < meta[0] * 0.95 - 1:  # a file cut off while it was copied
                 entry["duration"] = readable
                 short.append(src.name)
