@@ -359,7 +359,8 @@ def _clip_luma(cid, index):
         return cached["yavg"]
     yavg = _measure_luma(src)
     if yavg is not None:
-        clip["luma"] = {**key, "yavg": round(yavg, 1)}
+        yavg = round(yavg, 1)  # as it is read back later: the correction stays the same
+        clip["luma"] = {**key, "yavg": yavg}
     return yavg
 
 
@@ -787,7 +788,8 @@ def _concat(parts, dst):
     """Lossless concat of identically encoded files."""
     lst = dst.with_suffix(".txt")
     lst.write_text(_concat_list(parts), encoding="utf-8")
-    ok = _run(["-f", "concat", "-safe", 0, "-i", lst, "-map", "0:v:0", "-map", "0:a:0",
+    # -xerror: without it a damaged part ends the video there and FFmpeg still reports success
+    ok = _run(["-xerror", "-f", "concat", "-safe", 0, "-i", lst, "-map", "0:v:0", "-map", "0:a:0",
                "-c", "copy", dst])
     lst.unlink(missing_ok=True)
     return ok
@@ -1143,7 +1145,7 @@ def _assemble(chapters, dst, seg_dir):
         lst = seg_dir / f"final_{k}.txt"
         lst.write_text(_concat_list(files), encoding="utf-8")
         lists.append(lst)
-    ok = _run(["-f", "concat", "-safe", 0, "-i", lists[0], "-f", "concat", "-safe", 0,
+    ok = _run(["-xerror", "-f", "concat", "-safe", 0, "-i", lists[0], "-f", "concat", "-safe", 0,
                "-i", lists[1], "-map", "0:v:0", "-map", "1:a:0", "-c:v", "copy", *AAC,
                "-movflags", "+faststart", dst])
     for lst in lists:

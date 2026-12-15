@@ -2,6 +2,8 @@
 never caches a broken chapter as complete. No FFmpeg needed: every encode call is stubbed and
 writes a few bytes to the path it is given."""
 import json
+import shutil
+import subprocess
 import sys
 from pathlib import Path
 from types import SimpleNamespace
@@ -672,6 +674,18 @@ def test_parts_that_cannot_be_joined_are_rendered_again(project, rendered, monke
     monkeypatch.setattr(renderer, "_concat", join)
     renderer.run(SETTINGS, {}, None, ws, index)
     assert rendered == ["s0", "s1", "s2"]
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+@pytest.mark.parametrize("damage", [lambda d: b"", lambda d: d[:len(d) // 2]])
+def test_a_damaged_part_is_never_joined_into_a_shorter_video(tmp_path, damage):
+    parts = [tmp_path / f"s{i}.mov" for i in range(3)]
+    for p in parts:
+        subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=64x64:r=30:d=1",
+                        "-f", "lavfi", "-i", "sine=r=48000:d=1", "-c:a", "pcm_s16le", str(p)], check=True)
+    assert renderer._concat(parts, tmp_path / "ok.mov")
+    parts[1].write_bytes(damage(parts[1].read_bytes()))
+    assert not renderer._concat(parts, tmp_path / "bad.mov")
 
 
 def test_voice_distort_cuts_off_the_uninitialised_start_of_vibrato():
