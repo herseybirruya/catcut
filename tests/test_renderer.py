@@ -690,3 +690,109 @@ def test_parts_of_a_chapter_that_cannot_be_encoded_are_rendered_again(project, r
     monkeypatch.setattr(renderer, "_encode", encode)
     renderer.run(SETTINGS, {}, None, ws, index)
     assert rendered == ["s0", "s1", "s2"]
+
+
+# on-screen text: scene["caption"] = {"text", "style": "title" | "price"}
+CAPTION = {"text": "Kaş'ta gün batımı", "style": "title"}
+
+
+@pytest.fixture
+def captions(project, monkeypatch):
+    """(scene, caption passed to ffmpeg) of every rendered scene; a font is always found."""
+    calls = []
+    monkeypatch.setattr(renderer, "_caption_font", lambda text: "font.ttf")
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        calls.append((dst.stem, k.get("caption"))) or _write(dst) and length)
+    return calls
+
+
+def test_caption_only_renders_its_own_scene_again(project, captions):
+    ws, out, index = project
+    _many(ws)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert captions == [("s0", None), ("s1", None), ("s2", None)]
+    for change in (CAPTION, {**CAPTION, "style": "price"}, {**CAPTION, "text": "Başka"}, None):
+        captions.clear()
+        _edit(ws, lambda chs: chs[0]["scenes"][1].update(caption=change))
+        renderer.run(SETTINGS, {}, None, ws, index)
+        assert captions == [("s1", change and (change["text"], change["style"], "font.ttf"))]
+
+
+@pytest.mark.parametrize("caption, expect", [
+    (None, None), ({}, None), ({"text": "  "}, None), ("text", None), ({"text": 5}, None),
+    ({"text": " iki\n  satır "}, ("iki satır", "title")),
+    ({"text": "S\u0327", "style": "price"}, ("\u015e", "price")),  # decomposed, as macOS has it
+    ({"text": "x" * 99, "style": "neon"}, ("x" * 80, "title"))])
+def test_caption_is_cleaned(caption, expect):
+    assert renderer._scene_caption({"scene_id": "s", "role": "a_roll", "caption": caption}) == expect
+
+
+def test_intro_and_outro_have_no_caption():
+    for role in ("intro", "outro"):
+        assert renderer._scene_caption({"role": role, "clip_id": "x", "caption": CAPTION}) is None
+        assert renderer._scene_caption({"clip_id": role, "caption": CAPTION}) is None
+
+
+def test_no_font_or_pillow_renders_without_the_caption(project, captions, monkeypatch, capsys):
+    ws, out, index = project
+    monkeypatch.setattr(renderer, "_caption_font", lambda text: None)
+    _many(ws, 2, caption=CAPTION)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert captions == [("s0", None), ("s1", None)]
+    assert "rendered without: caption on s0; caption on s1" in capsys.readouterr().out
+    captions.clear()
+    monkeypatch.setattr(renderer, "_caption_font", lambda text: "font.ttf")  # Pillow installed
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert [c is not None for _, c in captions] == [True, True]
+
+
+def test_failed_caption_does_not_lose_the_scene(project, monkeypatch, capsys):
+    ws, out, index = project
+    monkeypatch.setattr(renderer, "_caption_font", lambda text: "font.ttf")
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        None if k.get("caption") else _write(dst) and length)
+    _many(ws, 1, caption=CAPTION)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert "rendered without: caption on s0" in capsys.readouterr().out
+
+
+def _graph(monkeypatch, length, **kw):
+    cmds = []
+    monkeypatch.setattr(renderer, "_run", lambda cmd: cmds.append([str(c) for c in cmd]) or True)
+    monkeypatch.setattr(renderer, "_has_audio", lambda p: True)
+    monkeypatch.setattr(renderer, "_cfr_args", lambda: [])
+    monkeypatch.setattr(renderer, "_ENCODER", "libx264")
+    monkeypatch.setattr(renderer, "_caption_image", lambda *a: (7, 9))
+    assert renderer._render_scene("a.mp4", 0.0, length, Path("s.mov"), 640, 360, 30, "8M", **kw)
+    return cmds[0][cmds[0].index("-filter_complex") + 1]
+
+
+@pytest.mark.parametrize("length, window", [(10.0, "0.300,4.300"), (3.0, "0.300,2.700")])
+def test_caption_timing_and_place_above_everything(monkeypatch, length, window):
+    g = _graph(monkeypatch, length, caption=("x", "title", "f"), effects=("punch_in",),
+               stickers=[("i.png", 1.0, 1.0)], sfx=("x.mp3", 1.0, 0.0)).split(";")
+    i = next(n for n, f in enumerate(g) if f"overlay=x=7:y=9:eof_action=pass:enable='between(t,{window})'" in f)
+    assert g[i].startswith("[st0]")  # on top of the image meme, which is on top of the effects
+    assert g[i + 1].startswith("[cap]tpad")
+
+
+def test_scene_too_short_for_a_caption_is_rendered_plain(monkeypatch):
+    plain = _graph(monkeypatch, 0.8)
+    assert _graph(monkeypatch, 0.8, caption=("x", "title", "f")) == plain
+
+
+@pytest.mark.parametrize("w, h", [(640, 360), (3840, 2160), (360, 640)])
+@pytest.mark.parametrize("text", ["ĞÜŞİÖÇğüşıöç", "Uzun bir başlık " * 5])
+def test_caption_image_fits_and_keeps_its_proportions(tmp_path, w, h, text):
+    image = pytest.importorskip("PIL.Image")
+    font = renderer._caption_font(text)
+    if not font:
+        pytest.skip("no font on this machine")
+    for style in ("title", "price"):
+        x, y = renderer._caption_image((text.strip(), style, font), tmp_path / "c.png", w, h)
+        cw, ch = image.open(tmp_path / "c.png").size
+        assert x >= 0 and y >= 0 and x + cw <= w and y + ch <= h
+        if style == "title":
+            assert abs(x + cw / 2 - w / 2) <= w * 0.02 and y >= h * 0.6
+        else:
+            assert x > w * 0.3 and x + cw >= w * 0.9 and y + ch <= h * 0.2

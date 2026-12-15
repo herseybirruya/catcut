@@ -85,6 +85,13 @@ clips; if that mix fails the scene is rendered without the effect. A missing
 file is warned about and skipped; an empty assets/memes/ changes nothing. Both are part of the chapter
 cache hash only when set, so existing plans keep their cache and toggling an effect / meme
 re-renders only that chapter. Meme files are managed by blocks/meme_library.py.
+
+On-screen text (optional, per scene): `"caption": {"text": "...", "style": "title"|"price"}`, at
+most 80 characters. title = large centred text in the lower third (wraps to two lines), price =
+small solid label in the upper right corner. Drawn with Pillow into a transparent PNG (so no
+FFmpeg text filter is needed) and overlaid above everything else of the scene, from 0.3 s after
+its start for at most 4 s, with a soft fade. Ignored on intro/outro. Without Pillow or a font the
+scene is rendered without its text and listed under "rendered without".
 """
 import hashlib
 import math
@@ -93,6 +100,7 @@ import re
 import shutil
 import subprocess
 import sys
+import unicodedata
 from pathlib import Path
 
 # Colour looks (settings visuals.lut_preset), FFmpeg's own filters only. The single list: the UI
@@ -199,6 +207,14 @@ VOICE_DISTORT = (f"asetrate={round(SR * VOICE_PITCH)},aresample={SR},atempo={1 /
                  "adelay=20:all=1,vibrato=f=6:d=0.12,atrim=start=0.02,asetpts=PTS-STARTPTS,"
                  "bass=g=5:f=110,highpass=f=70,lowpass=f=6500")
 EFFECTS = ("punch_in", "bw_dramatic", "voice_distort")
+# On-screen text. Sizes are fractions of the frame's short side: same look in 360p, 4K, vertical.
+CAPTION_STYLES = ("title", "price")
+CAPTION_MAX_CHARS = 80
+CAPTION_S = (0.3, 4.0, 0.25)  # gap to both scene ends, longest time on screen, fade
+CAPTION_SIZE = {"title": 0.1, "price": 0.06}
+# tried after publish_kit's bold fonts: older macOS bold fonts may lack newer signs like the lira
+CAPTION_EXTRA_FONTS = ("/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/SFNS.ttf",
+                       "C:/Windows/Fonts/segoeuib.ttf")
 # Meme cutaways (edit_plan.json `meme_after` / `meme_insert`) played right after a scene.
 MEME_MAX_S = 3.0            # default cap of a meme cutaway (renderer.meme_max_sec)
 MEME_GAIN_DB = (-20.0, 12.0)  # clamp of the meme -> target loudness match
@@ -454,6 +470,83 @@ def _scene_meme(scene, max_cap=MEME_MAX_S, image_sec=IMAGE_MEME_S):
     return p, round(max(0.1, min(cap, image_sec if _is_image(p) else max_cap)), 3)
 
 
+def _scene_caption(scene):
+    """(text, style) of a scene's on-screen text, or None. Intro and outro never have one."""
+    c = scene.get("caption")
+    text = c.get("text") if isinstance(c, dict) else None
+    if not isinstance(text, str) or {scene.get("role"), scene.get("clip_id")} & set(BUMPERS):
+        return None
+    text = " ".join(unicodedata.normalize("NFC", text).split())[:CAPTION_MAX_CHARS].strip()
+    style = c.get("style") or "title"
+    if style not in CAPTION_STYLES:
+        print(f"[renderer] WARNING: unknown caption style '{style}' on {scene.get('scene_id')}, "
+              f"using title")
+        style = "title"
+    return (text, style) if text else None
+
+
+def _caption_font(text):
+    """Font file that covers `text` (else one that covers Turkish), None without Pillow/font."""
+    try:
+        from blocks.publish_kit import find_font
+        for extra in (None, *CAPTION_EXTRA_FONTS):
+            # (a preferred font is tried first, so the bold display fonts get their turn alone)
+            found = find_font(text, extra)
+            if found:
+                return found
+        print(f"[renderer] WARNING: no font has every character of '{text}'")
+        return find_font()
+    except ImportError:
+        return None
+
+
+def _caption_image(caption, dst, w, h):
+    """Draw caption = (text, style, font file) for a w x h frame into a transparent PNG as small
+    as the text. Returns its (x, y) in the frame."""
+    from PIL import Image, ImageDraw, ImageFilter, ImageFont
+    from blocks.publish_kit import _wrap_lines
+    text, style, font_file = caption
+    title, side = style == "title", min(w, h)
+    size = round(side * CAPTION_SIZE[style])
+    while True:  # one line, else two, else smaller
+        font = ImageFont.truetype(font_file, size)
+        for lines in ([text], _wrap_lines(text.split())) if title else ([text],):
+            widths = [font.getlength(ln) for ln in lines]
+            if max(widths) <= w * (0.86 if title else 0.5):
+                break
+        else:
+            if size > 2:
+                size -= max(1, size // 20)
+                continue
+        break
+    top, bottom = font.getbbox("ĞÜŞİÖÇgy")[1::2]  # same line height whatever the letters are
+    line_h, tw = bottom - top, math.ceil(max(widths))
+    pad = math.ceil(size * (0.35 if title else 0.4))
+    gap = round(size * 0.15)
+    img = Image.new("RGBA", (tw + 2 * pad, line_h * len(lines) + gap * (len(lines) - 1) + 2 * pad))
+    if title:  # white with a dark outline and a soft shadow: readable on any picture
+        stroke, shift = max(1, size // 14), max(1, size // 16)
+        spots = [(pad + (tw - lw) / 2, pad - top + i * (line_h + gap))
+                 for i, lw in enumerate(widths)]
+        d = ImageDraw.Draw(img)
+        for (x, y), ln in zip(spots, lines):
+            d.text((x + shift, y + shift), ln, font=font, fill=(0, 0, 0, 200), stroke_width=stroke,
+                   stroke_fill=(0, 0, 0, 200))
+        img = img.filter(ImageFilter.GaussianBlur(shift))
+        d = ImageDraw.Draw(img)
+        for (x, y), ln in zip(spots, lines):
+            d.text((x, y), ln, font=font, fill="white", stroke_width=stroke, stroke_fill=(15, 15, 15))
+        pos = (w - img.width) // 2, round(h * 0.95) - img.height
+    else:
+        d = ImageDraw.Draw(img)
+        d.rounded_rectangle((0, 0, img.width - 1, img.height - 1), radius=pad, fill=(255, 205, 40))
+        d.text((pad, pad - top), text, font=font, fill=(20, 20, 20))
+        margin = round(side * 0.05)
+        pos = w - img.width - margin, margin
+    img.save(dst)
+    return pos
+
+
 def _sticker_chain(k, path, off, dur, w, h, fps):
     """(ffmpeg input args, filter for input k -> [s{k}], overlay x, y) of an image meme: aspect
     kept, fitted into STICKER_BOX of the frame, alpha fade in/out, shown from `off` for `dur`."""
@@ -470,7 +563,7 @@ def _sticker_chain(k, path, off, dur, w, h, fps):
 
 def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_out=0.0,
                   clean_speech=False, overlays=(), eq="", draft=True, effects=(), gain_db=0.0,
-                  stickers=(), afade_out=0.0, sfx=None):
+                  stickers=(), afade_out=0.0, sfx=None, caption=None):
     """Cut + normalize one scene into H.264 + PCM .mov, exactly round(length*fps) frames long
     with the same duration of audio. mute=True replaces the original audio with silence;
     fade_out>0 fades video and audio at the end; overlays = [(src, clip_start, offset, dur,
@@ -481,6 +574,7 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
     extra audio-only fade at the end (meme clip cut at its cap); sfx = (sound file, seconds,
     gain_db): a sound-effect meme mixed (amix, normalize=0 + peak limiter) over the last
     `seconds` of the scene audio with a SFX_FADE_S fade-out; the sample count stays exact.
+    caption = (text, style, font file): on-screen text above the whole picture.
     Returns the exact duration, or None on failure."""
     frames = max(1, round(length * fps))
     exact = frames / fps
@@ -515,6 +609,22 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
         fc += [s_flt, f"[{last}][s{k}]overlay=x={sx}:y={sy}:eof_action=pass:"
                       f"enable='between(t,{soff:.3f},{soff + sdur:.3f})'[st{n}]"]
         last = f"st{n}"
+    gap, longest, fd = CAPTION_S
+    cdur = min(longest, exact - 2 * gap)
+    if caption and cdur >= 2 * fd:  # (in a shorter scene nobody could read it)
+        png = Path(dst).with_suffix(".png")
+        try:
+            x, y = _caption_image(caption, png, w, h)
+        except (ImportError, OSError, ValueError) as e:
+            print(f"[renderer] caption could not be drawn: {e}")
+            return None
+        k = sum(1 for a in inputs if a == "-i")
+        inputs += ["-loop", "1", "-framerate", fps, "-t", f"{cdur + 0.2:.3f}", "-i", png]
+        fc += [f"[{k}:v]format=rgba,trim=duration={cdur:.3f},fade=t=in:st=0:d={fd}:alpha=1,"
+               f"fade=t=out:st={cdur - fd:.3f}:d={fd}:alpha=1,setpts=PTS-STARTPTS+{gap}/TB[ci]",
+               f"[{last}][ci]overlay=x={x}:y={y}:eof_action=pass:"
+               f"enable='between(t,{gap:.3f},{gap + cdur:.3f})'[cap]"]
+        last = "cap"
     vfade = afade = ""
     if fade_out > 0:
         st = max(0.0, exact - fade_out)
@@ -565,7 +675,8 @@ def _cached_scene(scene_dir, used, src, start, length, dst, w, h, fps, *args, **
     key = hashlib.sha256(json.dumps(
         [CACHE_VERSION, src, start, length, w, h, fps, args, kw, _vcodec("", False),
          PCM, SPEECH_CLEAN, PUNCH_IN_ZOOM, BW_DRAMATIC, VOICE_DISTORT, STICKER_BOX, STICKER_MARGIN,
-         STICKER_FADE_S, SFX_FADE_S, SFX_LIMIT],
+         STICKER_FADE_S, SFX_FADE_S, SFX_LIMIT,
+         *([CAPTION_S, CAPTION_SIZE] if kw.get("caption") else [])],
         sort_keys=True, default=_file_sig).encode()).hexdigest()[:20]
     keep = scene_dir / f"{key}.mov" if scene_dir else None
     if keep and keep.is_file():
@@ -902,6 +1013,7 @@ def _chapter_hash(jobs, track, render_key):
                     "overlays": [[_file_sig(o[0]), *o[1:]] for o in j["overlays"]],
                     **({"fx": [PUNCH_IN_ZOOM, BW_DRAMATIC, VOICE_DISTORT]} if j.get("effects")
                        else {}),
+                    **({"cap": [CAPTION_S, CAPTION_SIZE]} if j.get("caption") else {}),
                     **({"meme": [_file_sig(j["meme"][0]), j["meme"][1], MEME_GAIN_DB,
                                  [STICKER_BOX, STICKER_MARGIN, STICKER_FADE_S]
                                  if _is_image(j["meme"][0]) else
@@ -1107,6 +1219,9 @@ def run(settings, mode, input_dir, workspace, index):
                 job["effects"] = fx
             if meme:
                 job["meme"] = meme
+            caption = _scene_caption(s)
+            if caption:
+                job["caption"] = (*caption, _caption_font(caption[0]))
             jobs.append(job)
         trim = trims.get(track, (0.0, None))
         key = _chapter_hash([{k: v for k, v in j.items() if k != "scene_id"} for j in jobs],
@@ -1147,18 +1262,24 @@ def run(settings, mode, input_dir, workspace, index):
             fade = 0.0 if meme_dur else j["fade"]  # a closing meme carries the final fade
             args = (w, h, fps, bitrate, j["mute"], fade, j["clean"])
             fx = j.get("effects", ())
+            cap = {"caption": j["caption"]} if j.get("caption") else {}
+            if cap and not j["caption"][2]:
+                print(f"[renderer] WARNING: no Pillow or no usable font, {j['scene_id']} is "
+                      f"rendered without its on-screen text")
+                warns.append(f"caption on {j['scene_id']}")
+                cap = {}
             dur = None
             if src:
                 part, dur = _cached_scene(scene_dir, used, src, j["start"], j["length"], part, *args,
                                           j["overlays"], j["eq"], draft, fx, stickers=stickers,
-                                          sfx=sfx)
+                                          sfx=sfx, **cap)
             # (the fallbacks below are never cached: the next render tries the full scene again)
             if dur is None and src and sfx:
                 print(f"[renderer] WARNING: sound effect {meme[0].name} failed on "
                       f"{j['scene_id']}, rendering the scene without it")
                 warns.append(f"sound effect on {j['scene_id']}")
                 dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
-                                    j["eq"], draft, fx)
+                                    j["eq"], draft, fx, **cap)
             elif dur is not None and sfx:
                 print(f"[renderer] sound effect on {j['scene_id']}: {meme[0].name} "
                       f"({sfx_info}, amix over the scene end)")
@@ -1167,7 +1288,7 @@ def run(settings, mode, input_dir, workspace, index):
                       f"{j['scene_id']}, rendering without it")
                 warns.append(f"image meme on {j['scene_id']}")
                 dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
-                                    j["eq"], draft, fx)
+                                    j["eq"], draft, fx, **cap)
             elif dur is not None and stickers:
                 print(f"[renderer] image meme on {j['scene_id']}: {meme[0].name} "
                       f"(last {min(meme[1], dur):.1f}s, overlay)")
@@ -1175,10 +1296,15 @@ def run(settings, mode, input_dir, workspace, index):
                 print(f"[renderer] overlays failed on {j['scene_id']}, rendering without them")
                 warns.append(f"B-roll overlays on {j['scene_id']}")
                 dur = _render_scene(src, j["start"], j["length"], part, *args, (), j["eq"],
-                                    draft, fx)
+                                    draft, fx, **cap)
             if dur is None and src and fx:
                 print(f"[renderer] effects failed on {j['scene_id']}, rendering without them")
                 warns.append(f"effects on {j['scene_id']}")
+                dur = _render_scene(src, j["start"], j["length"], part, *args, (), j["eq"],
+                                    draft, **cap)
+            if dur is None and src and cap:
+                print(f"[renderer] on-screen text failed on {j['scene_id']}, rendering without it")
+                warns.append(f"caption on {j['scene_id']}")
                 dur = _render_scene(src, j["start"], j["length"], part, *args, (), j["eq"],
                                     draft)
             if dur is None:
