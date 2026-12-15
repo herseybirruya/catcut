@@ -1,0 +1,133 @@
+"""project.json in the workspace: what the shown video was made from survives cancels, failures,
+page reloads, server restarts and a trip to the archive."""
+import json
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import ui_server  # noqa: E402
+
+START = ui_server._start_process  # the fixtures below replace it
+from test_projects import archive, client, make_project, ws  # noqa: E402,F401
+
+
+def _save(end):
+    ui_server.EDIT_PLAN.write_text(json.dumps({"chapters": [{"chapter_id": 1, "scenes": [
+        {"scene_id": "s1", "clip_id": "a", "start": 0, "end": end, "role": "a_roll"}]}]}), encoding="utf-8")
+
+
+def _edit(end):
+    r = client.post("/api/scene-edit", json={"chapter_idx": 0, "scene_idx": 0, "clip_end": end})
+    assert r.status_code == 200, r.text
+
+
+def _job(monkeypatch, code, mode):
+    """Run a real child process as the job and wait for its end."""
+    monkeypatch.setattr(ui_server, "_start_process", START)
+    START([sys.executable, "-c", code], mode, None)
+    for _ in range(200):
+        if ui_server.RUN.info()["status"] != "running":
+            return ui_server.RUN.info()
+        time.sleep(0.05)
+    raise AssertionError("job did not end")
+
+
+@pytest.fixture
+def proj(ws):  # noqa: F811
+    make_project(ws, "a", "a")
+    _save(10)
+    (ui_server.OUTPUTS_DIR / "final_draft.mp4").write_bytes(b"video of 10 s")
+    return ws
+
+
+def _needs():
+    return client.get("/api/edit-plan").json()["needs_render"]
+
+
+def test_undo_reaches_the_shown_video_after_a_failed_render(proj, monkeypatch):
+    assert not _needs()
+    _edit(9)
+    assert _needs()
+    assert _job(monkeypatch, "raise SystemExit(1)", "rerender")["status"] == "error"
+    assert _needs()
+    _edit(8)
+    bak = json.loads(ui_server.EDIT_PLAN_BAK.read_text(encoding="utf-8"))
+    assert bak["chapters"][0]["scenes"][0]["end"] == 10  # what the video shows, not 9
+    shown = client.get("/api/edit-plan?shown=1").json()
+    assert shown["total_duration"] == 10  # "now playing" follows the video
+    assert _job(monkeypatch, "pass", "render_final")["status"] == "done"
+    assert _needs()  # a 4K render does not touch the shown draft
+    assert _job(monkeypatch, "pass", "rerender")["status"] == "done"
+    assert not _needs()
+
+
+def test_a_new_cut_without_its_video_is_pending(proj, monkeypatch):
+    code = (f"p = r'{ui_server.EDIT_PLAN}'; s = open(p).read(); open(p, 'w').write(s + ' '); raise SystemExit(1)")
+    _job(monkeypatch, code, "cinematic_vlog")  # planner done, renderer failed
+    assert _needs() and ui_server._pending()
+
+
+def test_old_errors_are_not_shown_again(proj, monkeypatch):
+    bad = _job(monkeypatch, "print('[renderer] FAILED: scene c1_s02'); raise SystemExit(1)", "rerender")
+    assert "c1_s02" in bad["notice"]
+    assert _job(monkeypatch, "pass", "rerender")["notice"] is None
+    full = _job(monkeypatch, "raise OSError('No space left on device')", "render_final")
+    assert full["notice"] == "No space left on device"
+
+
+def test_colour_look_belongs_to_the_project(proj, monkeypatch):
+    look = lambda v: client.post("/api/settings", json={"visuals": {"lut_preset": v}})
+    look("warm_sunset")
+    _job(monkeypatch, "pass", "rerender")
+    assert not _needs()
+    look("cool_night")
+    assert _needs()  # chosen, but not in the video yet
+    look("warm_sunset")
+    monkeypatch.setattr(ui_server, "_start_process", lambda *a, **k: None)
+    pid = archive(proj)
+    look("cool_night")
+    r = client.post("/api/projects/open", json={"id": pid})
+    assert r.status_code == 200 and r.json()["needs_render"] is False
+    assert client.get("/api/settings").json()["visuals"]["lut_preset"] == "warm_sunset"
+
+
+def test_parent_folder_is_another_project_once_the_folder_is_known(proj, monkeypatch):
+    raw = proj.parent / "a"
+    _job(monkeypatch, "pass", "rerender")
+    START([sys.executable, "-c", "pass"], "cinematic_vlog", str(raw))
+    while ui_server.RUN.info()["status"] == "running":
+        time.sleep(0.05)
+    ui_server.RUN = ui_server.RunState()  # server restart
+    assert ui_server._project_folder() == raw
+    monkeypatch.setattr(ui_server, "_start_process", lambda *a, **k: None)
+    r = client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(proj.parent)})
+    assert r.status_code == 200 and r.json()["archived_id"]
+
+
+def test_video_without_a_plan_is_archived_too(proj):
+    ui_server.EDIT_PLAN.unlink()
+    other = proj.parent / "b"
+    other.mkdir()
+    (other / "b.mp4").write_bytes(b"raw")
+    r = client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(other)})
+    old = proj / "archive" / r.json()["archived_id"]
+    assert (old / "outputs" / "final_draft.mp4").read_bytes() == b"video of 10 s"
+
+
+def test_open_works_when_only_project_json_is_left(proj):
+    pid = archive(proj)
+    (proj / "project.json").write_text("{}", encoding="utf-8")
+    assert client.post("/api/projects/open", json={"id": pid}).status_code == 200
+
+
+def test_one_broken_archive_does_not_hide_the_others(proj):
+    good = archive(proj)
+    for i, text in enumerate(('{"chapters": 3}', '{"chapters": [{"scenes": 3}]}', '{"chapters": [7]}')):
+        bad = proj / "archive" / f"bad_{i}"
+        bad.mkdir()
+        (bad / "edit_plan.json").write_text(text, encoding="utf-8")
+    r = client.get("/api/projects")
+    assert r.status_code == 200 and good in {p["id"] for p in r.json()["projects"]}

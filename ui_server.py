@@ -46,9 +46,6 @@ STAGE_RANGES = {"proxy_maker": (5, 25), "transcriber": (25, 40), "media_tagger":
 STAGE_FIXED = {"ai_director": 57}
 CLIP_PROGRESS_RE = re.compile(r"\[(\w+)\] \((\d+)/(\d+)\)")
 TARGET_LENGTHS = ("short", "medium", "long", "series")
-# True while un-rendered plan edits exist; the backup then already holds the
-# plan from BEFORE the batch, so further edits must not overwrite it.
-PENDING_BATCH = False
 
 app = FastAPI(title="AI Video Studio UI")
 
@@ -269,7 +266,7 @@ def _read_stdout(proc):
         pass  # pipe closed under us
 
 
-def _pump(proc):
+def _pump(proc, mode, look):
     """Monitor one job. State is driven by proc.wait(), NOT by pipe EOF, so a
     grandchild (ffmpeg) holding the pipe open can't leave the job 'running'.
     `running` is always cleared in the finally block."""
@@ -290,6 +287,13 @@ def _pump(proc):
     except Exception as e:  # monitoring itself failed
         RUN.append(f"[ui] monitor error: {e}")
     finally:
+        # before the status changes: the UI reads the plan as soon as the job is over
+        if code == 0 and not RUN.cancelled:
+            if mode != "render_final":  # the shown draft now is this plan
+                _set_state(pending_edits=False, rendered_look=look)
+        elif mode not in ("rerender", "render_final") and EDIT_PLAN.is_file() \
+                and EDIT_PLAN.stat().st_mtime >= RUN.started_at:
+            _set_state(pending_edits=True)  # a new cut whose video was not made
         with RUN.lock:
             cancelled = RUN.cancelled
             RUN.exit_code = code
@@ -379,6 +383,47 @@ def update_settings(patch: dict = Body(...)):
     return merged
 
 
+# --------------------------------------------------------------------------
+# State of the current project: workspace/project.json (moves to the archive with it)
+# --------------------------------------------------------------------------
+# name           shown name, set by a rename in the project list
+# input_folder   the folder the draft was made from
+# pending_edits  True while the plan holds edits the shown draft does not have yet; the backup
+#                then is the plan of the shown video, so further edits must not overwrite it
+# look           colour look chosen for this project (written when it is archived)
+# rendered_look  colour look of the shown draft
+PROJECT_META = "project.json"
+
+
+def _set_state(**changes):
+    path = WORKSPACE / PROJECT_META
+    state = _read_dict(path)
+    if any(state.get(k) != v for k, v in changes.items()):
+        try:
+            _write_json(path, {**state, **changes})
+        except OSError as e:  # never stops an edit or a render that is already saved
+            print(f"[ui] {PROJECT_META} not written: {e}")
+
+
+def _pending():
+    return bool(_read_dict(WORKSPACE / PROJECT_META).get("pending_edits"))
+
+
+def _look():
+    visuals = _read_dict(SETTINGS_FILE).get("visuals")
+    return (isinstance(visuals, dict) and visuals.get("lut_preset")) or "none"
+
+
+def _needs_render():
+    """The plan or the colour look has changes the shown draft does not have."""
+    if not EDIT_PLAN.is_file():
+        return False
+    draft = OUTPUTS_DIR / "final_draft.mp4"
+    return (_pending() or not draft.is_file()
+            or EDIT_PLAN.stat().st_mtime > draft.stat().st_mtime + 1  # projects without the flag
+            or _read_dict(WORKSPACE / PROJECT_META).get("rendered_look", _look()) != _look())
+
+
 @app.post("/api/run")
 @_locked
 def run_pipeline(payload: dict = Body(...)):
@@ -401,29 +446,28 @@ def run_pipeline(payload: dict = Body(...)):
 
     _need_free_outputs()
     _need_idle()
-    last, switch = _project_folder() if EDIT_PLAN.is_file() else None, False
+    has_project = EDIT_PLAN.is_file() or any(OUTPUTS_DIR.glob("final_*.mp4"))
+    last, switch = _project_folder() if has_project else None, False
     if last:
-        known = _same_project_folder(last, folder_path)
-        switch, folder_path = known is None, known or folder_path
+        same = _same_project_folder(last, folder_path, above=not _known_folder())
+        switch, folder_path = same is None, same or folder_path
     cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--input", str(folder_path)]
     if switch:
         archived = _switch_project(folder_path, lambda: _start_process(cmd, mode, str(folder_path)))
         return {"started": True, "archived_id": archived, **RUN.info()}
-    global PENDING_BATCH
     if EDIT_PLAN.is_file():
         shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # ai_director overwrites the plan: Undo -> this cut
-        PENDING_BATCH = False
     _start_process(cmd, mode, str(folder_path))
     return {"started": True, "archived_id": None, **RUN.info()}
 
 
-def _same_project_folder(last, new):
-    """`last` (or a folder above it) when `new` is that folder however it is spelled, else None.
-    The known spelling is returned because clip ids are made from the path text. A folder above
-    counts as the same project: after a restart `last` is only the common parent of the indexed
-    clips. A subfolder does not: its siblings' clips leave the index."""
+def _same_project_folder(last, new, above):
+    """`last` when `new` is that folder however it is spelled, else None. The known spelling is
+    returned because clip ids are made from the path text. above: a folder above counts as the
+    same project too, for a `last` that is only the common parent of the indexed clips. A
+    subfolder never does: its siblings' clips leave the index."""
     last = last.resolve()
-    for p in (last, *last.parents):
+    for p in (last, *last.parents) if above else (last,):
         try:
             if os.path.samefile(p, new):
                 return p
@@ -436,7 +480,6 @@ def _switch_project(new_folder, start):
     """Another folder without New Project: archive the whole current project (its clips leave the
     index and the new draft would overwrite its renders), then start(). If the job cannot start,
     the project comes back. Returns the archive id."""
-    global PENDING_BATCH
     from blocks.proxy_maker import VIDEO_EXTS
     if not any(p.suffix.lower() in VIDEO_EXTS and not p.name.startswith(".") for p in new_folder.rglob("*")):
         raise HTTPException(400, "Bu klasörde .mp4 / .mov video yok, hiçbir şey değişmedi / "
@@ -448,7 +491,7 @@ def _switch_project(new_folder, start):
                                      f"cannot be archived, the draft was not started: {', '.join(skipped)}")
         folder = _project_folder()
         put = _put_away(items)
-        _write_project_meta(put, folder, PENDING_BATCH)
+        _write_project_meta(put, folder)
         OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
         try:
             start()
@@ -457,7 +500,6 @@ def _switch_project(new_folder, start):
             raise
         for name in temps:
             shutil.rmtree(WORKSPACE / name, ignore_errors=True)
-        PENDING_BATCH = False
     return put.name
 
 
@@ -492,12 +534,15 @@ def _start_process(cmd, mode, folder=None):
         RUN.exit_code = None
         RUN.lines = []
         RUN.base = 0
+        RUN.unread = RUN.notice = RUN.reason = None  # never the previous job's error
         if mode not in ("rerender", "render_final", "retry_ai"):  # partial jobs keep the project summary
-            RUN.stats = RUN.unread = RUN.notice = RUN.reason = None
+            RUN.stats = None
         # renderer-only jobs never print the orchestrator banner
         RUN.reset_progress("renderer" if mode in ("rerender", "render_final") else None)
+    if folder is not None:
+        _set_state(input_folder=folder)
     RUN.append(f"[ui] $ {' '.join(cmd[1:3])} ...")
-    threading.Thread(target=_pump, args=(proc,), daemon=True).start()
+    threading.Thread(target=_pump, args=(proc, mode, _look()), daemon=True).start()
 
 
 # Renderer-only stage. Settings are overridden IN MEMORY, settings.json is never touched.
@@ -767,10 +812,11 @@ def _plan_origin(plan):
 
 
 @app.get("/api/edit-plan")
-def get_edit_plan():
+def get_edit_plan(shown: bool = False):
+    """The current plan; shown: the plan of the draft on screen, without un-rendered edits."""
     if not EDIT_PLAN.is_file():
-        return {"chapters": [], "can_undo": EDIT_PLAN_BAK.is_file()}
-    plan = read_json(EDIT_PLAN)
+        return {"chapters": [], "can_undo": EDIT_PLAN_BAK.is_file(), "needs_render": False}
+    plan = read_json(EDIT_PLAN_BAK if shown and _pending() and EDIT_PLAN_BAK.is_file() else EDIT_PLAN)
     clips = _read_or(MEDIA_INDEX, {}).get("clips", {})
     suggestions = _plan_suggestions(plan, clips)
     chapters = []
@@ -812,7 +858,7 @@ def get_edit_plan():
         chapters.append({"chapter_id": ch.get("chapter_id"), "title": ch.get("title", ""), "scenes": scenes,
                          "timeline_start": round(ch_global_start, 3), "timeline_end": round(t_total, 3)})
     return {"chapters": chapters, "total_duration": round(t_total, 3), "can_undo": EDIT_PLAN_BAK.is_file(),
-            **_plan_origin(plan)}
+            "needs_render": _needs_render(), **_plan_origin(plan)}
 
 
 def _locate_scene(plan, ci, si):
@@ -961,7 +1007,6 @@ def scene_edit(payload: dict = Body(...)):
     render_now?: bool (default false)}.
     Backs up the plan (once per pending batch) and writes it. Only starts the
     fast renderer when render_now is true; otherwise returns the updated plan."""
-    global PENDING_BATCH
     render_now = bool(payload.get("render_now", False))
     if render_now and not PYTHON.exists():
         raise HTTPException(500, f"Missing interpreter: {PYTHON}")
@@ -1073,14 +1118,13 @@ def scene_edit(payload: dict = Body(...)):
         o.pop("meme_after", None)
 
     plan["chapters"][ci]["scenes"][si:si + 1] = scenes_out
-    if not (PENDING_BATCH and EDIT_PLAN_BAK.is_file()):
+    if not (_pending() and EDIT_PLAN_BAK.is_file()):
         shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
     _write_json(EDIT_PLAN, plan)
+    _set_state(pending_edits=True)
     if render_now:
-        PENDING_BATCH = False
         _start_process([str(PYTHON), "-u", "-c", RENDER_SNIPPET, "draft"], "rerender")
         return {"started": True, "scenes": len(scenes_out), "can_undo": True, **RUN.info()}
-    PENDING_BATCH = True
     return {"started": False, "saved": True, "scenes": len(scenes_out), **get_edit_plan()}
 
 
@@ -1153,11 +1197,10 @@ def _is_locked(sc):
 
 def _commit_plan_edit(plan):
     """Write the plan, backing up the pre-batch plan only once per pending batch."""
-    global PENDING_BATCH
-    if not (PENDING_BATCH and EDIT_PLAN_BAK.is_file()):
+    if not (_pending() and EDIT_PLAN_BAK.is_file()):
         shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
     _write_json(EDIT_PLAN, plan)
-    PENDING_BATCH = True
+    _set_state(pending_edits=True)
 
 
 def _check_idle_and_plan():
@@ -1458,9 +1501,8 @@ def undo_plan():
     if RUN.info()["status"] == "running":
         raise HTTPException(409, "A run is already in progress")
     _need_free_outputs()
-    global PENDING_BATCH
-    PENDING_BATCH = False
     os.replace(EDIT_PLAN_BAK, EDIT_PLAN)
+    _set_state(pending_edits=not _pending())  # un-rendered edits undone: the video fits again
     _start_process([str(PYTHON), "-u", "-c", RENDER_SNIPPET, "draft"], "rerender")
     return {"started": True, "can_undo": False, **RUN.info()}
 
@@ -1469,7 +1511,6 @@ def undo_plan():
 @_locked
 def rerender(payload: dict = Body(...)):
     """Body: {"excluded": [scene_id, ...], "final": bool}. Runs ONLY the renderer stage."""
-    global PENDING_BATCH
     final = bool(payload.get("final"))
     excluded = {str(x) for x in payload.get("excluded", [])}
     if not PYTHON.exists():
@@ -1496,10 +1537,10 @@ def rerender(payload: dict = Body(...)):
         if not chapters:
             raise HTTPException(400, "Cannot remove every scene")
         plan["chapters"] = chapters
-        if not (PENDING_BATCH and EDIT_PLAN_BAK.is_file()):
+        if not (_pending() and EDIT_PLAN_BAK.is_file()):
             shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
         _write_json(EDIT_PLAN, plan)
-    PENDING_BATCH = False
+        _set_state(pending_edits=True)
     cmd = [str(PYTHON), "-u", "-c", RENDER_SNIPPET, "final" if final else "draft"]
     _start_process(cmd, "render_final" if final else "rerender")
     return {"started": True, "final": final, **RUN.info()}
@@ -1515,7 +1556,6 @@ def retry_ai_edit(payload: dict = Body(default={})):
     """"🔄 Retry AI Edit": re-run ONLY media_tagger -> ai_director -> renderer on the cached
     media_index.json (no proxies or transcription; existing tags are never rewritten). The current
     plan is backed up first, so Undo brings the previous (fallback) cut back."""
-    global PENDING_BATCH
     if not PYTHON.exists():
         raise HTTPException(500, f"Missing interpreter: {PYTHON}")
     if RUN.info()["status"] == "running":
@@ -1533,7 +1573,6 @@ def retry_ai_edit(payload: dict = Body(default={})):
         raise HTTPException(500, f"Missing block(s): {', '.join(missing)}")
     if EDIT_PLAN.is_file():
         shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # Undo -> previous cut
-    PENDING_BATCH = False
     cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--only", ",".join(RETRY_AI_BLOCKS)]
     if RUN.input_folder and Path(RUN.input_folder).is_dir():
         cmd += ["--input", RUN.input_folder]
@@ -1662,13 +1701,16 @@ def _slug(name):
     return re.sub(r"[^a-z0-9]+", "_", s).strip("_")[:60].strip("_")
 
 
+def _known_folder():
+    """The folder the current project was made from, or None (made by an older version)."""
+    folder = RUN.info().get("input_folder") or _read_dict(WORKSPACE / PROJECT_META).get("input_folder")
+    return Path(folder) if isinstance(folder, str) and folder else None
+
+
 def _project_folder():
-    """Input folder of the current/last run; after a server restart, the common parent
-    of the raw clips in media_index.json."""
-    folder = RUN.info().get("input_folder")
-    if folder:
-        return Path(folder)
-    return _common_folder(_clip_files(MEDIA_INDEX))
+    """Input folder of the current project, else the common parent of the raw clips in
+    media_index.json."""
+    return _known_folder() or _common_folder(_clip_files(MEDIA_INDEX))
 
 
 def _common_folder(clips):
@@ -2366,7 +2408,6 @@ def open_outputs():
 #   run on the same footage finds it again (blocks/proxy_maker.py: load_clip_cache)
 # Library-level caches (memes_index.json, music_analysis.json), raw footage, settings.json,
 # assets/ and playbooks are never touched. Disk space is freed only by /api/cache/clear.
-PROJECT_META = "project.json"  # {name?, input_folder, pending_edits}
 ARCHIVE_ITEMS = ("media_index.json", "edit_plan.json", "edit_plan.bak.json", "key_shots.json",
                  "audio_plan.json", "last_run.log", "outputs", PROJECT_META)
 IN_USE_TR = ("Bir dosya kullanımda olabilir: sayfayı yenile, videoyu açan başka program varsa kapat, "
@@ -2413,12 +2454,10 @@ def _read_dict(path):
     return data if isinstance(data, dict) else {}
 
 
-def _write_project_meta(archive, folder, pending):
-    """project.json travels with the project: a rename (`name`) is already in it."""
-    meta = _read_dict(archive / PROJECT_META)
-    if RUN.input_folder or not meta.get("input_folder"):  # after a restart `folder` is only a guess
-        meta["input_folder"] = str(folder) if folder else None
-    meta["pending_edits"] = pending
+def _write_project_meta(archive, folder):
+    """project.json travels with the project: complete it for the time in the archive."""
+    meta = {**_read_dict(archive / PROJECT_META), "look": _look(),
+            "input_folder": str(folder) if folder else None}
     try:
         _write_json(archive / PROJECT_META, meta)
     except OSError as e:  # optional data: the project itself is already safe
@@ -2524,18 +2563,17 @@ def reset_project(payload: dict = Body(default={})):
     """Archive the current project (plan, index, renders) and start clean. Proxies and the
     per-clip analysis are kept. Body (optional): {"input_folder": str} - extra guard so the
     user's raw folder is never inside anything we move."""
-    global PENDING_BATCH
     with _project_locks():
         items, temps, skipped = _current_items(payload.get("input_folder"))
         sizes = [_tree_size(WORKSPACE / name) for name in items]
         folder, archive = _project_folder(), None
         if items:
             archive = _put_away(items)
-            _write_project_meta(archive, folder, PENDING_BATCH)
+            _write_project_meta(archive, folder)
         for name in temps:
             shutil.rmtree(WORKSPACE / name, ignore_errors=True)
+        (WORKSPACE / PROJECT_META).unlink(missing_ok=True)  # left alone by a first run without a result
         OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
-        PENDING_BATCH = False
         _forget_run()
     return {"ok": True, "archived_to": str(archive) if archive else None,
             "archived_files": sum(n for n, _ in sizes), "archived_bytes": sum(b for _, b in sizes),
@@ -2582,8 +2620,10 @@ def _plan_clip_scenes(plan):
 
 
 def _plan_scenes(plan):
-    return [s for ch in plan.get("chapters") or [] if isinstance(ch, dict)
-            for s in ch.get("scenes") or [] if isinstance(s, dict)]
+    """Every readable scene of a plan that may be broken."""
+    listed = lambda x: x if isinstance(x, list) else []
+    return [s for ch in listed(plan.get("chapters")) if isinstance(ch, dict)
+            for s in listed(ch.get("scenes")) if isinstance(s, dict)]
 
 
 def _archived_clips(d, plan, pool):
@@ -2639,7 +2679,7 @@ def _project_info(d, cache):
                 or (stamp and d.name[:stamp.start()]) or d.name,
         "archived_at": int(archived),
         "size": _tree_size(d)[1],
-        "chapters": len(plan.get("chapters") or []), "scenes": len(scenes), "duration": round(duration, 1),
+        "chapters": len(plan["chapters"]) if isinstance(plan.get("chapters"), list) else 0, "scenes": len(scenes), "duration": round(duration, 1),
         "has_draft": (d / "outputs" / "final_draft.mp4").is_file(),
         "has_final": (d / "outputs" / "final_4k.mp4").is_file(),
         "cover_url": f"/api/projects/{quote(d.name)}/cover?t={int(cover.stat().st_mtime)}" if cover else None,
@@ -2686,7 +2726,6 @@ def open_project(payload: dict = Body(...)):
     """Body: {id}. Archives the current project (if any), then moves the archived one back into
     workspace/. Everything is read and prepared first, so what can fail afterwards is a rename,
     and renames are undone: neither project is ever lost."""
-    global PENDING_BATCH
     from blocks import proxy_maker
     with _project_locks():
         d = _archived_project(payload.get("id"))
@@ -2709,6 +2748,8 @@ def open_project(payload: dict = Body(...)):
                                      f"cannot be archived, nothing was opened: {', '.join(skipped)}")
         current_folder, put = _project_folder(), _put_away(items) if items else None
         try:
+            if not items:  # at most a project.json left alone by a first run without a result
+                (WORKSPACE / PROJECT_META).unlink(missing_ok=True)
             if OUTPUTS_DIR.is_dir():  # empty by now; Windows cannot rename onto an existing folder
                 OUTPUTS_DIR.rmdir()
             _move_items([n for n in ARCHIVE_ITEMS if os.path.lexists(d / n)], d, WORKSPACE)
@@ -2719,7 +2760,7 @@ def open_project(payload: dict = Body(...)):
             raise HTTPException(409, f"Proje açılamadı, hiçbir şey değişmedi. {IN_USE_TR} / Could not open the "
                                      f"project, nothing was changed. {IN_USE_EN} ({e})")
         if put:
-            _write_project_meta(put, current_folder, PENDING_BATCH)
+            _write_project_meta(put, current_folder)
         for name in temps:
             shutil.rmtree(WORKSPACE / name, ignore_errors=True)
         try:
@@ -2727,7 +2768,8 @@ def open_project(payload: dict = Body(...)):
         except OSError:
             pass  # holds a file that is not ours: leave it
         OUTPUTS_DIR.mkdir(parents=True, exist_ok=True)
-        PENDING_BATCH = bool(meta.get("pending_edits"))  # Undo still reaches the last rendered cut
+        if isinstance(meta.get("look"), str):
+            update_settings({"visuals": {"lut_preset": meta["look"]}})
         _forget_run()
         if folder and folder.is_dir():
             RUN.input_folder = str(folder)
@@ -2739,11 +2781,10 @@ def open_project(payload: dict = Body(...)):
         if not all(has.values()):
             missing.append({"clip_id": cid, "name": Path(c.get("path") or cid).name, "path": c.get("path"),
                             "known": cid in clips, **has, "scenes": scenes})
-    videos = [f.stat().st_mtime for f in OUTPUTS_DIR.glob("final_*.mp4")]
     return {"ok": True, "id": d.name, "name": info["name"], "archived_id": put.name if put else None,
             "input_folder": str(folder) if folder else None,
             "input_folder_exists": bool(folder and folder.is_dir()),
-            "needs_render": EDIT_PLAN.is_file() and EDIT_PLAN.stat().st_mtime > max(videos, default=0) + 1,
+            "needs_render": _needs_render(),
             "missing_clips": missing}
 
 

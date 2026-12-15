@@ -1599,7 +1599,7 @@ setInterval(tickElapsed, 1000);
 async function cancelJob() {
   const btns = [$("cancel-job"), $("nb-cancel-job")];
   btns.forEach(b => b.disabled = true);
-  try { const st = await post("/api/cancel"); toast(t("job_cancelled"), "info"); lastStatus = "idle"; renderStatus(st); }
+  try { const st = await post("/api/cancel"); toast(t("job_cancelled"), "info"); lastStatus = "idle"; renderStatus(st); await loadPlan(); }
   catch (e) { /409/.test(e.message) ? toast(t("job_cancel_none"), "info") : errToast(e); await pollStatus(); }
   finally { btns.forEach(b => b.disabled = false); }
 }
@@ -1671,7 +1671,7 @@ function renderStatus(st) {
   npBtnState(); retryBtnState();
   $("run-label").textContent = running ? t("running") : t("gen");
   if (lastStatus === "running" && !running) {
-    if (st.status === "done") onJobDone(st.mode); else toast(t("job_err"), false, { ms: 9000, action: () => { setLog(true); $("progress-card").scrollIntoView({ behavior: "smooth" }); }, label: t("open_log") });
+    if (st.status === "done") onJobDone(st.mode); else loadPlan(), toast(t("job_err"), false, { ms: 9000, action: () => { setLog(true); $("progress-card").scrollIntoView({ behavior: "smooth" }); }, label: t("open_log") });
   }
   lastStatus = st.status;
   pubBtnState();
@@ -2072,7 +2072,10 @@ async function loadPlan(keepPending = false) {
   if (keepPending) {
     const ids = new Set(plan.chapters.flatMap(c => c.scenes.map(s => s.scene_id)));
     excluded = new Set([...excluded].filter(id => ids.has(id)));
-  } else { excluded = new Set(); pendingEdits = 0; playPlan = plan; movedIds.clear(); }
+  } else {
+    excluded = new Set(); pendingEdits = plan.needs_render ? 1 : 0; playPlan = plan; movedIds.clear();
+    if (plan.needs_render) try { playPlan = await api("/api/edit-plan?shown=1"); } catch {}
+  }
   confirming = false;
   rev = null; renderRev();   // a proposal belongs to the plan it was made for
   renderScenes();

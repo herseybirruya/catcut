@@ -24,7 +24,6 @@ def ws(tmp_path, monkeypatch):
                        "SETTINGS_FILE": tmp_path / "settings.json"}.items():
         monkeypatch.setattr(ui_server, name, path)
     (tmp_path / "settings.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(ui_server, "PENDING_BATCH", False)
     monkeypatch.setattr(ui_server, "RUN", ui_server.RunState())
     monkeypatch.setattr(ui_server, "_start_process",
                         lambda cmd, mode, folder=None: setattr(ui_server.RUN, "input_folder", folder))

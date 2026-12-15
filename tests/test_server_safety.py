@@ -24,7 +24,6 @@ def ws(tmp_path, monkeypatch):
                        "SETTINGS_FILE": tmp_path / "settings.json"}.items():
         monkeypatch.setattr(ui_server, name, path)
     (tmp_path / "settings.json").write_text("{}", encoding="utf-8")
-    monkeypatch.setattr(ui_server, "PENDING_BATCH", False)
     started = []
     monkeypatch.setattr(ui_server, "_start_process", lambda cmd, mode, folder=None: started.append(mode))
     monkeypatch.setattr(ui_server, "_test_started", started, raising=False)
@@ -58,13 +57,12 @@ def test_intro_setting_cannot_be_used_to_read_any_file(ws, tmp_path):
 def test_generate_draft_backs_up_the_current_plan(ws, tmp_path, monkeypatch):
     ui_server.EDIT_PLAN.write_text('{"chapters": ["hand-edited"]}', encoding="utf-8")
     ui_server.EDIT_PLAN_BAK.write_text('{"chapters": ["older"]}', encoding="utf-8")
-    monkeypatch.setattr(ui_server, "PENDING_BATCH", True)
+    ui_server._set_state(pending_edits=True)
     raw = tmp_path / "raw"
     raw.mkdir()
     r = client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(raw)})
     assert r.status_code == 200, r.text
     assert json.loads(ui_server.EDIT_PLAN_BAK.read_text(encoding="utf-8")) == {"chapters": ["hand-edited"]}
-    assert ui_server.PENDING_BATCH is False
     assert ui_server._test_started == ["cinematic_vlog"]
 
 
@@ -213,7 +211,7 @@ def test_render_jobs_keep_the_selected_folder(ws, monkeypatch):
     """Re-render and Undo pass no folder: the project must not forget where its footage is."""
     monkeypatch.setattr(ui_server, "RUN", ui_server.RunState())
     monkeypatch.setattr(ui_server.subprocess, "Popen", lambda *a, **k: object())
-    monkeypatch.setattr(ui_server, "_pump", lambda proc: None)
+    monkeypatch.setattr(ui_server, "_pump", lambda *a: None)
     real_start_process(["py", "-u", "x"], "cinematic_vlog", "/raw/Trip")
     ui_server.RUN.status = "done"
     real_start_process(["py", "-u", "x"], "rerender")

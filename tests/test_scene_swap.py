@@ -57,7 +57,6 @@ def ws(tmp_path, monkeypatch):
                        "EDIT_PLAN_BAK": w / "edit_plan.bak.json",
                        "SETTINGS_FILE": tmp_path / "settings.json"}.items():
         monkeypatch.setattr(ui_server, name, path)
-    monkeypatch.setattr(ui_server, "PENDING_BATCH", False)
     (tmp_path / "settings.json").write_text("{}", encoding="utf-8")
     ui_server.MEDIA_INDEX.write_text(json.dumps({"clips": CLIPS}), encoding="utf-8")
     ui_server.EDIT_PLAN.write_text(json.dumps(PLAN), encoding="utf-8")
@@ -110,7 +109,7 @@ def test_broll_swap_keeps_length_and_is_one_undoable_edit(ws):
     assert (s["clip_id"], s["start"], s["end"], s["scene_id"]) == ("sea2", 1.0, 5.0, "b1")
     assert s["mute_original_audio"] is True and s["effects"] == ["punch_in"] and "key_shot" not in s
     assert json.loads(ui_server.EDIT_PLAN_BAK.read_text(encoding="utf-8")) == PLAN
-    assert ui_server.PENDING_BATCH
+    assert ui_server._pending()
 
 
 def test_talking_scene_swaps_only_the_cutaway_over_the_whole_cut(ws):

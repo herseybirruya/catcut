@@ -15,7 +15,7 @@ client = TestClient(ui_server.app)
 @pytest.fixture
 def plan(tmp_path, monkeypatch):
     monkeypatch.setattr(ui_server, "RUN", ui_server.RunState())
-    monkeypatch.setattr(ui_server, "PENDING_BATCH", False)
+    monkeypatch.setattr(ui_server, "WORKSPACE", tmp_path)
     for name, file in (("EDIT_PLAN", "edit_plan.json"), ("EDIT_PLAN_BAK", "edit_plan.bak.json"),
                        ("MEDIA_INDEX", "media_index.json")):
         monkeypatch.setattr(ui_server, name, tmp_path / file)
