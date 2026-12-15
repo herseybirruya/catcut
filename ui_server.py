@@ -423,7 +423,8 @@ def _start_process(cmd, mode, folder=None):
         RUN.proc = proc
         RUN.status = "running"
         RUN.mode = mode
-        RUN.input_folder = folder
+        if folder is not None:  # render-only jobs keep the project's folder
+            RUN.input_folder = folder
         RUN.started_at = time.time()
         RUN.finished_at = None
         RUN.exit_code = None

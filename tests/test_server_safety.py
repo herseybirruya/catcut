@@ -11,6 +11,8 @@ from fastapi.testclient import TestClient
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import ui_server  # noqa: E402
 
+real_start_process = ui_server._start_process  # the ws fixture replaces it
+
 
 @pytest.fixture
 def ws(tmp_path, monkeypatch):
@@ -203,3 +205,14 @@ def test_project_folder_with_a_dot_in_its_name(ws, tmp_path, monkeypatch):
     ui_server.MEDIA_INDEX.write_text(json.dumps({"clips": {"a": {"path": str(raw / "a.mp4")}}}),
                                      encoding="utf-8")
     assert ui_server._project_folder() == raw
+
+
+def test_render_jobs_keep_the_selected_folder(ws, monkeypatch):
+    """Re-render and Undo pass no folder: the project must not forget where its footage is."""
+    monkeypatch.setattr(ui_server, "RUN", ui_server.RunState())
+    monkeypatch.setattr(ui_server.subprocess, "Popen", lambda *a, **k: object())
+    monkeypatch.setattr(ui_server, "_pump", lambda proc: None)
+    real_start_process(["py", "-u", "x"], "cinematic_vlog", "/raw/Trip")
+    ui_server.RUN.status = "done"
+    real_start_process(["py", "-u", "x"], "rerender")
+    assert ui_server.RUN.info()["input_folder"] == "/raw/Trip"
