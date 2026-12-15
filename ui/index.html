@@ -1468,7 +1468,7 @@ async function loadSettings() {
     const input = row.querySelector("input, select");
     input.addEventListener("change", async () => {
       const v = q.type === "bool" ? input.checked : typeof q.def === "number" ? Number(input.value) : input.value.trim();
-      if (q.path === "visuals.lira_rates" && v && !/\p{L}[\s:=]*\d/u.test(v)) { toast(t("q_rates_bad")); return; }
+      if (q.path === "visuals.lira_rates" && v && !/\p{L}[\s:=]*\d|\d\s*\p{L}/u.test(v)) { toast(t("q_rates_bad")); return; }
       try {
         await post("/api/settings", nest(q.path, v));
         if (q.path === "renderer.draft_mode") { draftMode = !!v; applyState(); }
