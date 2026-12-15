@@ -430,6 +430,20 @@ def test_placeholder_chapter_titles_use_the_video_language():
     assert titles == ["Bölüm 1", "Chapter 22 bar", "Bölüm 3"]
 
 
+def test_on_screen_titles_become_youtube_chapters(tmp_path):
+    from blocks import publish_kit
+    def scene(n, end, text=None, style="title"):
+        return {"scene_id": f"s{n}", "clip_id": "c", "role": "a_roll", "start": 0, "end": end,
+                **({"caption": {"text": text, "style": style}} if text else {})}
+    plan = {"chapters": [{"chapter_id": 1, "title": "Chapter 1", "scenes": [
+        scene(1, 4), scene(2, 26, "Phuket'e varış"), scene(3, 20, "250 baht", "price"),
+        scene(4, 30, "Gece pazarı"), scene(5, 5, "Su lazım"), scene(6, 40)]}]}
+    marks = publish_kit.youtube_chapters(publish_kit.build_timeline(plan, {}), 125.0, "tr")
+    # the 4 s before the first title belong to it; a price tag is no chapter
+    assert [(m["timestamp"], m["title"]) for m in marks] == [
+        ("00:00", "Phuket'e varış"), ("00:50", "Gece pazarı"), ("01:20", "Su lazım")]
+
+
 # ---------------------------------------------------------------- captions of the video -----
 def _spoken(ws, text, start, end, *scenes):
     (ws / "edit_plan.json").write_text(json.dumps(_plan(*scenes)), encoding="utf-8")

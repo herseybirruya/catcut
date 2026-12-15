@@ -6,6 +6,7 @@ Source video: final_4k.mp4 when it matches the edit plan (crisper frames), else 
 
 - Chapters (0 tokens): exact timestamps from edit_plan.json scene durations, using the same
   frame-rounded scene lengths and bumper rules as renderer.py, so they match the render.
+  A scene with an on-screen title starts a chapter of that name.
   The first chapter starts at 00:00 and every chapter is >= 10 s (YouTube rules; shorter ones
   are merged into a neighbour). Chapter titles are polished by the metadata call (typos fixed).
 - Metadata (ONE Gemini text call, no video) guided by publishing_playbook.md + channel DNA:
@@ -212,6 +213,7 @@ def build_timeline(plan, settings):
                 continue
             length = max(1, round((s["end"] - s["start"]) * fps)) / fps
             overlays = []
+            text, style = renderer._scene_caption(s) or ("", "")
             if s.get("role") == "a_roll":
                 for o in s.get("overlays", []):
                     o0 = t + o["offset_sec"]
@@ -224,7 +226,7 @@ def build_timeline(plan, settings):
                 "role": s.get("role"), "src_start": s["start"], "src_end": s["end"],
                 "t0": t, "t1": t + length, "tags": s.get("tags", []),
                 "key_shot": s.get("key_shot"), "muted": bool(s.get("mute_original_audio")),
-                "caption": (renderer._scene_caption(s) or ("",))[0], "overlays": overlays})
+                "caption": text, "heading": text if style == "title" else "", "overlays": overlays})
             t += length
             meme = renderer._scene_meme(s, meme_cap, image_sec)
             if meme and not renderer._is_image(meme[0]) and not renderer._is_audio(meme[0]):
@@ -428,13 +430,14 @@ def youtube_chapters(timeline, duration=None, lang="en"):
     """[{start_sec, timestamp, title, chapter_ids}] - first at 00:00, each >= 10 s."""
     starts = []
     for sc in timeline:
-        if not starts or starts[-1]["chapter_ids"][-1] != sc["chapter_id"]:
-            starts.append({"start_sec": sc["t0"], "title": sc["chapter_title"].strip()
-                           or f"Chapter {sc['chapter_id']}", "chapter_ids": [sc["chapter_id"]]})
+        new = not starts or starts[-1]["chapter_ids"][-1] != sc["chapter_id"]
+        if new or sc.get("heading"):  # the on-screen title of a scene names the part it opens
+            title = new and sc["chapter_title"].strip() or f"Chapter {sc['chapter_id']}"
+            if sc.get("heading") and re.fullmatch(r"Chapter \d+", title):
+                title = sc["heading"]
+            starts.append({"start_sec": sc["t0"], "title": title, "chapter_ids": [sc["chapter_id"]]})
     if not starts:
         return []
-    for s in starts:   # the plan's placeholder title, in the language of the video
-        s["title"] = re.sub(r"^Chapter (?=\d+$)", CHAPTER_WORD.get(lang, "Chapter") + " ", s["title"])
     starts[0]["start_sec"] = 0.0
     end = duration if duration else timeline[-1]["t1"]
     # whole-second starts (what YouTube parses), then merge chapters shorter than 10 s
@@ -444,6 +447,8 @@ def youtube_chapters(timeline, duration=None, lang="en"):
     for c in starts:
         if merged and c["start_sec"] - merged[-1]["start_sec"] < MIN_CHAPTER_S:
             merged[-1]["chapter_ids"] += c["chapter_ids"]  # previous too short: absorb
+            if re.fullmatch(r"Chapter \d+", merged[-1]["title"]):
+                merged[-1]["title"] = c["title"]
             continue
         merged.append(c)
     while len(merged) > 1 and end - merged[-1]["start_sec"] < MIN_CHAPTER_S:
@@ -451,6 +456,8 @@ def youtube_chapters(timeline, duration=None, lang="en"):
         merged[-1]["chapter_ids"] += last["chapter_ids"]
     for c in merged:
         c["timestamp"] = fmt_ts(c["start_sec"])
+        # the plan's placeholder title, in the language of the video
+        c["title"] = re.sub(r"^Chapter (?=\d+$)", CHAPTER_WORD.get(lang, "Chapter") + " ", c["title"])
     return [{"start_sec": c["start_sec"], "timestamp": c["timestamp"], "title": c["title"],
              "chapter_ids": c["chapter_ids"]} for c in merged]
 
@@ -1191,7 +1198,7 @@ def generate_publish_kit(workspace_dir, settings, channel_dna_path=None):
     chapters = youtube_chapters(timeline, duration, lang)
     if len(chapters) < MIN_YT_CHAPTERS:
         notes.append(f"only {len(chapters)} chapter(s): YouTube needs >= {MIN_YT_CHAPTERS} "
-                     f"timestamps to show chapters")
+                     f"timestamps to show chapters; an on-screen title on a scene starts one")
 
     # thumbnails (0 tokens)
     thumbs = []
