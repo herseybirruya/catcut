@@ -694,7 +694,7 @@ def _locate_scene(plan, ci, si):
 
 
 @app.get("/api/scene-context/{chapter_idx}/{scene_idx}")
-def scene_context(chapter_idx: int, scene_idx: int, window: float = 18.0):
+def scene_context(chapter_idx: int, scene_idx: int):
     if chapter_idx < 0 or scene_idx < 0 or not EDIT_PLAN.is_file():
         raise HTTPException(404, "Scene not found")
     plan = read_json(EDIT_PLAN)
