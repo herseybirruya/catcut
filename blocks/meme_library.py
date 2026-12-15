@@ -1,18 +1,22 @@
 """meme_library: the local meme cutaway library in assets/memes/ (tag once, cache forever).
 
-- `list_memes(project_root, workspace_dir)`: every .mp4/.mov/.webm/.gif clip and every
-  .png/.jpg/.jpeg/.webp still image in assets/memes/ (`kind` "video" / "image"), with its ffprobe
-  duration (None for images), merged with the cached label/tags from workspace/memes_index.json.
+- `list_memes(project_root, workspace_dir)`: every .mp4/.mov/.webm/.gif clip, every
+  .png/.jpg/.jpeg/.webp still image and every .mp3/.wav/.m4a sound effect in assets/memes/
+  (`kind` "video" / "image" / "audio"), with its ffprobe duration (None for images), merged with
+  the cached label/tags from workspace/memes_index.json.
 - `meme_catalog(project_root, workspace_dir)`: the same list without any ffprobe call (cached or
   filename tags only) - cheap enough for the director's effect suggestions.
 - `index_memes(project_root, workspace_dir, settings)`: each new (or changed) clip gets ONE
   lightweight Gemini Vision call on a single representative frame -> short `label` + 3-5 mood
   tags (awkward, shock, laugh, fail...). Without a Gemini key (or on an API error) the label
-  and tags come from the filename; such entries are retried once a key is available.
+  and tags come from the filename; such entries are retried once a key is available. Sound
+  effects have no frame: they are always tagged from the filename (no API call, never retried).
 
 Memes are referenced from edit_plan.json as `"meme_after": {"file": "assets/memes/x.mp4",
 "max_sec": 3.0}` (rendered by blocks/renderer.py: clips play as a cutaway capped at
-renderer.meme_max_sec, still images are overlaid on the end of the scene for ~2.5 s). The folder is auto-created with a README and
+renderer.meme_max_sec, still images are overlaid on the end of the scene for ~2.5 s, sound
+effects are mixed over the end of the scene's own audio, capped at renderer.meme_max_sec, the
+video is never cut). The folder is auto-created with a README and
 its clips are git-ignored, so personal meme files never reach GitHub.
 
 CLI:  python -m blocks.meme_library [list|index] [--json]
@@ -36,12 +40,14 @@ MEMES_DIR = Path("assets") / "memes"
 INDEX_FILE = "memes_index.json"
 VIDEO_EXTS = (".mp4", ".mov", ".webm", ".gif")
 IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")   # still images: overlaid, never a cutaway
-EXTS = VIDEO_EXTS + IMAGE_EXTS
+AUDIO_EXTS = (".mp3", ".wav", ".m4a")         # sound effects: mixed over the scene audio
+EXTS = VIDEO_EXTS + IMAGE_EXTS + AUDIO_EXTS
 GITIGNORE_BLOCK = ("# ---- Personal meme clips (blocks/meme_library.py) ----\n"
                    "assets/memes/*\n!assets/memes/README.txt\n!assets/memes/.gitkeep\n")
 README = ("Drop short meme / reaction clips here (.mp4 .mov .webm .gif, ideally 1-3 s;\n"
           "longer clips are cut to the first 3 s) or still images (.png .jpg .jpeg .webp,\n"
-          "shown as a small overlay for ~2.5 s).\n"
+          "shown as a small overlay for ~2.5 s) or sound effects (.mp3 .wav .m4a, mixed over\n"
+          "the end of the scene's audio, cut to 3 s with a short fade-out).\n"
           "Index them with:  python -m blocks.meme_library index\n"
           "Use one after a scene in workspace/edit_plan.json:\n"
           '  "meme_after": {"file": "assets/memes/<name>.mp4", "max_sec": 3.0}\n'
@@ -61,7 +67,13 @@ WORD_MOODS = {"awkward": "awkward", "blink": "awkward", "stare": "awkward", "cri
               "suspense": "suspense", "dun": "dramatic", "drama": "dramatic",
               "zoom": "dramatic", "sarcas": "sarcastic", "slow_clap": "sarcastic",
               "deadpan": "deadpan", "panic": "panic", "run": "panic", "nope": "nope",
-              "no": "nope", "clap": "applause", "applause": "applause"}
+              "no": "nope", "clap": "applause", "applause": "applause",
+              # typical sound-effect file names
+              "boom": "shock", "vine": "shock", "trombone": "fail",
+              "buzzer": "fail", "wrong": "fail", "scratch": "awkward", "rimshot": "laugh",
+              "badum": "laugh", "airhorn": "celebrate", "horn": "celebrate", "tada": "win",
+              "ding": "win", "correct": "win", "whoosh": "dramatic", "drum": "suspense",
+              "tension": "suspense", "silence": "silence", "sitcom": "laugh", "boo": "nope"}
 PROMPT = ("This is a frame from a short meme / reaction clip a video editor drops in as a "
           "comedic cutaway. Return JSON with 'label': a short lowercase English label (2-5 "
           "words, e.g. 'awkward side blink') and 'tags': {n} lowercase single-word mood tags "
@@ -141,9 +153,20 @@ def is_image(path):
     return Path(str(path)).suffix.lower() in IMAGE_EXTS
 
 
+def is_audio(path):
+    """True for sound-effect memes (.mp3/.wav/.m4a): mixed over the scene audio, no picture."""
+    return Path(str(path)).suffix.lower() in AUDIO_EXTS
+
+
+def kind_of(path):
+    """"image" | "audio" | "video" for a meme file."""
+    return "image" if is_image(path) else "audio" if is_audio(path) else "video"
+
+
 def list_memes(project_root=ROOT, workspace_dir=None):
     """[{file, name, kind, duration, label, tags, indexed, source}] for every meme on disk.
-    kind = "image" (duration None) or "video". `indexed` is False for new or changed files."""
+    kind = "image" (duration None), "audio" or "video". `indexed` is False for new or changed
+    files."""
     project_root = Path(project_root)
     data = _load_index(workspace_dir or project_root / "workspace")
     out = []
@@ -153,7 +176,7 @@ def list_memes(project_root=ROOT, workspace_dir=None):
         if cached.get("sig") == _sig(p):
             entry = cached
         img = is_image(p)
-        out.append({"file": key, "name": p.name, "kind": "image" if img else "video",
+        out.append({"file": key, "name": p.name, "kind": kind_of(p),
                     "duration": None if img else (entry or {}).get("duration") or _duration(p),
                     "label": (entry or {}).get("label") or _filename_label(p),
                     "tags": (entry or {}).get("tags") or [],
@@ -177,7 +200,7 @@ def meme_catalog(project_root=ROOT, workspace_dir=None, n=5):
         key = _key(p, project_root)
         cached = data["memes"].get(key) or {}
         fresh = cached.get("sig") == _sig(p)
-        out.append({"file": key, "kind": "image" if is_image(p) else "video",
+        out.append({"file": key, "kind": kind_of(p),
                     "label": (fresh and cached.get("label")) or _filename_label(p),
                     "tags": (fresh and cached.get("tags")) or _filename_tags(p, n)})
     return out
@@ -199,7 +222,8 @@ def _filename_tags(path, n):
         hit = word in _words(path) if len(word) <= 3 else word in stem
         if hit and mood not in tags:
             tags.append(mood)
-    for filler in ("reaction", "funny", "cutaway"):  # always 3+ tags
+    fillers = ("sfx", "reaction", "funny") if is_audio(path) else ("reaction", "funny", "cutaway")
+    for filler in fillers:  # always 3+ tags
         if len(tags) >= 3:
             break
         if filler not in tags:
@@ -262,7 +286,7 @@ def index_memes(project_root=ROOT, workspace_dir=None, settings=None):
         cached = data["memes"].get(_key(p, project_root)) or {}
         if cached.get("sig") != _sig(p):
             stale.append(p)
-        elif cached.get("source") == "filename":
+        elif cached.get("source") == "filename" and not is_audio(p):  # audio: no frame to tag
             retry.append(p)
     if (stale or retry) and cfg["ai_tagging"]:
         try:
@@ -280,7 +304,7 @@ def index_memes(project_root=ROOT, workspace_dir=None, settings=None):
         key = _key(p, project_root)
         dur = None if is_image(p) else _duration(p)
         label, tags, source = _filename_label(p), _filename_tags(p, n), "filename"
-        if provider:
+        if provider and not is_audio(p):  # sound effects: filename tags, no API call
             with tempfile.TemporaryDirectory() as tmp:
                 jpeg = _frame_jpeg(p, dur, tmp)
             try:
@@ -332,8 +356,8 @@ def _main(argv=None):
     if a.json:
         print(json.dumps(memes, indent=2, ensure_ascii=False))
     elif not memes:
-        print(f"[meme_library] no memes yet: drop .mp4/.mov/.webm/.gif clips or "
-              f".png/.jpg/.jpeg/.webp images into {(project / MEMES_DIR).as_posix()}/")
+        print(f"[meme_library] no memes yet: drop .mp4/.mov/.webm/.gif clips, "
+              f".png/.jpg/.jpeg/.webp images or .mp3/.wav/.m4a sound effects into {(project / MEMES_DIR).as_posix()}/")
     else:
         for m in memes:
             dur = "image" if m["kind"] == "image" else \

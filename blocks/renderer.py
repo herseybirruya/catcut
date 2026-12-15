@@ -69,7 +69,12 @@ trimmed to min(max_sec, renderer.meme_max_sec = 3.0 s by default); a clip that h
 gets a short audio fade-out so it never ends on a click. A still-image meme (.png/.jpg/.jpeg/
 .webp) is not a cutaway: it is composited with the `overlay` filter over the last
 renderer.image_meme_sec (2.5 s) of its scene, aspect ratio kept, fitted into a small box in the
-lower-right corner with a soft alpha fade in/out (the scene's audio is untouched). A missing
+lower-right corner with a soft alpha fade in/out (the scene's audio is untouched). A sound-
+effect meme (.mp3/.wav/.m4a) is not a cutaway either: the video is never cut and the speech is
+kept; the effect (capped at renderer.meme_max_sec, ~0.25 s fade-out at its end) is loudness-
+matched to SFX_REL_DB under target_lufs and mixed with `amix` (normalize=0) over the last
+seconds of the scene's own audio, followed by a delay-compensated peak limiter so the sum never
+clips; if that mix fails the scene is rendered without the effect. A missing
 file is warned about and skipped; an empty assets/memes/ changes nothing. Both are part of the chapter
 cache hash only when set, so existing plans keep their cache and toggling an effect / meme
 re-renders only that chapter. Meme files are managed by blocks/meme_library.py.
@@ -163,6 +168,12 @@ IMAGE_MEME_S = 2.5          # default on-screen time of an image meme (renderer.
 STICKER_BOX = (0.34, 0.42)  # image meme max width / height (share of the frame), aspect kept
 STICKER_MARGIN = 0.05       # gap to the lower-right frame edge (share of the frame height)
 STICKER_FADE_S = 0.2        # alpha fade in / out of an image meme
+AUDIO_EXTS = (".mp3", ".wav", ".m4a")
+SFX_FADE_S = 0.25           # audio fade-out at the end of a sound-effect meme
+SFX_REL_DB = -4.0           # sound effect loudness relative to target_lufs (sits under speech)
+SFX_GAIN_DB = (-24.0, 9.0)  # clamp of the sound effect -> target loudness match
+SFX_FALLBACK_DB = -6.0      # gain when a very short effect cannot be measured (loudnorm needs ~0.4 s)
+SFX_LIMIT = 0.89            # peak limiter ceiling after the mix (~ -1 dBFS, no clipping)
 
 
 def _cfg(settings):
@@ -353,6 +364,10 @@ def _is_image(path):
     return Path(str(path)).suffix.lower() in IMAGE_EXTS
 
 
+def _is_audio(path):
+    return Path(str(path)).suffix.lower() in AUDIO_EXTS
+
+
 def _pos(value, default):
     """Positive float setting, else the default."""
     try:
@@ -399,7 +414,7 @@ def _sticker_chain(k, path, off, dur, w, h, fps):
 
 def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_out=0.0,
                   clean_speech=False, overlays=(), eq="", draft=True, effects=(), gain_db=0.0,
-                  stickers=(), afade_out=0.0):
+                  stickers=(), afade_out=0.0, sfx=None):
     """Cut + normalize one scene into H.264 + PCM .mov, exactly round(length*fps) frames long
     with the same duration of audio. mute=True replaces the original audio with silence;
     fade_out>0 fades video and audio at the end; overlays = [(src, clip_start, offset, dur,
@@ -407,7 +422,9 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
     effects = comedy effects (EFFECTS) on the composited picture / original audio; gain_db =
     static gain on the original audio (meme loudness match); stickers = [(image, offset, dur)]
     image memes overlaid last (never zoomed / desaturated by the effects); afade_out>0 = an
-    extra audio-only fade at the end (meme clip cut at its cap).
+    extra audio-only fade at the end (meme clip cut at its cap); sfx = (sound file, seconds,
+    gain_db): a sound-effect meme mixed (amix, normalize=0 + peak limiter) over the last
+    `seconds` of the scene audio with a SFX_FADE_S fade-out; the sample count stays exact.
     Returns the exact duration, or None on failure."""
     frames = max(1, round(length * fps))
     exact = frames / fps
@@ -460,9 +477,25 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
     else:  # silent track so every segment has identical streams
         a_in, clean = f"{sum(1 for x in inputs if x == '-i')}:a", ""
         inputs += ["-f", "lavfi", "-i", f"anullsrc=r={SR}:cl=stereo"]
-    fc.append(f"[{a_in}]asetpts=PTS-STARTPTS,aresample={SR}:async=1:first_pts=0{clean},"
-              f"apad,atrim=end_sample={samples}{afade},"
-              f"aformat=sample_fmts=flt:channel_layouts=stereo[a]")
+    fmt = "aformat=sample_fmts=flt:channel_layouts=stereo"
+    base = (f"[{a_in}]asetpts=PTS-STARTPTS,aresample={SR}:async=1:first_pts=0{clean},"
+            f"apad,atrim=end_sample={samples}")
+    if sfx:  # sound-effect meme: mixed BEFORE the scene's fade so a closing fade covers both
+        xpath, xdur, xgain = sfx
+        xdur = min(float(xdur), exact)
+        xf = min(SFX_FADE_S, xdur / 2)
+        delay = round(max(0.0, exact - xdur) * SR)  # the effect ends with the scene
+        k = sum(1 for x in inputs if x == "-i")
+        inputs += ["-t", f"{xdur + 0.2:.3f}", "-i", xpath]
+        fc += [f"{base},{fmt}[ab]",
+               f"[{k}:a:0]asetpts=PTS-STARTPTS,aresample={SR}:first_pts=0,{fmt},"
+               f"atrim=duration={xdur:.3f},volume={xgain:.2f}dB,"
+               f"afade=t=out:st={xdur - xf:.3f}:d={xf:.3f},adelay={delay}S:all=1[sx]",
+               f"[ab][sx]amix=inputs=2:duration=first:dropout_transition=0:normalize=0,"
+               f"alimiter=limit={SFX_LIMIT}:level=false:latency=true,"
+               f"apad,atrim=end_sample={samples}{afade},{fmt}[a]"]
+    else:
+        fc.append(f"{base}{afade},{fmt}[a]")
     ok = _run([*inputs, "-filter_complex", ";".join(fc), "-map", "[v]", "-map", "[a]",
                *_cfr_args(), "-r", fps, "-t", f"{exact:.6f}",
                *_vcodec(bitrate, draft), *PCM, "-map_metadata", -1, "-dn", dst])  # drop DJI timecode/data tracks
@@ -494,6 +527,15 @@ def _render_meme(job, seg_dir, w, h, fps, bitrate, draft, target_lufs):
           + (f", cut from {full:.1f}s + fade-out" if cut and full > 0 else "")
           + (f", {gain:+.1f} dB" if lufs is not None else ", silent") + ")")
     return part, dur
+
+
+def _sfx_gain(path, length, target_lufs):
+    """Static gain (dB) that puts a sound-effect meme SFX_REL_DB under target_lufs, measured on
+    the part that is actually used; SFX_FALLBACK_DB when it is too short to measure."""
+    lufs = _loudness(["-t", f"{length:.3f}", "-i", path])
+    if lufs is None:
+        return SFX_FALLBACK_DB, None
+    return min(max(target_lufs + SFX_REL_DB - lufs, SFX_GAIN_DB[0]), SFX_GAIN_DB[1]), lufs
 
 
 def _concat(parts, dst):
@@ -753,7 +795,9 @@ def _chapter_hash(jobs, track, render_key):
                        else {}),
                     **({"meme": [_file_sig(j["meme"][0]), j["meme"][1], MEME_GAIN_DB,
                                  [STICKER_BOX, STICKER_MARGIN, STICKER_FADE_S]
-                                 if _is_image(j["meme"][0]) else MEME_FADE_S]}
+                                 if _is_image(j["meme"][0]) else
+                                 ["sfx", SFX_FADE_S, SFX_REL_DB, SFX_GAIN_DB, SFX_FALLBACK_DB,
+                                  SFX_LIMIT] if _is_audio(j["meme"][0]) else MEME_FADE_S]}
                        if j.get("meme") else {})}
                    for j in jobs],
     })
@@ -927,16 +971,34 @@ def run(settings, mode, input_dir, workspace, index):
             src, part = j["src"], seg_dir / f"{j['scene_id']}.mov"
             meme = j.get("meme") if src else None
             image = bool(meme) and _is_image(meme[0])
+            sound = bool(meme) and _is_audio(meme[0])
             # image meme: overlaid on the last seconds of the scene itself (no extra segment)
             stickers = [(meme[0], j["length"] - meme[1], meme[1])] if image else []
+            sfx, sfx_info = None, ""
+            if sound:  # sound effect: mixed over the scene's own audio (no extra segment)
+                full = _duration(meme[0])
+                xlen = min(full, meme[1]) if full > 0 else meme[1]
+                xgain, xlufs = _sfx_gain(meme[0], xlen, float(cfg["target_lufs"]))
+                sfx = (meme[0], xlen, xgain)
+                sfx_info = (f"{min(xlen, j['length']):.2f}s"
+                            + (f", cut from {full:.1f}s" if full > xlen + 0.05 else "")
+                            + f", {xgain:+.1f} dB" + ("" if xlufs is not None else " (unmeasured)"))
             meme_part, meme_dur = (_render_meme(j, seg_dir, w, h, fps, bitrate, draft,
                                                 float(cfg["target_lufs"]))
-                                   if meme and not image else (None, None))
+                                   if meme and not image and not sound else (None, None))
             fade = 0.0 if meme_dur else j["fade"]  # a closing meme carries the final fade
             args = (w, h, fps, bitrate, j["mute"], fade, j["clean"])
             fx = j.get("effects", ())
             dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
-                                j["eq"], draft, fx, stickers=stickers) if src else None
+                                j["eq"], draft, fx, stickers=stickers, sfx=sfx) if src else None
+            if dur is None and src and sfx:
+                print(f"[renderer] WARNING: sound effect {meme[0].name} failed on "
+                      f"{j['scene_id']}, rendering the scene without it")
+                dur = _render_scene(src, j["start"], j["length"], part, *args, j["overlays"],
+                                    j["eq"], draft, fx)
+            elif dur is not None and sfx:
+                print(f"[renderer] sound effect on {j['scene_id']}: {meme[0].name} "
+                      f"({sfx_info}, amix over the scene end)")
             if dur is None and src and stickers:
                 print(f"[renderer] WARNING: image meme {meme[0].name} failed on "
                       f"{j['scene_id']}, rendering without it")

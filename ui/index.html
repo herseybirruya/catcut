@@ -354,6 +354,7 @@
   .memecard b { font-weight: 600; padding-right: 22px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .memecard small { color: var(--muted); font-size: .68rem; }
   .memecard .mprev { position: absolute; top: 4px; right: 4px; padding: 0 7px; border-radius: 999px; background: transparent; border: 1px solid var(--line); color: var(--ink); font-size: .7rem; cursor: pointer; }
+  .memecard .mprev.on { background: var(--coral); border-color: var(--coral); color: #1a1420; }
   .memeprev { max-width: 100%; max-height: 150px; border-radius: 8px; margin-bottom: 8px; display: block; }
   .ov { display: flex; align-items: center; gap: 8px; font-size: 0.78125rem; padding: 5px 8px; border: 1px solid var(--line); border-radius: 9px; margin-bottom: 6px; }
   .ov .pbtn { padding: 2px 10px; }
@@ -865,10 +866,14 @@ const L = {
   fx_prev_busy: ["Ses önizlemesi hazırlanıyor…", "Preparing audio preview…"], fx_prev_fail: ["Ses önizlemesi başarısız: ", "Audio preview failed: "], fx_prev_play: ["Komik Ses önizlemesi çalıyor (3 sn)", "Playing Funny Voice preview (3 s)"],
   fx_on: ["Efekt eklendi: {0} • Kaydetmeyi unutma", "Effect on: {0} • Remember to save"], fx_off: ["Efekt kapatıldı: {0}", "Effect off: {0}"],
   meme_h: ["E) 😹 Sahne Sonrası Meme", "E) 😹 Meme Cutaway"], meme_none: ["Yok", "None"], meme_none_t: ["Sahneden sonra meme koyma", "No meme after this scene"],
-  meme_max: ["Maks. süre (sn)", "Max. length (s)"], meme_cap_t: ["Klipler en fazla {0} sn oynar (daha uzunsa kısa fade-out ile kesilir); görseller ~{1} sn köşede görünür. Üst sınır: Ayarlar › renderer.meme_max_sec", "Clips play at most {0} s (longer ones are cut with a short fade-out); images show ~{1} s in the corner. Cap: settings › renderer.meme_max_sec"], meme_max_off: ["Önce bir meme seç", "Pick a meme first"],
+  meme_max: ["Maks. süre (sn)", "Max. length (s)"], meme_cap_t: ["Klipler en fazla {0} sn oynar (daha uzunsa kısa fade-out ile kesilir); görseller ~{1} sn köşede görünür; ses efektleri video kesilmeden sahne sonunun sesine en fazla {0} sn bindirilir. Üst sınır: Ayarlar › renderer.meme_max_sec", "Clips play at most {0} s (longer ones are cut with a short fade-out); images show ~{1} s in the corner; sound effects are mixed over the end of the scene audio for at most {0} s without cutting the video. Cap: settings › renderer.meme_max_sec"], meme_max_off: ["Önce bir meme seç", "Pick a meme first"],
   meme_prev: ["Önizle", "Preview"], meme_sel: ["Meme seçildi: {0}", "Meme selected: {0}"], meme_cleared: ["Meme kaldırıldı", "Meme removed"],
-  meme_empty: ["Henüz meme yok.", "No memes yet."], meme_empty_n: ["Kısa .mp4/.gif klipleri (3 sn'den uzunsa ilk 3 sn kullanılır) veya .png/.jpg/.webp görselleri bu klasöre atıp 'Tara'ya bas.", "Drop short .mp4/.gif clips (longer than 3 s are cut to the first 3 s) or .png/.jpg/.webp images into this folder, then press 'Scan'."],
+  meme_empty: ["Henüz meme yok.", "No memes yet."], meme_empty_n: ["Kısa .mp4/.gif klipleri (3 sn'den uzunsa ilk 3 sn kullanılır), .png/.jpg/.webp görselleri veya .mp3/.wav/.m4a ses efektlerini bu klasöre atıp 'Tara'ya bas.", "Drop short .mp4/.gif clips (longer than 3 s are cut to the first 3 s), .png/.jpg/.webp images or .mp3/.wav/.m4a sound effects into this folder, then press 'Scan'."],
   meme_img: ["🖼️ görsel · ~2.5 sn köşede", "🖼️ image · ~2.5 s in the corner"],
+  meme_audio: ["🔊 ses", "🔊 audio"], meme_listen: ["Dinle (kısa önizleme)", "Listen (short preview)"], meme_stop: ["Durdur", "Stop"],
+  meme_playing: ["🔊 Çalıyor: {0}", "🔊 Playing: {0}"], meme_stopped: ["Önizleme durduruldu", "Preview stopped"], meme_play_fail: ["Ses çalınamadı: ", "Could not play sound: "],
+  meme_audio_t: ["Ses efekti: video kesilmez, konuşmanın üzerine sahne sonunda bindirilir", "Sound effect: the video is not cut, it is mixed over the speech at the end of the scene"],
+  sg_sfx: ["Ses efekti: {0}", "Sound effect: {0}"], meme_badge_sfx_t: ["Sahne sonu ses efekti: {0}", "Sound effect at scene end: {0}"],
   sg_badge: ["💡 Öneri", "💡 Suggestion"], sg_t: ["Öneri ({0}): {1}\nTek tıkla İnce Ayar efektlerine ekler; istemezsen görmezden gel.", "Suggestion ({0}): {1}\nOne click adds it to the Fine-Tune effects; or just ignore it."],
   sg_busy_t: ["Bir render sürüyor; bitince uygulayabilirsin", "A render is running; apply it when it finishes"],
   sg_applied: ["Öneri uygulandı: {0} • Değişiklikleri renderlamayı unutma", "Suggestion applied: {0} • Remember to render the changes"],
@@ -2091,6 +2096,7 @@ function closeTune() {
   const v = $("tvideo"); cancelAnimationFrame(tRaf);
   v.pause(); v.muted = false; v.removeAttribute("src"); v.load(); T = null;
   if (fxAudio) { fxAudio.pause(); fxAudio = null; }
+  stopMemeAudio();
   $("tvwrap").classList.remove("fx-punch", "fx-bw");
   $("tune").classList.remove("open");
 }
@@ -2180,7 +2186,10 @@ function fxBadges(sc) {
   const fx = (sc.effects || []).filter(e => FX_ICON[e]);
   let h = "";
   if (fx.length) h += `<span class="fxb" title="${esc(t("fx_badge_t", fx.map(e => t("fx_" + e).replace(/^\S+\s/, "")).join(", ")))}">${fx.map(e => FX_ICON[e]).join("")}</span>`;
-  if (sc.meme_after && sc.meme_after.file) h += `<span class="fxb" title="${esc(t("meme_badge_t", sc.meme_after.file.split("/").pop()))}">😹</span>`;
+  if (sc.meme_after && sc.meme_after.file) {
+    const mf = sc.meme_after.file.split("/").pop(), snd = isAudioMeme(mf);
+    h += `<span class="fxb" title="${esc(t(snd ? "meme_badge_sfx_t" : "meme_badge_t", mf))}">${snd ? "🔊" : "😹"}</span>`;
+  }
   return h + privBadge(sc.tags);
 }
 // ---- 💡 effect suggestions (optional, never auto-applied) ----
@@ -2189,7 +2198,7 @@ function sugPending(sugg, effects, meme) {
   return (sugg || []).filter(x => x.type === "effect" ? !(effects || []).includes(x.effect) : x.type === "meme" && !(meme && meme.file));
 }
 const sugKind = (sugg) => { const k = ((sugg || [])[0] || {}).kind; return k ? t("sg_kind_" + k) : ""; };
-const sugText = (items) => items.map(x => x.type === "effect" ? t("fx_" + x.effect) : t("sg_meme", x.label || x.file.split("/").pop())).join(" + ");
+const sugText = (items) => items.map(x => x.type === "effect" ? t("fx_" + x.effect) : t(x.media === "audio" || isAudioMeme(x.file) ? "sg_sfx" : "sg_meme", x.label || x.file.split("/").pop())).join(" + ");
 function sugBadge(sc) {
   const p = sugPending(sc.suggested_effects, sc.effects, sc.meme_after);
   if (!p.length) return "";
@@ -2282,11 +2291,36 @@ function renderFx() {
     }
   }
 }
-function memePreview(m) {
+const isAudioMeme = (f) => /\.(mp3|wav|m4a)$/i.test(String(f || ""));
+let memeSnd = null;  // the one playing sound-effect preview: {el, file}
+function stopMemeAudio() {
+  if (!memeSnd) return false;
+  memeSnd.el.pause(); memeSnd.el.removeAttribute("src"); memeSnd.el.load(); memeSnd = null;
+  document.querySelectorAll(".memecard .mprev.on").forEach(b => { b.classList.remove("on"); b.textContent = "▶"; b.title = t("meme_listen"); });
+  return true;
+}
+function memePreview(m, btn) {
   const box = $("t-meme-prev"); if (!box) return;
+  const wasSame = memeSnd && memeSnd.file === m.file;
+  stopMemeAudio();
+  if (m.kind === "audio" || isAudioMeme(m.name)) {
+    if (wasSame) { box.innerHTML = ""; toast(t("meme_stopped"), "info"); return; }  // 2nd click = stop
+    box.innerHTML = `<audio class="memeprev" src="${esc(m.url)}" controls preload="auto" style="width:100%;height:36px"></audio>`;
+    const el = box.querySelector("audio"), cap = memeCap || 3;
+    memeSnd = { el, file: m.file };
+    if (btn) { btn.classList.add("on"); btn.textContent = "■"; btn.title = t("meme_stop"); }
+    // short preview: stops at the render cap (renderer.meme_max_sec), like the final mix
+    const done = () => { if (memeSnd && memeSnd.el === el) { stopMemeAudio(); box.innerHTML = ""; } };
+    el.addEventListener("timeupdate", () => { if (el.currentTime >= cap) done(); });
+    el.addEventListener("ended", done);
+    el.play().then(() => toast(t("meme_playing", m.label || m.name), "info"))
+      .catch(e => { done(); toast(t("meme_play_fail") + ((e && e.message) || e)); });
+    return;
+  }
   box.innerHTML = /\.(gif|png|jpe?g|webp)$/i.test(m.name) ? `<img class="memeprev" src="${esc(m.url)}" alt="">` : `<video class="memeprev" src="${esc(m.url)}" controls autoplay loop playsinline></video>`;
 }
 function renderMeme() {
+  stopMemeAudio();
   const box = $("t-meme"); box.innerHTML = "";
   if (memeList == null) { box.innerHTML = `<span class="hint">…</span>`; return; }
   const cur = T.meme && T.meme.file;
@@ -2304,7 +2338,9 @@ function renderMeme() {
     const c = document.createElement("div");
     c.className = "memecard" + ((file || null) === (cur || null) ? " sel" : "");
     c.setAttribute("role", "button"); c.tabIndex = 0;
-    c.innerHTML = `<b>${esc(label)}</b><small>${esc(sub)}</small>` + (m ? `<button type="button" class="mprev" title="${esc(t("meme_prev"))}">▶</button>` : "");
+    const snd = m && (m.kind === "audio" || isAudioMeme(m.name));
+    if (snd) c.title = t("meme_audio_t");
+    c.innerHTML = `<b>${esc(label)}</b><small>${esc(sub)}</small>` + (m ? `<button type="button" class="mprev" title="${esc(t(snd ? "meme_listen" : "meme_prev"))}" aria-label="${esc(t(snd ? "meme_listen" : "meme_prev"))}">▶</button>` : "");
     const pick = () => {
       T.meme = file ? { file, max_sec: T.meme ? T.meme.max_sec : 3 } : null;
       toast(file ? t("meme_sel", label) : t("meme_cleared"), "info");
@@ -2312,12 +2348,13 @@ function renderMeme() {
     };
     c.addEventListener("click", pick);
     c.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); pick(); } });
-    if (m) c.querySelector(".mprev").addEventListener("click", (e) => { e.stopPropagation(); memePreview(m); });
+    if (m) c.querySelector(".mprev").addEventListener("click", (e) => { e.stopPropagation(); memePreview(m, e.currentTarget); });
     return c;
   };
   grid.appendChild(card(null, t("meme_none"), t("meme_none_t")));
   for (const m of memeList) {
-    const dur = m.kind === "image" ? t("meme_img") : m.duration ? m.duration.toFixed(1) + "s" : "?s";
+    const secs = m.duration ? m.duration.toFixed(1) + "s" : "?s";
+    const dur = m.kind === "image" ? t("meme_img") : m.kind === "audio" ? `${t("meme_audio")} · ${secs}` : secs;
     grid.appendChild(card(m.file, m.label || m.name, `${dur}${m.tags.length ? " · " + m.tags.slice(0, 3).map(x => "#" + x).join(" ") : ""}`, m));
   }
   if (cur && !memeList.some(m => m.file === cur)) grid.appendChild(card(cur, cur.split("/").pop(), t("meme_missing")));

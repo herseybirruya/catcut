@@ -58,6 +58,18 @@ desktop.ini
 assets/memes/*
 !assets/memes/README.txt
 !assets/memes/.gitkeep
+# belt and braces: meme media is never committed, even if the rules above are edited
+assets/memes/**/*.[mM][pP]3
+assets/memes/**/*.[wW][aA][vV]
+assets/memes/**/*.[mM]4[aA]
+assets/memes/**/*.[mM][pP]4
+assets/memes/**/*.[mM][oO][vV]
+assets/memes/**/*.[wW][eE][bB][mM]
+assets/memes/**/*.[gG][iI][fF]
+assets/memes/**/*.[pP][nN][gG]
+assets/memes/**/*.[jJ][pP][gG]
+assets/memes/**/*.[jJ][pP][eE][gG]
+assets/memes/**/*.[wW][eE][bB][pP]
 
 FUTURE_IDEAS.md
 PORTFOLIO.md

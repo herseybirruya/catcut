@@ -208,7 +208,10 @@ SUGGEST_FX = {"laugh": "punch_in", "wow": "punch_in", "mishap": "bw_dramatic",
               "emphasis": "punch_in"}
 SUGGEST_MOODS = {"laugh": ("laugh", "celebrate", "win", "funny", "applause", "sarcastic"),
                  "wow": ("shock", "wow", "dramatic", "suspense", "panic", "confused"),
-                 "mishap": ("fail", "facepalm", "awkward", "cringe", "sad", "nope", "deadpan")}
+                 "mishap": ("fail", "facepalm", "awkward", "cringe", "sad", "nope", "deadpan"),
+                 # plain "!" emphasis: only a short sound-effect sting fits (never a cutaway)
+                 "emphasis": ("dramatic", "shock", "wow", "suspense", "win")}
+SUGGEST_MEDIA = {"emphasis": ("audio",)}  # moment kind -> allowed meme kinds (default: all)
 SUGGEST_EVERY_S = 45.0    # at most one suggested moment per this much plan time
 SUGGEST_MIN = 2
 
@@ -1765,10 +1768,14 @@ def _moment_kind(text):
 
 def _pick_meme(kind, memes, used):
     """Best-matching meme for a moment kind (mood tag overlap), least-suggested first; None
-    when nothing in the library fits."""
+    when nothing in the library fits. Videos, images and sound effects (kind "audio") compete
+    alike; SUGGEST_MEDIA restricts some moments (plain emphasis -> sound effects only)."""
     moods = SUGGEST_MOODS.get(kind, ())
+    media = SUGGEST_MEDIA.get(kind)
     best, best_key = None, None
     for m in memes:
+        if media and m.get("kind", "video") not in media:
+            continue
         tags = {str(t).lower() for t in m.get("tags", [])}
         hit = sum(len(moods) - i for i, mood in enumerate(moods) if mood in tags)
         if not hit:
@@ -1782,7 +1789,8 @@ def _pick_meme(kind, memes, used):
 def suggest_effects(chapters, index, memes=()):
     """0-token effect suggestions: a_roll scenes with a comic or emphatic transcript moment
     (laugh, reaction burst, mishap, "!") get a light `suggested_effects` list - one effect
-    (punch_in / bw_dramatic) plus, when assets/memes/ has a fitting one, a meme. Nothing is
+    (punch_in / bw_dramatic) plus, when assets/memes/ has a fitting one, a meme (video, image
+    or sound effect; a plain "!" emphasis only ever gets a sound effect). Nothing is
     applied: the UI shows a "Suggestion" badge the user can apply with one click or ignore.
     At most one suggested moment per SUGGEST_EVERY_S of plan time, never on neighbouring
     scenes, never on a scene that already has effects / a meme. Returns the number of scenes."""
@@ -1814,7 +1822,7 @@ def suggest_effects(chapters, index, memes=()):
         taken.add(pos)
         sugg = [{"type": "effect", "effect": SUGGEST_FX[kind], "kind": kind, "at_sec": at,
                  "quote": quote[:80]}]
-        meme = _pick_meme(kind, memes, used) if kind != "emphasis" else None
+        meme = _pick_meme(kind, memes, used)
         if meme:
             used[meme["file"]] += 1
             sugg.append({"type": "meme", "file": meme["file"], "kind": kind,

@@ -557,8 +557,14 @@ def _clean_suggestions(raw):
                     and (ROOT / MEME_REL / parts[2]).is_file()):
                 out.append({**base, "type": "meme", "file": f,
                             "label": str(x.get("label") or Path(f).stem)[:60],
-                            "media": "image" if Path(f).suffix.lower() in MEME_IMAGE_EXTS else "video"})
+                            "media": _meme_media(f)})
     return out
+
+
+def _meme_media(f):
+    """"image" | "audio" | "video" of a meme file (by extension)."""
+    ext = Path(str(f)).suffix.lower()
+    return "image" if ext in MEME_IMAGE_EXTS else "audio" if ext in MEME_AUDIO_EXTS else "video"
 
 
 def _plan_suggestions(plan, clips):
@@ -1773,9 +1779,11 @@ def design_thumbnail_route(payload: dict = Body(...)):
 
 
 MEME_IMAGE_EXTS = (".png", ".jpg", ".jpeg", ".webp")
-MEME_EXTS = (".mp4", ".mov", ".webm", ".gif") + MEME_IMAGE_EXTS
+MEME_AUDIO_EXTS = (".mp3", ".wav", ".m4a")  # sound effects (mixed over the scene audio)
+MEME_EXTS = (".mp4", ".mov", ".webm", ".gif") + MEME_IMAGE_EXTS + MEME_AUDIO_EXTS
 MEME_MEDIA = {".mp4": "video/mp4", ".mov": "video/quicktime", ".webm": "video/webm", ".gif": "image/gif",
-              ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp"}
+              ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp",
+              ".mp3": "audio/mpeg", ".wav": "audio/wav", ".m4a": "audio/mp4"}
 MEMES_LOCK = threading.Lock()
 
 
