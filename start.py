@@ -10,6 +10,7 @@ answers. If the dependencies are missing from the current interpreter but the pr
 .venv has them, it re-launches itself with the .venv Python.
 """
 import argparse
+import http.client
 import json
 import os
 import shutil
@@ -55,7 +56,7 @@ def running_copy(first, span=PORT_SPAN):
             with urllib.request.urlopen(f"http://{HOST}:{port}/api/status", timeout=1) as r:
                 if Path(json.load(r).get("root") or "?") == ROOT:
                     return f"http://{HOST}:{port}"
-        except (OSError, ValueError, AttributeError):  # another app, or not JSON
+        except (OSError, ValueError, AttributeError, http.client.HTTPException):  # another app, or not JSON
             pass
     return None
 

@@ -167,3 +167,15 @@ def test_any_reel_candidate_can_be_deleted(reels):
     assert client.delete("/api/reels/reel_01").status_code == 200
     assert json.loads(ui_server.REELS_FILE.read_text(encoding="utf-8"))["candidates"] == []
     assert not (reels / "reel_01.mp4").exists()
+
+
+def test_draft_for_another_folder_leaves_no_cross_project_undo(ws, tmp_path):
+    old, new = tmp_path / "trip_a", tmp_path / "trip_b"
+    old.mkdir(), new.mkdir()
+    ui_server.MEDIA_INDEX.write_text(json.dumps({"clips": {"c1": {"path": str(old / "a.mp4")}}}),
+                                     encoding="utf-8")
+    ui_server.EDIT_PLAN.write_text('{"chapters": ["cut of trip a"]}', encoding="utf-8")
+    ui_server.EDIT_PLAN_BAK.write_text('{"chapters": ["older"]}', encoding="utf-8")
+    r = client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(new)})
+    assert r.status_code == 200, r.text
+    assert not ui_server.EDIT_PLAN_BAK.exists()  # Undo would render clips the index no longer has

@@ -379,7 +379,15 @@ def run_pipeline(payload: dict = Body(...)):
     _need_free_outputs()
     global PENDING_BATCH
     if RUN.status != "running" and EDIT_PLAN.is_file():
-        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # ai_director overwrites the plan: Undo -> this cut
+        last, new = _project_folder(), folder_path.resolve()
+        last = last and last.resolve()
+        # after a restart `last` is only the common parent of the indexed clips, so a folder
+        # above or below it still counts as the same project
+        if last and last != new and last not in new.parents and new not in last.parents:
+            # another folder: its clips leave the index, so its plan must not come back via Undo
+            EDIT_PLAN_BAK.unlink(missing_ok=True)
+        else:
+            shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # ai_director overwrites the plan: Undo -> this cut
         PENDING_BATCH = False
     cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--input", str(folder_path)]
     _start_process(cmd, mode, str(folder_path))

@@ -46,3 +46,13 @@ def test_ignores_another_app_or_another_catcut_folder(fake_server):
     port, state = fake_server
     state["root"] = str(start.ROOT.parent / "another-copy")
     assert start.running_copy(port, span=0) is None
+
+
+def test_a_non_http_service_on_a_busy_port_is_skipped(monkeypatch):
+    import http.client
+
+    def not_http(*a, **k):
+        raise http.client.BadStatusLine("SSH-2.0-OpenSSH")
+    monkeypatch.setattr(start, "port_free", lambda port: False)
+    monkeypatch.setattr(start.urllib.request, "urlopen", not_http)
+    assert start.running_copy(8000, 1) is None
