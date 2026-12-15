@@ -513,7 +513,9 @@ def parse_request(text, plan, ctx):
             return _shorten_video(plan, _seconds(*m.groups()), ctx)
     # "3.", "3uncu", "3rd", "ucuncu", "third" -> "#3"
     s = re.sub(r"(\d+)(?:\.(?!\d)|(?:[iu]?nc[iu]|st|nd|rd|th)\b)", r"#\1", s)
-    s = " ".join(f"#{ORDINALS[w]}" if w in ORDINALS else w for w in s.split())
+    words = s.split()
+    s = " ".join(f"#{ORDINALS[w]}" if w in ORDINALS and not (w == "second" and prev[-1:].isdigit()) else w
+                 for prev, w in zip([""] + words, words))  # "3 second" is a length
     action = seconds = extra = None
     for rx in TRIM_SCENE:
         m = re.fullmatch(rx, s)
@@ -545,6 +547,8 @@ def parse_request(text, plan, ctx):
         if not scenes and not cutaways:
             # only conversations carry the tag: offer those, but the closing beat stays last
             scenes = [x for x in talks if action not in ("start", "end") or not x.get("final_beat")]
+            note = [f"Bu etiket yalnız konuşmalı sahnelerde var ({len(scenes)} sahne); konuşma da etkilenir",
+                    f"Only talking scenes carry this tag ({len(scenes)}); their speech is affected too"]
         elif talks:  # tags describe the whole clip: do not throw away speech because of them
             note = ["Aynı etiketi taşıyan konuşmalı sahnelere dokunulmadı; istersen numarasıyla söyle",
                     "Talking scenes with the same tag were left alone; name them by number if needed"]

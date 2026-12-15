@@ -136,6 +136,17 @@ def test_shorten_first_scene_and_talking_scene_ends_on_a_sentence(ai):
     assert t1.get("overlays") == []              # its cutaway started at 6
 
 
+def test_seconds_are_not_the_second_scene(ai):
+    for text in ("trim scene 3 to 3 second", "trim scene 3 to 3 seconds"):
+        assert [c["patch"] for c in _ask(text).json()["changes"]] == [
+            {"op": "trim", "scene_id": "sun1", "duration": 3.0}], text
+
+
+def test_dropping_talking_scenes_by_tag_is_pointed_out(ai):
+    d = _ask("yemek sahnelerini sil").json()     # tags are per clip: every sentence of it matches
+    assert len(d["changes"]) == 3 and "konuşma" in d["note"][0]
+
+
 def test_target_length_keeps_opening_and_closing(ai):
     total = _ask("3. sahneyi sil").json()["before_sec"]
     d = _ask("videoyu yarım dakikaya indir").json()
