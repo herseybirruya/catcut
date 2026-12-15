@@ -146,6 +146,41 @@ def test_a_failed_second_draft_offers_no_empty_undo(proj, monkeypatch):
     assert client.get("/api/can-undo").json() == {"can_undo": False}
 
 
+@pytest.mark.parametrize("first, second", [("run", "run"), ("run", "retry"), ("retry", "run")])
+def test_two_failed_cuts_in_a_row_keep_the_edit_made_by_hand(proj, monkeypatch, first, second):
+    folder = ui_server.WORKSPACE.parent / "a"
+    folder.mkdir(exist_ok=True)
+    (folder / "a.mp4").write_bytes(b"x")
+    monkeypatch.setattr(ui_server, "_project_folder", lambda: folder)
+    monkeypatch.setattr(ui_server, "_known_folder", lambda: folder)
+
+    def go(kind, code):
+        monkeypatch.setattr(ui_server, "_start_process", lambda *a: None)
+        url, body = ("/api/run", {"input_folder": str(folder)}) if kind == "run" else ("/api/retry-ai-edit", {})
+        assert client.post(url, json={"mode": "cinematic_vlog", **body}).status_code == 200
+        _job(monkeypatch, code, "cinematic_vlog" if kind == "run" else "retry_ai")
+    _edit(9)
+    go(first, _plan_job(5))
+    go(second, _plan_job(4))
+    assert _backed_up() == 9
+    _job(monkeypatch, "pass", "render_final")    # this cut was watched in 4K: now it counts
+    go(second, _plan_job(3))
+    assert _backed_up() == 4
+
+
+def test_an_edit_on_top_of_an_unseen_cut_survives_a_job_that_made_nothing(proj, monkeypatch):
+    def retry(code):
+        monkeypatch.setattr(ui_server, "_start_process", lambda *a: None)
+        client.post("/api/retry-ai-edit", json={"mode": "cinematic_vlog"})
+        _job(monkeypatch, code, "retry_ai")
+    _job(monkeypatch, "pass", "rerender")
+    _edit(9)
+    retry(_plan_job(5))
+    _edit(3)
+    retry("raise SystemExit(1)")
+    assert _backed_up() == 9
+
+
 def test_edits_are_taken_back_one_by_one(proj, monkeypatch):
     back = lambda: client.post("/api/step-back", json={})
     end = lambda: json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))["chapters"][0]["scenes"][0]["end"]

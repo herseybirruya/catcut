@@ -311,14 +311,16 @@ def _pump(proc, mode, look, sound):
     finally:
         # before the status changes: the UI reads the plan as soon as the job is over
         if code == 0 and not RUN.cancelled:
-            if mode != "render_final":  # the shown draft now is this plan
+            if mode == "render_final":
+                _set_state(unseen_plan=None)
+            else:  # the shown draft now is this plan
                 _keep_plan(EDIT_PLAN, WORKSPACE / RENDERED_PLAN)
                 _set_state(rendered_look=look, rendered_sound=sound)
         elif mode not in ("rerender", "render_final") and EDIT_PLAN_BAK.is_file() \
                 and _read_dict(EDIT_PLAN) == _read_dict(EDIT_PLAN_BAK):
             # it ended before a new plan: Undo leads where it led before, not to this same plan
             _restore_backup()
-        elif mode == "retry_ai" and _pending():
+        elif mode not in ("rerender", "render_final") and _pending():
             _set_state(unseen_plan=EDIT_PLAN.stat().st_mtime_ns)
         with RUN.lock:
             cancelled = RUN.cancelled
@@ -480,15 +482,17 @@ def _back_up_for_new_cut():
 
 def _restore_backup():
     """No new cut came. Never raises, see _keep_plan."""
+    global OLDER_BAK
     try:
-        if _pending() and _read_dict(WORKSPACE / RENDERED_PLAN):
-            _keep_plan(WORKSPACE / RENDERED_PLAN, EDIT_PLAN_BAK)
-        elif OLDER_BAK is not None:
+        if OLDER_BAK is not None:
             EDIT_PLAN_BAK.write_bytes(OLDER_BAK)
+        elif _pending() and _read_dict(WORKSPACE / RENDERED_PLAN):
+            _keep_plan(WORKSPACE / RENDERED_PLAN, EDIT_PLAN_BAK)
         else:
             EDIT_PLAN_BAK.unlink()
     except OSError as e:
         print(f"[ui] {EDIT_PLAN_BAK.name} not restored: {e}")
+    OLDER_BAK = None
 
 
 STEPS = []        # (plan before an edit, plan after it) as bytes, newest last; gone with the server
