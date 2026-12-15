@@ -796,3 +796,46 @@ def test_caption_image_fits_and_keeps_its_proportions(tmp_path, w, h, text):
             assert abs(x + cw / 2 - w / 2) <= w * 0.02 and y >= h * 0.6
         else:
             assert x > w * 0.3 and x + cw >= w * 0.9 and y + ch <= h * 0.2
+
+
+# cat_walk effect: the mascot crosses the bottom of the picture
+def test_cat_walks_through_the_middle_of_the_scene_above_everything(monkeypatch):
+    cat = renderer._cat_frames()
+    assert len(cat) == 12  # shipped in assets/mascot
+    for length, off, dur in ((10.0, 2.5, 5.0), (3.0, 0.0, 3.0)):
+        g = _graph(monkeypatch, length, caption=("x", "title", "f"), cat=cat,
+                   effects=("punch_in", "bw_dramatic")).split(";")
+        i = next(n for n, f in enumerate(g) if "[kitty]overlay" in f)
+        assert g[i].startswith("[cap]") and g[i + 1].startswith("[cat]tpad")
+        assert f"x='-w+(W+w)*(t-{off:.3f})/{dur:.3f}':y=H-h" in g[i]
+        assert f"between(t,{off:.3f},{off + dur:.3f})" in g[i]
+
+
+def test_cat_walk_is_cached_and_follows_its_drawings(project, tmp_path, monkeypatch, capsys):
+    ws, out, index = project
+    calls = []
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        calls.append((dst.stem, len(k.get("cat", ())))) or _write(dst) and length)
+    monkeypatch.setattr(renderer, "MASCOT_DIR", tmp_path / "mascot")
+    _many(ws, 2)
+    _edit(ws, lambda chs: chs[0]["scenes"][0].update(effects=["cat_walk"]))
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert calls == [("s0", 0), ("s1", 0)]  # no drawings: the scene is still there
+    assert "rendered without: cat_walk on s0" in capsys.readouterr().out
+    (tmp_path / "mascot").mkdir()
+    for data in (b"cat", b"new drawing"):
+        for i in range(12):
+            (tmp_path / "mascot" / f"walk_{i:02d}.png").write_bytes(data)
+        calls.clear()
+        renderer.run(SETTINGS, {}, None, ws, index)
+        renderer.run(SETTINGS, {}, None, ws, index)
+        assert calls == [("s0", 12)]
+
+
+def test_failed_cat_does_not_lose_the_scene(project, monkeypatch, capsys):
+    ws, out, index = project
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        None if k.get("cat") else _write(dst) and length)
+    _many(ws, 1, effects=["cat_walk"])
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert "rendered without: cat_walk on s0" in capsys.readouterr().out
