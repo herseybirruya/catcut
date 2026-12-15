@@ -1165,6 +1165,57 @@ def scene_reorder(payload: dict = Body(...)):
     return {"saved": True, "moved_to": ts, "moved_chapter_idx": tc, "scene_id": sc.get("scene_id"), **get_edit_plan()}
 
 
+def _edit_context():
+    """Clips and settings for blocks/revision_agent.py; intro/outro files are never offered."""
+    from blocks import revision_agent
+    return revision_agent, revision_agent.context(
+        _read_or(MEDIA_INDEX, {}), _read_or(SETTINGS_FILE, {}),
+        {c["id"] for c in get_clips()})
+
+
+@app.get("/api/scene-swap-options/{chapter_idx}/{scene_idx}")
+def scene_swap_options(chapter_idx: int, scene_idx: int, tag: str = "", overlay_idx: int = 0):
+    """Unused footage that can replace a B-roll scene, or the cutaway shown over a talking scene."""
+    _check_idle_and_plan()
+    if chapter_idx < 0 or scene_idx < 0:
+        raise HTTPException(404, "Scene not found")
+    agent, ctx = _edit_context()
+    plan = read_json(EDIT_PLAN)
+    sc = _locate_scene(plan, chapter_idx, scene_idx)
+    try:
+        return {"scene_id": sc.get("scene_id"),
+                **agent.swap_options(plan, chapter_idx, scene_idx, ctx, tag, overlay_idx)}
+    except agent.EditError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/scene-swap")
+@_locked
+def scene_swap(payload: dict = Body(...)):
+    """Body: {chapter_idx, scene_idx, clip_id, start, scene_id?, overlay_idx?}. Shows another clip
+    for exactly as long as before. Saved to the plan only."""
+    _check_idle_and_plan()
+    try:
+        ci, si = int(payload["chapter_idx"]), int(payload["scene_idx"])
+        clip_id, start = str(payload["clip_id"]), float(payload["start"])
+        overlay_idx = int(payload.get("overlay_idx") or 0)
+    except (KeyError, TypeError, ValueError, OverflowError):
+        raise HTTPException(400, "chapter_idx / scene_idx / clip_id / start required")
+    if ci < 0 or si < 0:
+        raise HTTPException(404, "Scene not found")
+    agent, ctx = _edit_context()
+    plan = read_json(EDIT_PLAN)
+    sc = _locate_scene(plan, ci, si)
+    if payload.get("scene_id") and payload["scene_id"] != sc.get("scene_id"):
+        raise HTTPException(409, "Plan changed - refresh the page")
+    try:
+        swapped = agent.swap_clip(plan, ci, si, clip_id, start, ctx, overlay_idx)
+    except agent.EditError as e:
+        raise HTTPException(400, str(e))
+    _commit_plan_edit(plan)
+    return {"saved": True, "swapped": swapped, "scene_id": sc.get("scene_id"), **get_edit_plan()}
+
+
 def _mask_key(key):
     if not key:
         return ""
