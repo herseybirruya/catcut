@@ -93,6 +93,8 @@ FRAMINGS = ("crop", "blur_fill")
 DEFAULT_FRAMING = "crop"                 # full-screen 9:16; blur_fill only on explicit request
 BANNER_MARGIN_V = 200                    # top hook banner distance from the top (px at 1920p)
 BANNER_WORDS = (3, 6)                    # hook banner length in words
+# between two sentences; "3. günümüz" (third) is not one
+SENTENCE_GAP = re.compile(r"(?<=[.!?…])(?<!\d\.)\s+|(?<=\d\.)\s+(?![a-zçğıöşü])")
 CAPTION_LINE = 42                        # characters per line in the .srt of the whole video
 CUE_WORDS = (2, 4)                       # bottom subtitle burst length in words
 PAD_BEFORE_S, PAD_AFTER_S = 0.15, 0.4   # breathing room around the first/last sentence
@@ -233,7 +235,7 @@ def fallback_hook_banner(c):
     def first_sentence(t):  # filler openers ("Aynen. Evet ...") dropped before splitting
         t = str(t or "").strip()
         t = " ".join(t.split()[_filler_lead(t):])
-        return re.split(r"(?<=[.!?…])\s+", t)[0] if t else ""
+        return SENTENCE_GAP.split(t)[0] if t else ""
     sources = [c.get("hook_banner"), c.get("title"), first_sentence(c.get("hook")),
                first_sentence(c.get("ai_hook")), first_sentence(c.get("transcript_excerpt"))]
     partial = ""
@@ -820,8 +822,11 @@ def _chunk_words(words):
     previous burst only across soft punctuation (",;:") and within 4 words."""
     w = lambda x: x[-1] if isinstance(x, tuple) else x
     clauses, cur = [], []
-    for x in words:
+    ordinal = lambda x, after: re.search(r"\d\.$", w(x)) and w(after)[:1].islower()  # "3. günümüz" (third)
+    for x, after in zip(words, [*words[1:], None]):
         cur.append(x)
+        if after and ordinal(x, after):
+            continue
         if len(cur) >= CUE_WORDS[0] and w(x).rstrip("\"'”)»").endswith(_CLAUSE_END):
             clauses.append(cur)
             cur = []
@@ -831,7 +836,11 @@ def _chunk_words(words):
             clauses[-1] += cur
         else:
             clauses.append(cur)
-    return [chunk for cl in clauses for chunk in _balanced(cl)]
+    out = [chunk for cl in clauses for chunk in _balanced(cl)]
+    for a, b in zip(out, out[1:]):
+        if len(a) > 1 and len(b) < CUE_WORDS[1] and ordinal(a[-1], b[0]):
+            b.insert(0, a.pop())
+    return out
 
 
 def subtitle_cues(speech, start, end):
@@ -993,7 +1002,7 @@ def video_captions(workspace_dir, settings=None):
     cues = []
     for s in _context(Path(workspace_dir), settings)[1]:
         words = iter(timed_words(s["text"], s["t0"], s["t1"]))
-        for sentence in re.split(r"(?<=[.!?…])\s+", s["text"]):
+        for sentence in SENTENCE_GAP.split(s["text"]):
             lines = textwrap.wrap(sentence, CAPTION_LINE, break_long_words=False,
                                   break_on_hyphens=False)
             for i in range(0, len(lines), 2):

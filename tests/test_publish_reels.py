@@ -539,3 +539,11 @@ def test_a_long_hook_banner_ends_at_a_comma_not_in_the_middle_of_a_phrase():
     assert cut("Bu tabak sadece 250 baht, inanılmaz değil mi?") == "Bu tabak sadece 250 baht"
     assert cut("Neyse, hesabı isteyelim ve sonra hemen otele dönelim") == "Neyse, hesabı isteyelim ve sonra hemen"
     assert cut("Çok acı, su lazım!") == "Çok acı, su lazım"
+
+
+def test_the_dot_of_an_ordinal_number_does_not_end_a_sentence():
+    split = lambda t: reels_maker.SENTENCE_GAP.split(t)
+    assert split("Bugün Phuket'te 3. günümüz. Çok sıcak!") == ["Bugün Phuket'te 3. günümüz.", "Çok sıcak!"]
+    assert split("Otel 250. Yemek 90.") == ["Otel 250.", "Yemek 90."]
+    chunks = reels_maker._chunk_words("Bugün Phuket'te 3. günümüz çok güzel.".split())
+    assert not any(c[-1] == "3." for c in chunks) and sum(chunks, []) == "Bugün Phuket'te 3. günümüz çok güzel.".split()
