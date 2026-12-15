@@ -174,6 +174,14 @@ Satır numaraları denetim anındaki koda göredir ve kaymış olabilir; işlev 
 - **Neden bekliyor:** Çalışmayan bir parametre, zararı yok. Temizlik işi.
 - **Önerilen en küçük düzeltme:** ui_server.py: 664. satırı sil, imzadaki varsayılanı 15.0 yap.
 
+## sunucu-12: İndirme adı tahmini, nokta içeren klasör adlarında yanlış klasörü seçiyor
+
+- **Önem:** Düşük · **Alan:** Sunucu · **Durum:** kısmen
+- **Yer:** `ui_server.py:1369`
+- **Ne oluyor:** Klasör adında nokta varsa ('Kapadokya.2026' gibi), indirilen videonun adı proje adı yerine üst klasörün adıyla çıkıyor.
+- **Neden bekliyor:** Adında nokta olan klasör artık doğru bulunuyor. Yeniden render ve Geri Al işleri seçili klasörü hâlâ unutturuyor; sonrasında klasör kayıtlı kliplerden tahmin ediliyor. Düzeltmesi tek satır, ama Yeni Proje akışıyla birlikte denenmeli.
+- **Önerilen en küçük düzeltme:** ui_server.py _start_process: `if folder is not None: RUN.input_folder = folder`. _project_folder: `return common.parent if common and common.is_file() else common`.
+
 ## sunucu-13: Ölü alanlar ve kopyalanıp kaymış mantık: RUN.pipeline okunmuyor, sahne-id üretimi iki yerde farklı
 
 - **Önem:** Düşük · **Alan:** Sunucu · **Durum:** açık
@@ -246,3 +254,10 @@ Bağımsız denetimin ve düzeltmeyi yapan ajanların bildirdiği, bilerek bıra
   `publish_kit.build_timeline` kapalı sayar. Ayar dosyasında alan eksikse bölüm zamanları kayar.
 - **ffprobe eksikse.** `meme_library._duration` ve `renderer._duration` hâlâ yanıltıcı hata verir;
   `publish_kit` ve `reels_maker` düzeltildi.
+- **Eksik videonun işareti yazılamadan kapanma.** `renderer` eksik sahneyle yazdığı finali önbellek
+  kaydında işaretler. Video yerine konduktan sonra, kayıt yazılmadan program kapatılırsa o eksik
+  video sonraki render'da tam sayılıp korunur.
+- **Başlatılamayan iş Geri Al yedeğini götürür.** Başka klasöre geçişte eski plan arşive kopyalanır
+  ve Geri Al yedeği silinir; iş hiç başlayamazsa (500) yedek geri gelmez. Plan arşivde durur.
+- **macOS'ta büyük-küçük harf.** Klasör karşılaştırması harf duyarlıdır; aynı klasör farklı yazımla
+  seçilirse başka proje sayılır ve plan arşive bir kopya daha alınır. Veri kaybı yok.
