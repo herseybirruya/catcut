@@ -1157,7 +1157,14 @@ def _save_manifest(out_dir, man):
 
 def _assemble(chapters, dst, seg_dir):
     """final_draft.mp4 from [(chapter mp4, cached PCM audio)]: video stream-copied from the
-    chapter files, the lossless PCM masters concatenated, ONE AAC encode."""
+    chapter files, the lossless PCM masters concatenated, ONE AAC encode. A single chapter is the
+    whole video already: the same file under a second name, so a long 4K video is on disk once."""
+    if len(chapters) == 1:
+        try:
+            os.link(chapters[0][0], dst)
+            return True
+        except OSError:  # a disk without hard links: write it
+            pass
     lists = []
     for k, files in enumerate(zip(*chapters)):
         lst = seg_dir / f"final_{k}.txt"

@@ -123,6 +123,20 @@ def test_single_chapter_project_writes_the_final(project, capsys):
     assert f"{renderer.DRAFT_OUTPUT} cached (unchanged)" in capsys.readouterr().out
 
 
+def test_one_chapter_takes_its_space_only_once(tmp_path, monkeypatch):
+    chapter, whole, again = tmp_path / "chapter_01_4k.mp4", tmp_path / "final_4k.mp4", tmp_path / "again.mp4"
+    chapter.write_bytes(b"video")
+    assert renderer._assemble([(chapter, None)], whole, tmp_path) and whole.samefile(chapter)
+    (tmp_path / "new.mp4").write_bytes(b"next")      # a new chapter never changes the finished video
+    assert renderer._move(tmp_path / "new.mp4", chapter) and whole.read_bytes() == b"video"
+
+    def no_links(*a):
+        raise OSError("not supported")               # e.g. an external exFAT disk
+    monkeypatch.setattr(renderer.os, "link", no_links)
+    monkeypatch.setattr(renderer, "_run", lambda cmd: _write(cmd[-1]))
+    assert renderer._assemble([(chapter, chapter)], again, tmp_path) and not again.samefile(chapter)
+
+
 # render-3: a chapter that lost one of its scenes is not written and not cached
 def test_chapter_with_a_lost_scene_keeps_the_old_chapter(project, monkeypatch, capsys):
     ws, out, index = project
