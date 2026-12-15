@@ -116,10 +116,9 @@ class RunState:
         self.exit_code = None
         self.lines = []  # list of strings
         self.base = 0  # absolute index of lines[0] (after trimming)
-        self.stage = None  # block currently running
-        self.sub = 0.0     # 0..1 share of the current block done (per-clip "(i/N)" log lines)
-        self.peak = 0      # progress never moves backwards within a run
-        self.step = None   # [i, N] of the current block's last "(i/N)" line
+        # stage = block currently running, sub = 0..1 share of it done (per-clip "(i/N)" log lines),
+        # step = [i, N] of its last such line, peak = progress never moves backwards within a run
+        self.reset_progress()
         self.cancelled = False
         self.stats = None   # "18 klip · 4.2 GB · 24 dk 15 sn ham video işlendi" (orchestrator)
         self.unread = None  # files proxy_maker / transcriber could not read
@@ -127,7 +126,29 @@ class RunState:
         self.reason = None  # last "SomeError: ..." line: why a failed run stopped
 
     def reset_progress(self, stage=None):
-        self.stage, self.sub, self.peak, self.step = stage, 0.0, 0, None
+        self.peak = 0
+        self._enter(stage)
+
+    def _enter(self, stage):
+        self.stage, self.sub, self.step = stage, 0.0, None
+        self.began = self.seen_at = time.time()
+        self.worked = 0.0  # share of the block that took time (not what was ready from before)
+
+    def _advance(self, i, total, inside):
+        """The "(i/N)" line is printed when clip i starts: i-1 clips are done."""
+        now, sub = time.time(), (i - 1 + inside / 100) / total
+        if sub > self.sub:
+            if inside or now - self.seen_at >= 0.2:
+                self.worked += min(sub - self.sub, 1 / total)  # a longer jump = unchanged chapter
+            self.sub, self.seen_at = sub, now
+        self.step = [i, total] + ([inside] if inside else [])
+
+    def _step_left(self):
+        """Seconds the current block still needs at the pace so far; None = no honest guess."""
+        if self.status != "running" or not self.worked or self.seen_at - self.began < 15:
+            return None
+        left = (self.seen_at - self.began) / self.worked * (1 - self.sub) - (time.time() - self.seen_at)
+        return round(left) if left >= 20 else None
 
     def _percent(self):
         """Progress estimate: per-clip blocks advance through their range with every
@@ -161,16 +182,13 @@ class RunState:
         with self.lock:
             m = re.match(r"\[orchestrator\] running '([\w]+)'", line)
             if m:
-                self.stage, self.sub, self.step = m.group(1), 0.0, None
+                self._enter(m.group(1))
             m = re.match(r"\[orchestrator\] finished '([\w]+)'", line)
             if m and m.group(1) == self.stage:
                 self.sub = 1.0
             m = CLIP_PROGRESS_RE.match(line)
             if m and m.group(1) == self.stage and int(m.group(3)) > 0:
-                # "(i/N)" is printed when clip i starts: i-1 clips are done
-                inside = int(m.group(4) or 0)
-                self.sub = max(self.sub, (int(m.group(2)) - 1 + inside / 100) / int(m.group(3)))
-                self.step = [int(m.group(2)), int(m.group(3))] + ([inside] if inside else [])
+                self._advance(int(m.group(2)), int(m.group(3)), int(m.group(4) or 0))
             m = re.match(r"\[orchestrator\] stats: (.+)$", line)
             if m:
                 self.stats = m.group(1).strip()
@@ -214,6 +232,7 @@ class RunState:
                 "log_count": self.base + len(self.lines),
                 "stage": self._stage_group(),
                 "step": self.step if self.status == "running" else None,
+                "step_left": self._step_left(),
                 "percent": self._percent(),
                 "output": _latest_output(self.mode) if self.status == "done" else None,
                 "project_stats": self.stats,

@@ -248,6 +248,34 @@ def test_the_bar_moves_inside_one_big_file():
     assert run.info()["step"] == [2, 2]
 
 
+def test_time_left_in_a_step_ignores_what_was_ready_before(monkeypatch):
+    now = [1000.0]
+    monkeypatch.setattr(ui_server.time, "time", lambda: now[0])
+    run = ui_server.RunState()
+    run.status, run.mode = "running", "cinematic_vlog"
+
+    def say(text, after=0.0):
+        now[0] += after
+        run.append(text)
+    say("[orchestrator] running 'proxy_maker'")
+    for i in range(1, 7):
+        say(f"[proxy_maker] ({i}/10) cached  {i}.mov")
+    say("[proxy_maker] (7/10) encoding 7.mov")
+    assert run.info()["step_left"] is None       # nothing measured yet
+    say("[proxy_maker] (8/10) encoding 8.mov", 60)
+    assert run.info()["step_left"] == 180        # 8, 9 and 10 are left, a minute each
+    say("[proxy_maker] (8/10) 50% 8.mov", 30)
+    assert run.info()["step_left"] == 150
+    now[0] += 30
+    assert run.info()["step_left"] == 120        # counts down between two lines
+    now[0] += 500
+    assert run.info()["step_left"] is None       # the guess was wrong: say nothing
+    say("[orchestrator] running 'renderer'")
+    say("[renderer] (1/30) scene a")
+    say("[renderer] (12/30) scene l", 20)        # ten of these came from an unchanged chapter
+    assert run.info()["step_left"] == 380
+
+
 def test_the_bar_moves_scene_by_scene_while_rendering():
     run = ui_server.RunState()
     run.status, run.mode = "running", "cinematic_vlog"
