@@ -198,12 +198,15 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
 ## Recent features
 
 - **Change the edit by typing:** write a request above the scene cards, such as *"delete scene 3"* or
-  *"cut the video to 2 minutes"*. CatCut shows what will change before it saves anything. Common
+  *"cut the video to 2 minutes"*, *"remove the silent scenes"*, *"delete everything after scene 10"* or
+  *"remove the boat scenes in chapter 2"*. Turkish works the same way. CatCut shows what will change before it saves anything. Common
   requests are understood locally. Anything else is sent to Gemini with scene and tag summaries only.
 - **Swap a shot:** replace a scene with another shot that has the same tag.
 - **On-screen text and price tags:** add a title or a price in the fine-tune window. When someone says
   a price, the scene card offers it as a one-click tag. Type your exchange rate once in Settings
   (`baht 1,3`) and the tag also shows the price in Turkish lira: "250 baht (325 TL)".
+- **Music credits:** the YouTube description in the publish kit ends with the songs that play in the video.
+- **Reel caption:** **Copy Caption** copies the Reel's title and hashtags for Instagram or Shorts.
 - **Colour looks:** pick a look from real sample frames of your own footage. The default changes nothing.
 - **Cat walk:** an optional scene effect. CatCut's black cat walks across the bottom of the picture.
 - **Like paw:** another optional effect. The cat's paw presses a like button in the corner. The scene
