@@ -681,14 +681,17 @@ def _scenes_by_kind(subject, story, ctx):
         m = re.fullmatch(rx, subject)
         if m:
             talks = [(x, _spoken(x, ctx)) for x in story if x.get("role") == "a_roll"]
-            for phrases in ([m[1]], re.split(r" (?:ve|veya|and|or) ", m[1])):  # "X ve Y": either of them
+            parts = re.split(r" (?:ve|veya|and|or) ", m[1])  # "X ve Y": either of them
+            for phrases in ([m[1]], parts):
                 # endings may follow (kopru -> koprude), but not a short word: Bali is not balik
-                rx = "|".join(re.escape(p) + (ENDING.split("$)", 1)[1] if len(p) > 3 else "")
-                              for p in (_words(p).strip() for p in phrases) if p) or "$^"
-                found = [x for x, said in talks if re.search(f" (?:{rx}) ", said)]
-                if found:
+                found = [[x for x, said in talks if p and re.search(
+                    f" {re.escape(p)}{ENDING.split('$)', 1)[1] if len(p) > 3 else ''} ", said)]
+                    for p in (_words(p).strip() for p in phrases)]
+                if any(found):
                     break
-            return found, None
+            if len(parts) > 1 and not all(found) and re.search(r" (?:ve|and) ", m[1]):
+                return None, None  # "X and not Y", "X and shorten scene 1": something else is meant
+            return [x for x, _ in talks if any(x in f for f in found)], None
     return None
 
 
@@ -792,6 +795,8 @@ def _with_hashes(s):
     s = re.sub(r"(\d+)(?:\.(?!\d)|(?:[iu]?nc[iu]|st|nd|rd|th)\b)", r"#\1", s)
     s = re.sub(rf"\b({'|'.join(TENS)}) ?({'|'.join(w for w, n in ORDINALS.items() if n < 10 and w.endswith(('ci', 'cu')))})\b",
                lambda m: f"#{TENS[m[1]] + ORDINALS[m[2]]}", s)  # "on besinci"
+    s = re.sub(r"#?(\d+) (?:ile|ve) #?(\d+) arasindaki (?=(?:sahne|klip)(?!l))",  # the one scene in between
+               lambda m: f"#{int(m[1]) + 1} " if int(m[2]) - int(m[1]) == 2 else m[0], s)
     words = s.split()
     return " ".join(f"#{ORDINALS[w]}" if w in ORDINALS and not (w == "second" and prev[-1:].isdigit()) else w
                     for prev, w in zip([""] + words, words))  # "3 second" is a length
@@ -817,7 +822,9 @@ def parse_request(text, plan, ctx):
             return _shorten_video(plan, _total(plan) - _seconds(*m.groups()), ctx)
     if re.fullmatch(HALVE_VIDEO, s):
         return _shorten_video(plan, _total(plan) / 2, ctx)
-    s = _spans(_with_hashes(s), len(_story(plan)))
+    s, whole = _spans(_with_hashes(s), len(_story(plan))), _with_hashes(s)
+    if re.search(r"\d[.,]\d+ (?:ile|ve) #?\d+ aras", whole) or s != whole and re.search(rf"{NUM} ?{UNIT}", s):
+        return None  # "from 3 to 5 down to 10 seconds": together, or each of them?
     found = _parse_extras(s, plan, ctx)
     if found is not None:
         return found, None
@@ -834,6 +841,8 @@ def parse_request(text, plan, ctx):
         m = None if action else re.fullmatch(rx, s)
         if m:
             action, subject, extra = name, m[1], m[2] if name == "swap" else None
+    if chapter and action in ("start", "end"):  # of the chapter, or of the video?
+        return None
     if not action or action not in ("shorten", "swap") and re.search(r"\bbiraz\b", s):  # a little earlier: how far?
         return None
     without_filler = lambda x: " ".join(w for w in x.split() if w not in FILLER)
@@ -849,12 +858,15 @@ def parse_request(text, plan, ctx):
         scenes = [story[n - 1] for n in numbers]
     elif action != "swap" and (kind := _scenes_by_kind(subject, story, ctx)):
         scenes, limit = kind
+        if scenes is None:
+            return None
         if not scenes:
             raise EditError("Videoda buna uyan sahne yok", "No scene in the video fits that")
         seconds = seconds or limit
     else:
         words = _topic_words(subject, ctx)
-        if words is None or action == "swap" or re.search(r"[A-ZÇĞİÖŞÜ]\w+['’]", text):  # Deniz'in: a name
+        if words is None or action == "swap" or re.search(
+                r"[A-ZÇĞİÖŞÜ]\w+['’]|(?<=\w )Deniz|\b[Dd]enizin sahne", text):  # Deniz is also a name
             return None
         talks = [x for x in story if x.get("role") == "a_roll"]
         scenes = [x for x in story if x.get("role") != "a_roll" and _has_topic(x.get("tags"), words)]

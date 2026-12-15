@@ -437,3 +437,23 @@ def test_a_chapter_that_is_not_there_is_said():
 def test_the_longest_or_shortest_scenes(text, want):
     patches, _ = ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {}))
     assert {p["scene_id"] for p in patches} == want
+
+
+@pytest.mark.parametrize("text", [
+    "move the boat scenes to the end of chapter 1", "put the sunset scenes at the start of chapter 2",
+    "delete the scenes where I say Phuket and not Bali", "delete the scenes where I say Phuket and shorten scene 1",
+    "3. sahneyi ve Phuket dediğim sahneleri sil", "Ayşe ve Phuket dediğim sahneleri sil",
+    "3 ile 5 arasını 2 saniyeye indir", "3 ile 5 arasını 1 saniye kısalt", "5. sahneden sonrasını 3 saniye yap",
+    "1,5 ile 3 arasını sil", "remove the scenes with Deniz", "Denizin sahnelerini sil"])
+def test_a_half_understood_sentence_is_left_to_the_ai(text):
+    ctx = ra.context({"clips": {**CLIPS, "talk": {**CLIPS["talk"], "transcript_segments": [
+        {"start": 13, "end": 15, "text": "Phuket çok güzel"}]}}}, {})
+    assert ra.parse_request(text, PLAN, ctx) is None
+
+
+@pytest.mark.parametrize("text, want", [
+    ("3 ile 5 arasındaki sahneyi sil", {"t2"}), ("3 ile 5 arasındaki sahneleri sil", {"sun1", "t2", "sun2"}),
+    ('3 ile 5 arasındaki sahneye "Plaj" yaz', {"t2"}), ("3 ile 5 arasını kısalt", {"sun1", "t2", "sun2"})])
+def test_the_scene_between_two_others(text, want):
+    patches, _ = ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {}))
+    assert {p["scene_id"] for p in patches} == want
