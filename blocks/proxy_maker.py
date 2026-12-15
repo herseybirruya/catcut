@@ -18,7 +18,8 @@ from pathlib import Path
 
 from blocks import color
 
-VIDEO_EXTS = {".mp4", ".mov"}  # matched case-insensitively
+VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}  # matched case-insensitively
+OTHER_VIDEO_EXTS = {".mts", ".m2ts", ".3gp", ".wmv", ".mpg", ".mpeg", ".insv"}  # named, not used
 DEFAULT_FPS = 30
 PROGRESS_EVERY_S = 3  # a big file says how far it is this often
 _ENCODER = None    # probed once per process: "h264_videotoolbox" or "libx264"
@@ -175,8 +176,12 @@ def run(settings, mode, input_dir, workspace, index):
     proxy_dir = Path(workspace) / "proxies"
     proxy_dir.mkdir(parents=True, exist_ok=True)
 
-    files = sorted(p for p in Path(input_dir).expanduser().rglob("*")
-                   if p.suffix.lower() in VIDEO_EXTS and not p.name.startswith("."))
+    found = sorted(p for p in Path(input_dir).expanduser().rglob("*") if not p.name.startswith("."))
+    files = [p for p in found if p.suffix.lower() in VIDEO_EXTS]
+    other = [p.name for p in found if p.suffix.lower() in OTHER_VIDEO_EXTS]
+    if other:  # (the UI shows this line)
+        print(f"[proxy_maker] NOTICE: {len(other)} video(s) in an unsupported format: "
+              + ", ".join(other[:5]) + (f" +{len(other) - 5}" if len(other) > 5 else ""))
     print(f"[proxy_maker] {len(files)} video file(s) found | {height}p @ {fps}fps CFR, "
           f"{_h264_encoder()}")
 

@@ -219,6 +219,17 @@ def test_files_that_cannot_be_read_are_said_on_screen(project, monkeypatch, caps
                                     "WARNING: rendered without: music in chapter 2")
 
 
+def test_other_video_formats_are_named_not_passed_over_in_silence(project, monkeypatch, capsys):
+    ws, raw, src, cid = project
+    for name in ("b.MTS", "c.mkv", "d.m4v", "notes.txt", ".hidden.mts"):
+        (raw / name).write_bytes(b"x")
+    monkeypatch.setattr(proxy_maker, "_make_proxy", lambda s, dst, *a, **k: dst.write_bytes(b"p") or True)
+    monkeypatch.setattr(proxy_maker, "_probe", lambda s: (5.0, 640, 360))
+    index = proxy_maker.run({}, {}, raw, ws, {"clips": {}})
+    assert sorted(Path(c["path"]).name for c in index["clips"].values()) == ["a.mp4", "c.mkv", "d.m4v"]
+    assert "NOTICE: 1 video(s) in an unsupported format: b.MTS\n" in capsys.readouterr().out
+
+
 @pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
 def test_a_big_file_says_how_far_it_is(tmp_path, monkeypatch, capsys):
     src, dst = tmp_path / "big.mp4", tmp_path / "proxy.mp4"

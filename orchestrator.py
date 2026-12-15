@@ -39,11 +39,10 @@ def save_index(path, index):
     os.replace(tmp, path)
 
 
-VIDEO_EXTS = {".mp4", ".mov"}  # same scan rule as blocks/proxy_maker.py
-
 
 def scan_raw(input_dir):
     """Raw video files of the input folder -> [(resolved_path, size_bytes)]. Only stat(), no copy."""
+    from blocks.proxy_maker import VIDEO_EXTS
     out = []
     for p in sorted(input_dir.rglob("*")):
         if p.suffix.lower() in VIDEO_EXTS and not p.name.startswith("."):

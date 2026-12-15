@@ -483,8 +483,8 @@ def _switch_project(new_folder, start):
     the project comes back. Returns the archive id."""
     from blocks.proxy_maker import VIDEO_EXTS
     if not any(p.suffix.lower() in VIDEO_EXTS and not p.name.startswith(".") for p in new_folder.rglob("*")):
-        raise HTTPException(400, "Bu klasörde .mp4 / .mov video yok, hiçbir şey değişmedi / "
-                                 "No .mp4 / .mov video in this folder, nothing was changed")
+        raise HTTPException(400, "Bu klasörde kullanılabilir video yok (.mp4, .mov, .mkv gibi), hiçbir şey değişmedi / "
+                                 "No usable video in this folder (such as .mp4, .mov, .mkv), nothing was changed")
     with _project_locks():
         items, temps, skipped = _current_items(new_folder)
         if skipped:
