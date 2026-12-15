@@ -357,3 +357,39 @@ def test_interrupted_decode_is_not_taken_for_a_finished_bed(project, music, monk
     monkeypatch.setattr(renderer, "_run", lambda cmd: ok(cmd) and "bed_" not in str(cmd[-1]))
     renderer.run(SETTINGS, {}, None, ws, index)  # half a file was written, then ffmpeg failed
     assert not list((out / renderer.CACHE_DIR).glob("bed_*"))
+
+
+# render-8: intermediates go as soon as nothing needs them, so a long 4K render fits the disk
+def test_intermediates_are_deleted_while_rendering(project, music, monkeypatch):
+    ws, out, index = project
+    _plan(ws, 2)
+    seg = out / ".segments"
+    names = lambda: sorted(p.name for p in seg.iterdir())
+    seen = {}
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        seen.setdefault(dst.name, names()) and None or _write(dst) and length)
+    monkeypatch.setattr(renderer, "_dialogue_lufs", lambda parts, *a:
+                        all(p.is_file() for p in parts) and -20.0)
+    monkeypatch.setattr(renderer, "_master", lambda video, lufs, dst:
+                        seen.setdefault("master", names()) and _write(dst))
+    monkeypatch.setattr(renderer, "_encode", lambda src, dst:
+                        seen.setdefault("encode", names()) and _write(dst))
+    renderer.run({**SETTINGS, "audio": {"mastering_enabled": True}}, {}, None, ws, index)
+    assert seen["master"] == ["chapter_01_mix.mov"]  # scene parts and the unmixed cut are gone
+    assert seen["encode"] == ["chapter_01.wav", "chapter_01_master.mov"]
+    assert seen["s2.mov"] == []  # nothing of chapter 1 is left
+
+
+def test_intermediates_of_a_failed_chapter_are_deleted(project, monkeypatch):
+    ws, out, index = project
+    _plan(ws, 2)
+    seen = {}
+
+    def scene(src, start, length, dst, *a, **k):
+        seen[dst.name] = sorted(p.name for p in dst.parent.iterdir())
+        return _write(dst) and length
+    monkeypatch.setattr(renderer, "_render_scene", scene)
+    monkeypatch.setattr(renderer, "_concat", lambda parts, dst: False)
+    with pytest.raises(RuntimeError):
+        renderer.run(SETTINGS, {}, None, ws, index)
+    assert seen["s2.mov"] == []

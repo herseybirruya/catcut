@@ -788,9 +788,19 @@ def _encode(src, dst):
                  "-movflags", "+faststart", dst])
 
 
+def _delete(files):
+    """Drop intermediates that are no longer needed (a 4K chapter is several GB per step)."""
+    for f in files:
+        try:
+            f.unlink(missing_ok=True)
+        except OSError:  # still open somewhere: the whole folder goes at the end of the run
+            pass
+
+
 def _stage(cur, nxt, step, label):
     """Run one PCM processing step; keep the previous file if it fails."""
     if step(nxt):
+        _delete([cur])
         return nxt
     nxt.unlink(missing_ok=True)
     print(f"[renderer] {label} failed, continuing without it")
@@ -1098,17 +1108,20 @@ def run(settings, mode, input_dir, workspace, index):
         if len(fails) > n_fails or not parts or not _concat(parts, cur):
             print(f"[renderer] chapter {ch['chapter_id']} failed")
             fails.append(f"chapter {ch['chapter_id']}")
+            _delete(seg_dir.iterdir())
             continue
         bed = _music_bed(track, cache_dir, seg_dir, trim) if track else None
         if track and not bed:
             print(f"[renderer] music {track.name} could not be decoded, "
                   f"chapter {ch['chapter_id']} has no music")
             warns.append(f"music in chapter {ch['chapter_id']}")
+        dialogue = _dialogue_lufs(spoken, seg_dir, stem) if bed else None
+        _delete(parts)
         if bed:
             spans, skipped = _music_spans(timeline)
             # loudness-match the bed to this chapter's dialogue before mixing
             bed_i = _loudness(["-i", bed])
-            ref_i = _dialogue_lufs(spoken, seg_dir, stem) or float(cfg["target_lufs"])
+            ref_i = dialogue or float(cfg["target_lufs"])
             gain = 0.0 if bed_i is None else min(max(ref_i - bed_i, MUSIC_GAIN_DB[0]),
                                                  MUSIC_GAIN_DB[1])
             print(f"[renderer] chapter {ch['chapter_id']} music: {track.name} | "
@@ -1150,6 +1163,7 @@ def run(settings, mode, input_dir, workspace, index):
         else:
             print(f"[renderer] chapter {ch['chapter_id']} encode failed")
             fails.append(f"chapter {ch['chapter_id']}")
+        _delete(seg_dir.iterdir())
 
     final_key = _digest([k for _, _, k in rendered])
     if cached:
