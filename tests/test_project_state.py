@@ -119,6 +119,33 @@ def test_retrying_ai_twice_keeps_the_edit_made_by_hand(proj, monkeypatch):
     assert _backed_up() == 3
 
 
+@pytest.mark.parametrize("old_project", [False, True])
+@pytest.mark.parametrize("edited", [False, True])
+def test_a_new_cut_that_never_came_leaves_undo_as_it_was(proj, monkeypatch, edited, old_project):
+    _save(9)
+    _edit(8)
+    _job(monkeypatch, "pass", "rerender")        # Undo -> 9
+    if edited:
+        _edit(7)                                 # Undo -> 8
+        os.utime(ui_server.EDIT_PLAN, (time.time() + 9,) * 2)
+    if old_project:
+        (ui_server.WORKSPACE / ui_server.RENDERED_PLAN).unlink()
+    before = _backed_up()
+    monkeypatch.setattr(ui_server, "_start_process", lambda *a, **k: None)
+    assert client.post("/api/retry-ai-edit", json={"mode": "cinematic_vlog"}).status_code == 200
+    _job(monkeypatch, "raise SystemExit(1)", "retry_ai")
+    assert _backed_up() == before
+
+
+def test_a_failed_second_draft_offers_no_empty_undo(proj, monkeypatch):
+    ui_server.EDIT_PLAN_BAK.unlink(missing_ok=True)
+    _job(monkeypatch, "pass", "rerender")
+    monkeypatch.setattr(ui_server, "_start_process", lambda *a, **k: None)
+    client.post("/api/retry-ai-edit", json={"mode": "cinematic_vlog"})
+    _job(monkeypatch, "raise SystemExit(1)", "retry_ai")
+    assert client.get("/api/can-undo").json() == {"can_undo": False}
+
+
 def test_edits_are_taken_back_one_by_one(proj, monkeypatch):
     back = lambda: client.post("/api/step-back", json={})
     end = lambda: json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))["chapters"][0]["scenes"][0]["end"]

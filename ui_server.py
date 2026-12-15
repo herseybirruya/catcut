@@ -314,10 +314,10 @@ def _pump(proc, mode, look, sound):
             if mode != "render_final":  # the shown draft now is this plan
                 _keep_plan(EDIT_PLAN, WORKSPACE / RENDERED_PLAN)
                 _set_state(rendered_look=look, rendered_sound=sound)
-        elif mode not in ("rerender", "render_final") and _pending() \
+        elif mode not in ("rerender", "render_final") and EDIT_PLAN_BAK.is_file() \
                 and _read_dict(EDIT_PLAN) == _read_dict(EDIT_PLAN_BAK):
-            # it ended before a new plan: Undo leads to the shown video again, not to this same plan
-            _keep_plan(WORKSPACE / RENDERED_PLAN, EDIT_PLAN_BAK)
+            # it ended before a new plan: Undo leads where it led before, not to this same plan
+            _restore_backup()
         elif mode == "retry_ai" and _pending():
             _set_state(unseen_plan=EDIT_PLAN.stat().st_mtime_ns)
         with RUN.lock:
@@ -466,6 +466,31 @@ def _back_up_plan():
         shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
 
 
+OLDER_BAK = None  # content of the backup before the running job replaced it
+
+
+def _back_up_for_new_cut():
+    """ai_director is about to overwrite the plan: Undo -> this cut, never one nobody saw."""
+    global OLDER_BAK
+    OLDER_BAK = EDIT_PLAN_BAK.read_bytes() if EDIT_PLAN_BAK.is_file() else None
+    _back_up_plan()
+    if _read_dict(WORKSPACE / PROJECT_META).get("unseen_plan") != EDIT_PLAN.stat().st_mtime_ns:
+        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)
+
+
+def _restore_backup():
+    """No new cut came. Never raises, see _keep_plan."""
+    try:
+        if _pending() and _read_dict(WORKSPACE / RENDERED_PLAN):
+            _keep_plan(WORKSPACE / RENDERED_PLAN, EDIT_PLAN_BAK)
+        elif OLDER_BAK is not None:
+            EDIT_PLAN_BAK.write_bytes(OLDER_BAK)
+        else:
+            EDIT_PLAN_BAK.unlink()
+    except OSError as e:
+        print(f"[ui] {EDIT_PLAN_BAK.name} not restored: {e}")
+
+
 STEPS = []        # (plan before an edit, plan after it) as bytes, newest last; gone with the server
 STEPS_MAX = 50
 
@@ -548,8 +573,7 @@ def run_pipeline(payload: dict = Body(...)):
         archived = _switch_project(folder_path, lambda: _start_process(cmd, mode, str(folder_path)))
         return {"started": True, "archived_id": archived, **RUN.info()}
     if EDIT_PLAN.is_file():
-        _back_up_plan()
-        shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # ai_director overwrites the plan: Undo -> this cut
+        _back_up_for_new_cut()
     _start_process(cmd, mode, str(folder_path))
     return {"started": True, "archived_id": None, **RUN.info()}
 
@@ -1760,9 +1784,7 @@ def retry_ai_edit(payload: dict = Body(default={})):
     if missing := [b for b in RETRY_AI_BLOCKS if not (ROOT / "blocks" / f"{b}.py").is_file()]:
         raise HTTPException(500, f"Missing block(s): {', '.join(missing)}")
     if EDIT_PLAN.is_file():
-        _back_up_plan()
-        if _read_dict(WORKSPACE / PROJECT_META).get("unseen_plan") != EDIT_PLAN.stat().st_mtime_ns:
-            shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # Undo -> previous cut, never one nobody saw
+        _back_up_for_new_cut()
     cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--only", ",".join(RETRY_AI_BLOCKS)]
     if RUN.input_folder and Path(RUN.input_folder).is_dir():
         cmd += ["--input", RUN.input_folder]
