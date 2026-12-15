@@ -861,7 +861,8 @@ def _price_said(text):
     """First price in a spoken text ("250 baht"), number words as digits; "" when there is none."""
     text = text or ""
     m = _PRICE_RE.search(text) or _PRICE_RE.search(_NUM_WORDS_RE.sub(_digits, text))
-    if not m or re.search(r"(?:\d|yüz|bin)\s$", text[:m.start()], re.I):  # "iki bin 500 baht" is not 500
+    if not m or re.search(r"(?:\d|yüz|bin|milyon)\s$", text[:m.start()], re.I) \
+            or re.match(r"\s(?:bin|milyon)\b", text[m.end():], re.I):  # "iki bin 500 baht" is not 500
         return ""
     return m.group(1)
 
@@ -872,8 +873,10 @@ _CURRENCY = {"$": "dolar", "€": "euro", "avro": "euro", "£": "sterlin", "฿"
 def _with_lira(price, rates):
     """"250 baht" -> "250 baht (325 TL)" with the rates the user typed in Settings ("baht 1,3 dolar 42").
     Unchanged without a rate for that currency."""
-    rates = {k.lower(): float(v.replace(",", "."))
-             for k, v in re.findall(r"([^\W\d_]+)[\s:=]*(\d+(?:[.,]\d+)?)", str(rates or ""))}
+    rates, num = re.sub(r"(\d)\s+([.,]\d)", r"\1\2", str(rates or "").strip()), r"(\d+(?:[.,]\d+)?)"
+    pairs = [(k, v) for v, k in re.findall(num + r"[\s:=]*([^\W\d_]+)", rates)] if rates[:1].isdigit() \
+        else re.findall(r"([^\W\d_]+)[\s:=]*" + num, rates)
+    rates = {_CURRENCY.get(k.lower(), k.lower()): float(v.replace(",", ".")) for k, v in pairs}
     m = re.search(r"(\d[\d.,]*)(?:\s(bin|milyon)(?:\s(\d{1,3}))?)?", price, re.I)
     word = re.search(r"[$€£฿]|[^\W\d_]+$", price)
     if not m or not word:

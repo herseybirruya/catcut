@@ -81,6 +81,11 @@ def test_bad_sentence_corrections_are_refused(plan, bad, code):
     assert client.post("/api/transcript", json=body).status_code == code
 
 
+@pytest.mark.parametrize("text", ["3 milyon 500 bin dong verdik", "$5 bin ödedik"])
+def test_a_price_read_only_in_part_is_not_offered(text):
+    assert ui_server._price_said(text) == ""
+
+
 def test_scenes_carry_all_they_say_for_the_search(plan):
     index = json.loads(ui_server.MEDIA_INDEX.read_text(encoding="utf-8"))
     index["clips"]["a"]["transcript_segments"][0]["text"] = "uzun " * 40 + "fil"
@@ -96,7 +101,8 @@ def test_a_spoken_price_is_offered(plan):
 
 
 @pytest.mark.parametrize("price, rates, want", [
-    ("250 baht", "baht 1,3", "250 baht (325 TL)"),
+    ("250 baht", "baht 1,3", "250 baht (325 TL)"), ("250 baht", "1,3 baht 42 dolar", "250 baht (325 TL)"),
+    ("250 baht", "baht 1 ,3", "250 baht (325 TL)"), ("2 avro", "avro 49", "2 avro (98 TL)"), ("2 euro", "avro: 49", "2 euro (98 TL)"),
     ("1.200 baht", "dolar=42, baht=1.3", "1.200 baht (1.560 TL)"),
     ("2 bin 500 baht", "baht: 1,3", "2 bin 500 baht (3.250 TL)"),
     ("$20", "dolar 42,5", "$20 (850 TL)"),
