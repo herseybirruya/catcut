@@ -1,0 +1,79 @@
+"""Analysis blocks: paid work (encode time, Whisper, Gemini tokens) is never thrown away
+and never repeated without reason. No FFmpeg needed: the encode/probe calls are stubbed."""
+import json
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from blocks import media_tagger, proxy_maker, transcriber  # noqa: E402
+from test_new_project import _clip_id  # noqa: E402
+
+TAGGED = {"duration": 12.0, "width": 3840, "height": 2160, "tags": ["#sunset"],
+          "visual_summary": "sunset over the bay", "transcript": "merhaba", "has_speech": True}
+
+
+@pytest.fixture
+def project(tmp_path):
+    ws, raw = tmp_path / "workspace", tmp_path / "raw"
+    (ws / "proxies").mkdir(parents=True)
+    raw.mkdir()
+    src = (raw / "a.mp4").resolve()
+    src.write_bytes(b"raw footage")
+    return ws, raw, src, _clip_id(src)
+
+
+def test_failed_encode_keeps_the_clips_analysis(project, monkeypatch):
+    ws, raw, src, cid = project
+    monkeypatch.setattr(proxy_maker, "_make_proxy", lambda *a, **k: False)  # e.g. SSD unplugged
+    index = proxy_maker.run({}, {}, raw, ws, {"clips": {cid: {**TAGGED, "path": str(src)}}})
+    assert cid not in index["clips"]  # cannot be used in this draft...
+    assert proxy_maker.load_clip_cache(ws)[cid]["tags"] == ["#sunset"]  # ...but nothing is lost
+
+
+def test_replaced_source_file_is_analysed_again(project, monkeypatch):
+    ws, raw, src, cid = project
+    (ws / "proxies" / f"{cid}_360p30.mp4").write_bytes(b"proxy of the OLD file")
+    index = proxy_maker.run({}, {}, raw, ws, {"clips": {cid: {**TAGGED, "path": str(src)}}})
+    assert index["clips"][cid]["tags"] == ["#sunset"]  # same file: cache hit
+
+    src.write_bytes(b"a different, longer recording saved under the same name")
+    monkeypatch.setattr(proxy_maker, "_make_proxy", lambda s, dst, *a, **k: dst.write_bytes(b"new") or True)
+    monkeypatch.setattr(proxy_maker, "_probe", lambda p: (5.0, 1920, 1080))
+    index = proxy_maker.run({}, {}, raw, ws, index)
+
+    clip = index["clips"][cid]
+    assert clip["duration"] == 5.0 and clip["tags"] == [] and "has_speech" not in clip
+    assert (ws / "proxies" / f"{cid}_360p30.mp4").read_bytes() == b"new"
+
+
+def test_clip_with_no_tags_is_not_sent_to_the_ai_twice(project, monkeypatch):
+    ws, raw, src, cid = project
+    proxy = ws / "proxies" / "p.mp4"
+    proxy.write_bytes(b"proxy")
+    calls = []
+
+    class Provider:
+        def analyze_clip(self, path, max_tags=8):
+            calls.append(path)
+            return {"tags": [], "visual_summary": "dark, inside a pocket", "flags": []}
+
+    import providers
+    monkeypatch.setattr(providers, "get_provider", lambda settings: Provider())
+    index = {"clips": {cid: {"proxy_path": str(proxy), "tags": [], "flags": []}}}
+    media_tagger.run({}, {}, raw, ws, index)
+    media_tagger.run({}, {}, raw, ws, index)
+    assert len(calls) == 1
+
+
+def test_silent_clip_is_settled_without_loading_whisper(project, monkeypatch):
+    ws, raw, src, cid = project
+    monkeypatch.setattr(transcriber, "_has_audio", lambda path: False)  # e.g. drone footage
+    monkeypatch.setattr(transcriber, "_engine", lambda cfg: pytest.fail("model must not load"))
+    index = {"clips": {cid: {"path": str(src), "proxy_path": str(src), "flags": []}}}
+    transcriber.run({}, {}, raw, ws, index)
+    assert index["clips"][cid]["has_speech"] is False
+    saved = json.loads((ws / "media_index.json").read_text(encoding="utf-8"))
+    assert saved["clips"][cid]["has_speech"] is False
+    assert not list(ws.glob("*.tmp"))

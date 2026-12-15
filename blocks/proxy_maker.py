@@ -157,6 +157,14 @@ def run(settings, mode, input_dir, workspace, index):
         proxy = proxy_dir / f"{clip_id}_{height}p{fps}.mp4"  # fps in the name: re-proxy on change
         seen.add(clip_id)
         entry = index["clips"].setdefault(clip_id, cache.get(clip_id, {}))
+        st = src.stat()
+        sig = [st.st_size, st.st_mtime_ns]
+        if entry.get("sig", sig) != sig:  # a different recording under the same name
+            print(f"[proxy_maker] {step} changed on disk, analysing again: {src.name}")
+            entry.clear()
+            for stale in proxy_dir.glob(f"{clip_id}_*.mp4"):
+                stale.unlink(missing_ok=True)
+        entry["sig"] = sig
 
         if not proxy.exists():
             print(f"[proxy_maker] {step} encoding {src.name}")
@@ -164,7 +172,7 @@ def run(settings, mode, input_dir, workspace, index):
                 stale.unlink(missing_ok=True)
             if not _make_proxy(src, proxy, height, fps):
                 print(f"[proxy_maker] FAILED {src.name}, skipping")
-                index["clips"].pop(clip_id, None)
+                seen.discard(clip_id)
                 continue
         else:
             print(f"[proxy_maker] {step} cached  {src.name}")
@@ -173,7 +181,7 @@ def run(settings, mode, input_dir, workspace, index):
             meta = _probe(src)
             if meta is None:
                 print(f"[proxy_maker] unreadable metadata for {src.name}, skipping")
-                index["clips"].pop(clip_id, None)
+                seen.discard(clip_id)
                 continue
             entry["duration"], entry["width"], entry["height"] = meta
 
@@ -183,8 +191,8 @@ def run(settings, mode, input_dir, workspace, index):
         if cfg["auto_flag_bad_clips"]:
             (flags.add if entry["duration"] < cfg["min_clip_seconds"] else flags.discard)("too_short")
         entry["flags"] = sorted(flags)
-    # clips of another folder (or deleted files) are not part of this project: out of the
-    # index so they never reach the draft, into the cache so their analysis is not lost
+    # clips of another folder, deleted files and clips that failed just now are not part of
+    # this draft: out of the index, into the cache so their analysis is not lost
     stash_clips(workspace, {cid: index["clips"].pop(cid)
                             for cid in list(index["clips"]) if cid not in seen})
     return index

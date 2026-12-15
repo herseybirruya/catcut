@@ -72,6 +72,13 @@ def run(settings, mode, input_dir, workspace, index):
     cfg = _cfg(settings)
     todo = [(cid, c) for cid, c in index["clips"].items()
             if "has_speech" not in c and "too_short" not in c.get("flags", [])]
+    silent = [c for _, c in todo if not _has_audio(c.get("proxy_path") or c["path"])]
+    for clip in silent:  # settled here, so the model is not loaded for them on every run
+        clip.update(transcript_segments=[], transcript="", has_speech=False)
+    if silent:
+        print(f"[transcriber] {len(silent)} clip(s) have no audio track, skipped")
+        _save(workspace, index)
+        todo = [(cid, c) for cid, c in todo if "has_speech" not in c]
     if not todo:
         print(f"[transcriber] 0 clip(s) to transcribe ({len(index['clips'])} cached/skipped)")
         return index
@@ -98,8 +105,24 @@ def run(settings, mode, input_dir, workspace, index):
     return index
 
 
+def _has_audio(path):
+    """False only when ffprobe positively reports no audio stream (drone / timelapse clips)."""
+    import subprocess
+    try:
+        r = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a", "-show_entries",
+                            "stream=index", "-of", "csv=p=0", str(path)],
+                           capture_output=True, encoding="utf-8", errors="replace")
+    except OSError:
+        return True
+    return r.returncode != 0 or bool(r.stdout.strip())
+
+
 def _save(workspace, index):
+    """Atomic write: a kill mid-write can never leave a truncated media_index.json."""
     import json
+    import os
     from pathlib import Path
-    (Path(workspace) / "media_index.json").write_text(
-        json.dumps(index, indent=2, ensure_ascii=False), encoding="utf-8")
+    path = Path(workspace) / "media_index.json"
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(index, indent=2, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, path)

@@ -30,6 +30,10 @@ def _save(workspace, index):
     os.replace(tmp, path)
 
 
+def _tagged(clip):
+    return bool(clip.get("tags")) or "visual_summary" in clip
+
+
 def _is_quota(e):
     return getattr(e, "code", None) == 429 or bool(_QUOTA_RE.search(str(e)))
 
@@ -42,7 +46,8 @@ def run(settings, mode, input_dir, workspace, index):
 
     taggable = [(cid, c) for cid, c in index["clips"].items()
                 if c.get("proxy_path") and Path(c["proxy_path"]).exists()]
-    todo = [(cid, c) for cid, c in taggable if not c.get("tags")]
+    # "visual_summary" marks an analysed clip: one the AI found no tags for is NOT sent again
+    todo = [(cid, c) for cid, c in taggable if not _tagged(c)]
     total = len(taggable)
     print(f"[media_tagger] {len(todo)} untagged clip(s)"
           + (f" ({total - len(todo)}/{total} already tagged, cached)" if total > len(todo) else ""))
@@ -72,7 +77,7 @@ def run(settings, mode, input_dir, workspace, index):
 
 def _quota_summary(index, taggable, err):
     """Stop tagging and print a resume summary (the UI shows the RESUME line as status text)."""
-    done = sum(1 for _, c in taggable if c.get("tags"))
+    done = sum(1 for _, c in taggable if _tagged(c))
     left = len(taggable) - done
     first = (str(err).splitlines() or [type(err).__name__])[0][:200]
     print(f"[media_tagger] quota/rate limit: {first}")
