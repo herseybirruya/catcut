@@ -1043,7 +1043,7 @@ const L = {
   st_idle: ["Hazır", "Ready"], st_running: ["Çalışıyor", "Running"], st_done: ["Tamamlandı", "Done"], st_error: ["Hata", "Error"],
   stage_starting: ["Başlatılıyor", "Starting"], stage_analysis: ["Analiz & Transkripsiyon", "Analysis & Transcription"],
   stage_director: ["AI Yönetmen", "AI Director"], stage_render: ["Render", "Render"], stage_done: ["Tamamlandı", "Done"],
-  stage_idle: ["Hazır — taslak oluşturmak için başla", "Ready — start by generating a draft"], stage_error: ["Hata oluştu — Kayıtlar'a bak", "Something went wrong — check the log"],
+  stage_idle: ["Hazır — taslak oluşturmak için başla", "Ready — start by generating a draft"], stage_kept: ["Taslağın duruyor, kaldığın yerden sürdür", "Your draft is here, carry on where you left off"], stage_error: ["Hata oluştu — Kayıtlar'a bak", "Something went wrong — check the log"],
   preview_h: ["Taslak Önizleme", "Draft Preview"], fresh: ["Yeni taslak hazır • Az önce güncellendi", "New draft ready • Just updated"],
   sk_a: ["Konuşma", "Talking"], sk_b: ["Manzara", "B-roll"], sk_x: ["Açılış / kapanış", "Opening / closing"],
   nb_lbl: ["Şu An İzlediğin Sahne", "Scene Now Playing"], nb_prev: ["← Önceki", "← Previous"], nb_next: ["Sonraki →", "Next →"], nb_first_t: ["Bu ilk sahne", "This is the first scene"], nb_last_t: ["Bu son sahne", "This is the last scene"],
@@ -1654,7 +1654,7 @@ let lastSt = null;
 document.addEventListener("visibilitychange", () => { if (!document.hidden && lastStatus !== "running") document.title = "CatCut"; });
 function renderProgress(st) {
   const pct = st.status === "done" ? 100 : st.status === "idle" ? 0 : Math.max(0, Math.min(100, st.percent || 0));
-  const stage = st.status === "error" ? t("stage_error") : st.status === "idle" ? t("stage_idle") : t("stage_" + (st.stage || "starting"));
+  const stage = st.status === "error" ? t("stage_error") : st.status === "idle" ? t(plan.chapters.length ? "stage_kept" : "stage_idle") : t("stage_" + (st.stage || "starting"));
   const step = st.status === "running" && st.step;
   $("pstage").textContent = stage + (step ? " · " + t(st.stage === "render" ? "step_scene" : "step_file", step[0], step[1]) + (step[2] ? ` · %${step[2]}` : "") : "");
   $("ppct").textContent = st.status === "idle" ? "" : "%" + pct;
@@ -2113,6 +2113,7 @@ async function loadPlan(keepPending = false) {
   renderLooks();
   renderAiWarn();
   updateNow();
+  if (lastSt) renderProgress(lastSt);   // the idle text depends on the plan
 }
 // ---- AI fallback warning band + "Retry AI Edit" ---------------------------
 // Shown whenever the loaded edit_plan.json was NOT cut by the AI director (source != "ai").
