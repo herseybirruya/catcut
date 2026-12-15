@@ -1271,6 +1271,8 @@ const L = {
   rl_saved: ["Düzenlemeler kaydedildi", "Edits saved"],
   rl_save_fail: ["Kaydedilemedi: ", "Could not save: "],
   rl_prev: ["⚡ 360p Hızlı Önizle", "⚡ 360p Quick Preview"],
+  rl_copy: ["Paylaşım Metnini Kopyala", "Copy Caption"],
+  rl_copy_t: ["Başlığı ve etiketleri Instagram ya da Shorts'a yapıştırmak için kopyalar.", "Copies the title and hashtags, ready to paste into Instagram or Shorts."],
   rl_final: ["🎬 1080p Final Render", "🎬 1080p Final Render"],
   rl_rendering: ["Render ediliyor…", "Rendering…"],
   rl_no_sel_t: ["Önce bir aday seç", "Select a candidate first"],
@@ -3428,6 +3430,7 @@ function renderReels() {
       <div class="ractions">
         <button class="secondary" id="r-prev" data-act="r-prev">${reelBusy === "preview" ? spin() + " " + esc(t("rl_rendering")) : esc(t("rl_prev"))}</button>
         <button class="primary sm" id="r-final" data-act="r-final">${reelBusy === "final" ? spin() + " " + esc(t("rl_rendering")) : esc(t("rl_final"))}</button>
+        <button class="ghost" data-act="r-copy" title="${esc(t("rl_copy_t"))}">${esc(t("rl_copy"))}</button>
       </div>
       ${rWarn ? `<div class="pwarn">${esc(t("rl_warn"))}${esc(sayNote(rWarn))}</div>` : ""}
       ${(c.broll_inside || []).length ? `<div class="pwarn">${esc(t("rl_broll_mid", c.broll_inside.map(s => fmtTime(s[0]) + "–" + fmtTime(s[1])).join(", ")))}</div>` : ""}
@@ -3537,6 +3540,7 @@ $("pub-card").addEventListener("click", (ev) => {
   else if (a === "pick") { selReel = el.dataset.id; renderReels(); }
   else if (a === "r-prev") renderReel("preview");
   else if (a === "r-final") renderReel("final");
+  else if (a === "r-copy") { const c = curCand(); copyText([c.title, (c.vibe_tags || []).join(" ")].filter(Boolean).join("\n\n"), t("pub_copied")); }
   else if (a === "save-cues") saveCues();
   else if (a === "rview") { rview = el.dataset.v; const c = curCand(); if (c) mountReelPlayer(c); }
 });
