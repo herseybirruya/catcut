@@ -1,0 +1,44 @@
+# CatCut
+
+Local-first AI video studio: FastAPI server, one-file HTML UI, FFmpeg, Gemini.
+Project rules and architecture: @AGENTS.md
+
+Talk to the owner in Turkish. Code, comments and commit messages follow what the repo already does.
+
+## Keep sessions cheap
+
+- Never read these whole (2,000+ lines each): `ui/index.html`, `ui_server.py`, `blocks/ai_director.py`. Also large: `blocks/publish_kit.py`, `blocks/reels_maker.py`, `blocks/renderer.py`. Grep for the function or section, then read only that range.
+- Find your way with one grep instead of a read: endpoints `grep -n "^@app\." ui_server.py`, UI sections `grep -n "^// ----" ui/index.html`, functions `grep -n "^def " blocks/<file>.py`.
+- Do not read `workspace/`, `music/`, `assets/`, `.venv/`, media files or `.env`. Open one `workspace/*.json` file only when debugging that file.
+- One block or one concern per session, then commit and `/clear`. State lives in `HANDOFF.md` (read its "Sıradaki Adımlar" section only), not in the chat.
+- While editing, run only the tests of the file you touched. Run the whole suite once before a commit.
+
+## Map
+
+| Where | What |
+|---|---|
+| `start.py` | launcher: port, FFmpeg check, reuses a server that already runs on this folder |
+| `ui_server.py` | every HTTP endpoint, run state, New Project (archive), disk cleanup |
+| `ui/index.html` | the whole UI; strings live in the `L` table as `[tr, en]`, read with `t(key)` |
+| `orchestrator.py` | runs the `modes/<mode>.json` pipeline, saves `media_index.json` |
+| `blocks/proxy_maker.py` | 360p proxies, clip ids, cross-project `clip_cache.json` |
+| `blocks/transcriber.py`, `blocks/media_tagger.py` | Whisper and Gemini tags, once per clip |
+| `blocks/beat_detector.py` | music choice and beats (`audio_plan.json`) |
+| `blocks/ai_director.py` | edit plan (`edit_plan.json`) and the local fallback plan |
+| `blocks/renderer.py` | FFmpeg render and chapter cache |
+| `blocks/publish_kit.py`, `blocks/reels_maker.py`, `blocks/meme_library.py` | YouTube kit, Reels, memes |
+| `providers/gemini_provider.py` | the only AI provider |
+| `tests/` | pytest; needs no FFmpeg and no network |
+
+## Commands
+
+- Run: `python start.py`
+- Test: `python -m pytest tests -q`
+
+## Invariants (the tests enforce most of them)
+
+- Nothing the user paid for in time or tokens is deleted. New Project moves the old project to `workspace/archive/`; only `POST /api/cache/clear` deletes.
+- Write files atomically (temp file, then `os.replace`) and always pass `encoding="utf-8"`. No `text=True` on subprocess calls: use `encoding="utf-8", errors="replace"`.
+- Write a new output under a temporary name and move it into place on success. Never delete the old result first.
+- Every button gives visible feedback (AGENTS.md section 6).
+- Not built yet, so do not assume they exist: `revision_agent.py`, a Claude provider, swap-by-tag, a settings drawer generated from block schemas.
