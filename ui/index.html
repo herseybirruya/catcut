@@ -29,7 +29,7 @@
   header { display: flex; align-items: center; gap: 12px; }
   .hctl { margin-left: auto; display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--field); }
-  .seg button { background: transparent; color: var(--muted); padding: 5px 11px; font-size: .8rem; font-weight: 600; border-radius: 0; justify-content: center; }
+  .seg button { white-space: nowrap; background: transparent; color: var(--muted); padding: 5px 11px; font-size: .8rem; font-weight: 600; border-radius: 0; justify-content: center; }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button:hover { color: var(--ink); }
   .seg button.on { background: var(--grad); color: #fff; }
@@ -154,10 +154,15 @@
   .klabel label.f { margin-bottom: 0; }
   .kbadge { background: rgba(92,201,143,.1); border: 1px solid rgba(92,201,143,.4); color: var(--ok); border-radius: 999px; padding: 1px 10px; font-size: .72rem; font-weight: 600; }
   .kbadge:hover { background: rgba(92,201,143,.2); }
-  #kmodal { position: fixed; inset: 0; background: rgba(8,5,11,.82); display: none; align-items: center; justify-content: center; z-index: 65; padding: 24px; }
-  #kmodal.open { display: flex; }
-  #kmodal .mbox { width: min(520px, 100%); padding: 22px; }
-  #kmodal h3 { margin: 0 0 12px; font-size: 1.05rem; }
+  #kmodal, #hmodal { position: fixed; inset: 0; background: rgba(8,5,11,.82); display: none; align-items: center; justify-content: center; z-index: 65; padding: 24px; }
+  #kmodal.open, #hmodal.open { display: flex; }
+  #hmodal dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; align-items: center; margin: 0 0 18px; font-size: .875rem; }
+  #hmodal dt { white-space: nowrap; } #hmodal dd { margin: 0; color: var(--muted); }
+  #hmodal kbd { font: inherit; font-size: .8rem; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
+  #keys-btn { margin-left: auto; padding: 0; background: transparent; border: 0; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
+  #keys-btn:hover { color: var(--ink); }
+  #kmodal .mbox, #hmodal .mbox { width: min(520px, 100%); padding: 22px; }
+  #kmodal h3, #hmodal h3 { margin: 0 0 12px; font-size: 1.05rem; }
   #kmodal ol { margin: 0 0 16px; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: .875rem; }
   #kmodal code { background: var(--field); padding: 1px 6px; border-radius: 5px; font-size: .8rem; }
   .moved-note { color: var(--coral); font-size: .75rem; font-weight: 600; }
@@ -487,12 +492,12 @@
   .pempty { padding: 18px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); text-align: center; font-size: .85rem; }
   .pwarn { margin-top: 10px; padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(240,176,74,.45); background: rgba(240,176,74,.08); color: #f0b04a; font-size: .78rem; }
   .rcands { display: flex; flex-wrap: nowrap; gap: 10px; margin-top: 12px; overflow-x: auto; overflow-y: hidden; padding: 4px 2px 10px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #3a2f45 transparent; }
-  .rcands .rcand { flex: 0 0 220px; width: 220px; scroll-snap-align: start; padding: 10px; gap: 4px; }
+  .rcands .rcand { flex: 0 0 250px; width: 250px; scroll-snap-align: start; padding: 10px; gap: 4px; }
   .rcand { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); width: 100%; }
   .rcand:hover { border-color: var(--muted); }
   .rcand.sel { border-color: var(--coral); box-shadow: 0 0 0 2px var(--glow); }
   .rcand .rt { display: flex; align-items: center; gap: 8px; width: 100%; font-weight: 600; font-size: .85rem; }
-  .rcand .rt span { flex: 1; min-width: 0; }
+  .rcand .rt span:first-child { flex: 1; min-width: 0; }
   .score { padding: 1px 9px; border-radius: 999px; background: var(--grad); color: #fff; font-size: .72rem; font-weight: 700; flex: none; }
   .rcand .rm { font-size: .72rem; color: var(--muted); }
   .rcand { position: relative; }
@@ -634,7 +639,7 @@
     <div id="player-wrap"></div>
     <div class="nowbar" id="nowbar">
       <div class="strip" id="strip" aria-hidden="true"></div>
-      <div class="strip-key" aria-hidden="true"><span class="k-a" data-i="sk_a"></span><span class="k-b" data-i="sk_b"></span><span data-i="sk_x"></span></div>
+      <div class="strip-key"><span class="k-a" data-i="sk_a" aria-hidden="true"></span><span class="k-b" data-i="sk_b" aria-hidden="true"></span><span data-i="sk_x" aria-hidden="true"></span><button type="button" id="keys-btn" data-i="keys_btn"></button></div>
       <div class="nb-info"><span class="nb-lbl" data-i="nb_lbl"></span><span id="nb-chap"></span><span id="nb-type"></span><span class="nb-time" id="nb-time"></span><span id="nb-fx"></span><span class="moved-note" id="nb-moved" style="display:none" data-i="mv_pending"></span><span class="nb-snip" id="nb-snip"></span></div>
       <div class="nb-ctl">
         <div class="nb-grp left">
@@ -798,6 +803,21 @@
       </div>
   </div>
 </div>
+<div id="hmodal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="keys_title">
+  <div class="mbox">
+    <h3 data-i="keys_title"></h3>
+    <dl>
+      <dt><kbd>Space</kbd></dt><dd data-i="keys_play"></dd>
+      <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd data-i="keys_5"></dd>
+      <dt><kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></dt><dd data-i="keys_1"></dd>
+      <dt><kbd>N</kbd> <kbd>P</kbd></dt><dd data-i="keys_np"></dd>
+      <dt><kbd>X</kbd></dt><dd data-i="keys_x"></dd>
+      <dt><kbd>?</kbd></dt><dd data-i="keys_help"></dd>
+      <dt><kbd>Esc</kbd></dt><dd data-i="keys_esc"></dd>
+    </dl>
+    <button class="primary sm" id="hclose" data-i="ki_ok"></button>
+  </div>
+</div>
 <div id="kmodal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="ki_title">
   <div class="mbox">
     <h3 data-i="ki_title"></h3>
@@ -875,6 +895,10 @@ const L = {
   ki_1: ["Anahtarın <b>yalnızca kendi bilgisayarındaki</b> yerel <code>.env</code> dosyasında saklanır (macOS ve Linux'ta <code>chmod 600</code>: sadece sen okuyabilirsin; Windows'ta kullanıcı klasörünün izinleri geçerlidir).", "Your key is stored <b>only on your own machine</b> in the local <code>.env</code> file (<code>chmod 600</code> on macOS and Linux: owner-only access; on Windows the permissions of your user folder apply)."],
   ki_2: ["<code>.env</code>, <code>.gitignore</code> ile hariç tutulur; hiçbir üçüncü taraf sunucuya yüklenmez veya gönderilmez.", "<code>.env</code> is excluded via <code>.gitignore</code> and is never uploaded or sent to any third-party server."],
   ki_3: ["Anahtar, bir iş çalıştırdığında doğrudan bilgisayarından yalnızca resmi API sağlayıcısına gönderilir. Açık kaynak kodu istediğin zaman inceleyebilirsin.", "The key is sent directly from your machine only to the official API provider when you run a job. You can inspect the open-source code anytime."],
+  keys_btn: ["Klavye kısayolları", "Keyboard shortcuts"], keys_title: ["Klavye kısayolları", "Keyboard shortcuts"],
+  keys_play: ["Oynat / durdur", "Play / pause"], keys_5: ["5 saniye geri / ileri", "Back / forward 5 seconds"], keys_1: ["1 saniye geri / ileri", "Back / forward 1 second"],
+  keys_np: ["Sonraki / önceki sahneye git", "Go to the next / previous scene"], keys_x: ["İzlediğin sahneyi çıkar ya da geri al", "Remove the scene you are watching, or bring it back"],
+  keys_help: ["Bu listeyi aç", "Open this list"], keys_esc: ["Açık pencereyi kapat", "Close the open window"],
   ki_ok: ["Anladım", "Got it"],
   p_play: ["Oynat / Duraklat", "Play / Pause"], p_speed: ["Oynatma hızı", "Playback speed"], p_mute: ["Sesi aç / kapat", "Mute / unmute"], p_vol: ["Ses seviyesi", "Volume"], p_seek: ["Tıkla / sürükle: konuma git", "Click / drag to seek"],
   mv_early: ["Sahne {0} sıra öne taşındı • Değişiklikleri Renderla'ya bas", "Scene moved earlier (now #{0}) • Click Render Changes to preview"],
@@ -1809,12 +1833,20 @@ function initPlayerControls(wrap, v) {
 }
 
 // ---- main preview keyboard shortcuts (YouTube-style) ----------------------
+const openKeys = () => $("hmodal").classList.add("open"), closeKeys = () => $("hmodal").classList.remove("open");
+$("keys-btn").addEventListener("click", openKeys);
+$("hclose").addEventListener("click", closeKeys);
+$("hmodal").addEventListener("click", (e) => { if (e.target === $("hmodal")) closeKeys(); });
 document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (!["Space", "ArrowLeft", "ArrowRight"].includes(e.code)) return;
-  if (settingsOpen() || $("tune").classList.contains("open") || $("modal").classList.contains("open") || $("kmodal").classList.contains("open")) return;
+  if (e.key === "Escape" && $("hmodal").classList.contains("open")) { closeKeys(); return; }
+  if (openDlg()) return;
   const el = e.target, tag = (el.tagName || "").toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select" || tag === "summary" || el.isContentEditable) return;
+  const btn = { n: "nb-next", p: "nb-prev", x: "nb-rm" }[e.key.toLowerCase()];
+  if (e.key === "?") { e.preventDefault(); openKeys(); return; }
+  if (btn) { if (!e.repeat && $(btn).offsetParent) $(btn).click(); return; }   // a disabled button ignores click()
+  if (!["Space", "ArrowLeft", "ArrowRight"].includes(e.code)) return;
   const v = curVideo(); if (!v) return;
   e.preventDefault();
   if (e.repeat && e.code === "Space") return;
