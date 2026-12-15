@@ -126,15 +126,17 @@ def run(settings, mode, input_dir, workspace, index):
     print(f"[proxy_maker] {len(files)} video file(s) found | {height}p @ {fps}fps CFR, "
           f"{_h264_encoder()}")
 
-    for src in files:
+    total = len(files)
+    for i, src in enumerate(files, 1):
         src = src.resolve()
+        step = f"({i}/{total})"  # parsed by the UI progress bar
         # Stable ID from the absolute path so re-runs hit the cache.
         clip_id = hashlib.sha1(str(src).encode()).hexdigest()[:10]
         proxy = proxy_dir / f"{clip_id}_{height}p{fps}.mp4"  # fps in the name: re-proxy on change
         entry = index["clips"].setdefault(clip_id, {})
 
         if not proxy.exists():
-            print(f"[proxy_maker] encoding {src.name}")
+            print(f"[proxy_maker] {step} encoding {src.name}")
             for stale in proxy_dir.glob(f"{clip_id}_*.mp4"):  # legacy VFR / other-fps proxies
                 stale.unlink(missing_ok=True)
             if not _make_proxy(src, proxy, height, fps):
@@ -142,7 +144,7 @@ def run(settings, mode, input_dir, workspace, index):
                 index["clips"].pop(clip_id, None)
                 continue
         else:
-            print(f"[proxy_maker] cached  {src.name}")
+            print(f"[proxy_maker] {step} cached  {src.name}")
 
         if "duration" not in entry:  # metadata is also cached
             meta = _probe(src)

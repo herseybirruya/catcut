@@ -40,6 +40,11 @@ Phase 1D narrative rules (channel_dna.md section 3, 0 tokens):
   an unused wrap-up from later in the same clip is appended, or the plan is flagged. The final
   beat is marked `final_beat`, its last sentence never gets a cutaway, and an "auto" key shot is
   placed before the whole final beat (an "outro" key shot after it).
+
+Target length (settings ai_director.target_length, LENGTH_PROFILES): "short" (~8-12 min, tight
+3-6 min chapters, target is a ceiling), "medium" (~15-25 min, 6-8 min chapters), "long"
+(~30-45 min, 10-15 min chapters, whole conversations kept) and "series" (2-3 standalone
+YouTube episodes of ~15-25 min; extra chapters are merged into at most 3 episodes).
 """
 import json
 import math
@@ -63,8 +68,13 @@ DEFAULT_CHANNEL_DNA = (  # last-resort fallback when neither file exists
 
 # Auto-rendered by the UI settings drawer. Read from settings["ai_director"].
 SETTINGS_SCHEMA = {
+    "target_length": {"type": "choice", "options": ["short", "medium", "long", "series"],
+                      "default": "short",
+                      "label": "Target length: short ~8-12 min | medium ~15-25 min | long vlog "
+                               "~30-45 min | series 2-3 episodes of ~15-25 min"},
     "target_chapter_minutes": {"type": "number", "default": 5,
-                               "label": "Target chapter length (minutes)"},
+                               "label": "Target chapter length (minutes; clamped to the "
+                                        "target-length profile's chapter range)"},
     "max_shaky_clip_seconds": {"type": "number", "default": 4,
                                "label": "Max length of a shaky/blurry B-roll shot (s)"},
     "speech_pad_before_sec": {"type": "number", "default": 0.15,
@@ -110,7 +120,22 @@ FILL_SEG_S = 4.5          # default B-roll segment length when filling
 FILL_GAP_S = 2.0          # natural spacing between segments of the same clip
 SMALL_TARGET_S = (30, 90)   # single-chapter draft length range (tight pacing)
 SMALL_KEEP = 0.45           # share of raw footage a small draft keeps
-CHAPTER_MIN_RANGE = (3, 6)  # minutes, full folders
+SMALL_FOLDER_RANGE = (3, 6)  # minutes: folders shorter than this (+1) become one chapter
+# Target-length profiles (settings ai_director.target_length). chapter = (min, max) minutes per
+# chapter (target_chapter_minutes is used when inside it, else `default` / clamp for "short"),
+# total = whole-video goal (minutes) for the AI, episodes = (min, max) chapters for "series"
+# (each chapter is one standalone YouTube episode), gap = floor for max_speech_gap_sec so long
+# formats keep natural pauses, keep = share of a small folder kept in a single-chapter draft.
+LENGTH_PROFILES = {
+    "short": {"chapter": (3, 6), "default": 5, "total": (8, 12), "episodes": None,
+              "gap": 0.0, "keep": SMALL_KEEP, "pacing": "tight_fast"},
+    "medium": {"chapter": (6, 8), "default": 7, "total": (15, 25), "episodes": None,
+               "gap": 0.0, "keep": 0.6, "pacing": "balanced"},
+    "long": {"chapter": (10, 15), "default": 12, "total": (30, 45), "episodes": None,
+             "gap": 1.0, "keep": 0.8, "pacing": "relaxed_conversational"},
+    "series": {"chapter": (15, 25), "default": 20, "total": (45, 70), "episodes": (2, 3),
+               "gap": 1.2, "keep": 0.9, "pacing": "full_story_episodes"},
+}
 INTRO_ANIM_TAGS = {"cartoon", "animated", "animation"}  # marks an animated intro clip
 # Usable-speech filter (drops Whisper hallucinations such as repeated credits over music).
 MIN_WPS = 1.0             # words per second of a real spoken segment
@@ -281,12 +306,95 @@ def _fallback(summary, cfg, preferred, split_s, speech_only=False):
     return {"chapters": chapters}
 
 
-def _target_seconds(footage_s, single, cfg):
-    """Draft length goal: 30-90s for small folders, 3-6 min chapters for full ones (a ceiling,
-    never padded to: B-roll fill stops once spoken content has no more to carry)."""
+def _length_profile(cfg):
+    """(name, profile, chapter minutes) of the selected target length. "short" keeps the old
+    behaviour (target_chapter_minutes clamped to 3-6); longer profiles use
+    target_chapter_minutes only when it lies inside their chapter range, else their default."""
+    name = str(cfg.get("target_length") or "short").strip().lower()
+    if name not in LENGTH_PROFILES:
+        print(f"[ai_director] unknown target_length '{name}', using 'short'")
+        name = "short"
+    prof = LENGTH_PROFILES[name]
+    lo, hi = prof["chapter"]
+    try:
+        want = float(cfg["target_chapter_minutes"])
+    except (TypeError, ValueError):
+        want = prof["default"]
+    if name == "short":
+        minutes = min(max(want, lo), hi)
+    else:
+        minutes = want if lo <= want <= hi else prof["default"]
+    return name, prof, minutes
+
+
+def _target_seconds(footage_s, single, chapter_min, prof):
+    """Draft length goal per chapter. Small folders (single chapter): 30-90s at the short
+    profile's tight pacing, a larger share of the footage (up to one chapter) for longer
+    profiles. Full folders: the profile's chapter length (B-roll fill never pads past it)."""
     if single:
-        return min(max(footage_s * SMALL_KEEP, SMALL_TARGET_S[0]), SMALL_TARGET_S[1])
-    return min(max(cfg["target_chapter_minutes"], CHAPTER_MIN_RANGE[0]), CHAPTER_MIN_RANGE[1]) * 60
+        if prof is LENGTH_PROFILES["short"]:
+            return min(max(footage_s * SMALL_KEEP, SMALL_TARGET_S[0]), SMALL_TARGET_S[1])
+        return min(max(footage_s * prof["keep"], SMALL_TARGET_S[0]), chapter_min * 60)
+    return chapter_min * 60
+
+
+def _merge_episodes(chapters, max_n):
+    """Series profile: fold the plan into at most max_n chapters (= YouTube episodes) by
+    merging the adjacent pair with the shortest combined length (chronology is preserved)."""
+    merged = 0
+    while max_n and len(chapters) > max_n:
+        k = min(range(len(chapters) - 1),
+                key=lambda i: _secs(chapters[i]["scenes"]) + _secs(chapters[i + 1]["scenes"]))
+        a, b = chapters[k], chapters.pop(k + 1)
+        a["scenes"] = a["scenes"] + b["scenes"]
+        merged += 1
+    for n, ch in enumerate(chapters, 1):
+        ch["chapter_id"] = n
+    return merged
+
+
+def _pacing_rules(length, chapter_min, prof, footage_min):
+    """Profile-specific PACING / runtime rules sent to the AI (target_chapter_minutes is a
+    ceiling only for "short"; longer profiles treat it as a goal and protect whole
+    conversations so hours of footage are never squeezed into a ~10 minute cut)."""
+    lo, hi = prof["total"]
+    c_lo, c_hi = prof["chapter"]
+    no_pad = ("Never pad with filler, dead air or repeated takes: if the footage holds less "
+              "good material than the target, a shorter cut is correct.")
+    if length == "short":
+        return ["PACING: make it punchy, tight and fast. Cut repetitive, rambling, hesitant or "
+                "off-topic passages and keep only the best take of each point; every scene must "
+                "earn its place.",
+                "Do NOT pad runtime: a shorter, denser chapter beats a stretched one. "
+                "target_chapter_minutes is a ceiling, not a goal.",
+                f"TARGET LENGTH (short): the whole video should be about {lo}-{hi} minutes."]
+    if length == "medium":
+        return ["PACING: balanced. Cut repetition, false starts, hesitations and off-topic "
+                "detours, but keep each story complete with its setup, context and payoff.",
+                f"TARGET LENGTH (medium): aim for ~{chapter_min:g} min chapters "
+                f"({c_lo}-{c_hi} min) and about {lo}-{hi} minutes in total when the "
+                f"{footage_min:.0f} min of footage allows it. target_chapter_minutes is a goal, "
+                "not a hard ceiling. " + no_pad]
+    keep_talk = ("CONVERSATIONS: keep spoken passages whole - complete conversations, stories "
+                 "and explanations from setup to punchline, including natural back-and-forth, "
+                 "short pauses and reactions. Only cut true dead air, repeated takes, false starts "
+                 "and clearly off-topic chatter; never trim a conversation down to its highlights.")
+    if length == "long":
+        return ["PACING: relaxed, conversational long-form vlog; let scenes breathe.", keep_talk,
+                f"TARGET LENGTH (long vlog): ~{chapter_min:g} min chapters ({c_lo}-{c_hi} min), "
+                f"about {lo}-{hi} minutes in total. target_chapter_minutes is a goal, NOT a "
+                f"ceiling: do NOT compress {footage_min:.0f} min of footage into a ~10 minute "
+                "cut; keep every meaningful spoken passage. " + no_pad]
+    e_lo, e_hi = prof["episodes"]
+    return ["PACING: full edit / series. Viewers watch each episode on its own; keep the full "
+            "story and let scenes breathe.", keep_talk,
+            f"SERIES: return {e_lo}-{e_hi} chapters; EACH chapter is a standalone YouTube episode "
+            f"of ~{chapter_min:g} min ({c_lo}-{c_hi} min), about {lo}-{hi} minutes in total. "
+            "Split episodes at the strongest day/location/topic break, in recording order; every "
+            "episode opens with a hook or clear setup and ends on a natural closing beat.",
+            f"target_chapter_minutes is a goal, NOT a ceiling: do NOT squeeze "
+            f"{footage_min:.0f} min of footage into a short video; keep nearly all meaningful "
+            "speech. " + no_pad]
 
 
 def _load_beats(settings, workspace):
@@ -1691,8 +1799,18 @@ def run(settings, mode, input_dir, workspace, index):
         cfg["max_shaky_clip_seconds"] = max(cfg["max_shaky_clip_seconds"], RELAXED_SHAKY_S)
         print(f"[ai_director] {shaky_share:.0%} shaky clips, shaky cap relaxed to "
               f"{cfg['max_shaky_clip_seconds']:g}s")
-    single = usable_min < cfg["target_chapter_minutes"] + 1  # small folders -> one chapter
-    target_s = _target_seconds(usable_min * 60, single, cfg)
+    length, prof, chapter_min = _length_profile(cfg)
+    if prof["gap"] > cfg["max_speech_gap_sec"]:  # long formats: keep natural conversation pauses
+        cfg["max_speech_gap_sec"] = prof["gap"]
+    small_min = min(max(cfg["target_chapter_minutes"], SMALL_FOLDER_RANGE[0]), SMALL_FOLDER_RANGE[1])
+    single = usable_min < small_min + 1  # small folders -> one chapter
+    target_s = _target_seconds(usable_min * 60, single, chapter_min, prof)
+    total_lo, total_hi = prof["total"]
+    episodes = prof["episodes"]
+    print(f"[ai_director] target length: {length} (~{total_lo}-{total_hi} min total, "
+          f"~{chapter_min:g} min chapters"
+          + (f", {episodes[0]}-{episodes[1]} episodes" if episodes else "")
+          + f"){' | small folder: single chapter' if single else ''}")
     rules = [f"End the last chapter with a {OUTRO_S[0]:g}-{OUTRO_S[1]:g}s outro: a memorable, "
              "funny or punchy spoken closing line (a_roll), or else the strongest non-shaky shot."]
     if vlog:
@@ -1706,12 +1824,8 @@ def run(settings, mode, input_dir, workspace, index):
                   f"with music, ONLY as a {COLD_OPEN_S - 3:g}-{COLD_OPEN_S:g}s cold open at the "
                   "very start, at the start of a chapter (genuine topic/location shift) or as "
                   "the outro - never randomly mid-story."]
-    rules += ["PACING: make it punchy, tight and fast. Cut repetitive, rambling, hesitant or "
-              "off-topic passages and keep only the best take of each point; every scene must "
-              "earn its place.",
-              "Do NOT pad runtime: a shorter, denser chapter beats a stretched one. "
-              "target_chapter_minutes is a ceiling, not a goal.",
-              f"Prefer B-roll cutaways of {cfg['min_broll_duration_sec']:g}-5s (never shorter "
+    rules += _pacing_rules(length, chapter_min, prof, usable_min)
+    rules += [f"Prefer B-roll cutaways of {cfg['min_broll_duration_sec']:g}-5s (never shorter "
               f"than {cfg['min_broll_duration_sec']:g}s, no scene shorter than "
               f"{cfg['min_scene_duration_sec']:g}s); spoken passages should skip pauses longer "
               f"than {cfg['max_speech_gap_sec']:g}s.",
@@ -1739,13 +1853,17 @@ def run(settings, mode, input_dir, workspace, index):
                      "info) and cut what it forbids (e.g. spoken like/subscribe requests).")
     constraints = {
         "language": settings.get("general", {}).get("language", "en"),
-        "target_chapter_minutes": cfg["target_chapter_minutes"],
+        "target_length": length,
+        "target_chapter_minutes": chapter_min,
+        "target_total_minutes": [total_lo, total_hi],
         "max_shaky_clip_seconds": cfg["max_shaky_clip_seconds"],
-        "pacing": "tight_fast", "max_speech_gap_sec": cfg["max_speech_gap_sec"],
+        "pacing": prof["pacing"], "max_speech_gap_sec": cfg["max_speech_gap_sec"],
         "single_chapter": single, "use_speech": use_speech,
         "has_external_intro": intro_dur is not None,
         "has_external_outro": "outro" in bumpers, "editing_rules": rules,
     }
+    if episodes and not single:
+        constraints["episodes"] = list(episodes)
     playbook = _load_doc(cfg["playbook_path"], "playbook")
     if playbook:
         constraints["editing_playbook"] = playbook
@@ -1776,6 +1894,10 @@ def run(settings, mode, input_dir, workspace, index):
         chapters = _clean(_fallback(summary, cfg, preferred, split_s, vlog), index, cfg, speech,
                           use_speech, single, has_intro)
         source = "fallback"
+    if episodes and not single:
+        merged = _merge_episodes(chapters, episodes[1])
+        if merged:
+            print(f"[ai_director] series: {merged} chapter merge(s) -> {len(chapters)} episode(s)")
 
     vlog_cfg = {"ratio": cfg["min_speech_ratio"], "cap": cfg["max_consecutive_broll_sec"]}
     if vlog:

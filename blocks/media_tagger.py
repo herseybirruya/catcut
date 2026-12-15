@@ -53,7 +53,7 @@ def run(settings, mode, input_dir, workspace, index):
     provider = get_provider(settings)
 
     for n, (cid, clip) in enumerate(todo, 1):
-        print(f"[media_tagger] tagging {cid} ({n}/{len(todo)})")
+        print(f"[media_tagger] ({n}/{len(todo)}) tagging {cid}")  # "(i/N)" drives the UI bar
         try:
             res = provider.analyze_clip(clip["proxy_path"], max_tags=int(cfg["max_tags"]))
         except Exception as e:

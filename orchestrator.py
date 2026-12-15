@@ -107,6 +107,9 @@ def main():
         index = block.run(settings, mode, input_dir, WORKSPACE, index)
         # Save after each block so progress survives a later failure.
         save_index(index_path, index)
+        # Per-clip blocks print "[block] (i/N) ..." while working; this line tells the UI the
+        # block reached the end of its progress range (also when every clip was cached).
+        print(f"[orchestrator] finished '{name}'")
         new = stats_text(raw, index)
         if new != stats:  # e.g. durations known after proxy_maker
             stats = new

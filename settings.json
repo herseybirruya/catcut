@@ -54,6 +54,7 @@
     "api_cache_folder": "music/api_cache"
   },
   "ai_director": {
+    "target_length": "short",
     "target_chapter_minutes": 5,
     "max_shaky_clip_seconds": 4,
     "speech_pad_before_sec": 0.15,

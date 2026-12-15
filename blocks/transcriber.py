@@ -79,9 +79,9 @@ def run(settings, mode, input_dir, workspace, index):
     print(f"[transcriber] {len(todo)} clip(s) to transcribe "
           f"({len(index['clips']) - len(todo)} cached/skipped), model={label}")
 
-    for cid, clip in todo:
+    for n, (cid, clip) in enumerate(todo, 1):
         src = clip.get("proxy_path") or clip["path"]
-        print(f"[transcriber] {cid} {src}")
+        print(f"[transcriber] ({n}/{len(todo)}) {cid} {src}")  # "(i/N)" drives the UI progress bar
         try:
             res = transcribe(src)
         except Exception as e:

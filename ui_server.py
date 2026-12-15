@@ -36,6 +36,12 @@ ENV_FILE = ROOT / ".env"
 PYTHON = Path(sys.executable)  # same interpreter that runs the UI (any OS / venv)
 IS_WIN = os.name == "nt"
 MAX_LOG_LINES = 5000
+# Progress bar (%): per-clip analysis blocks advance inside their range on every
+# "[block] (i/N) ..." log line; the rest sit at a fixed point.
+STAGE_RANGES = {"proxy_maker": (5, 35), "transcriber": (35, 60), "media_tagger": (60, 80)}
+STAGE_FIXED = {"beat_detector": 80, "ai_director": 82, "renderer": 85}
+CLIP_PROGRESS_RE = re.compile(r"\[(\w+)\] \((\d+)/(\d+)\)")
+TARGET_LENGTHS = ("short", "medium", "long", "series")
 # True while un-rendered plan edits exist; the backup then already holds the
 # plan from BEFORE the batch, so further edits must not overwrite it.
 PENDING_BATCH = False
@@ -60,23 +66,31 @@ class RunState:
         self.base = 0  # absolute index of lines[0] (after trimming)
         self.pipeline = []  # block names of the current run, in order
         self.stage = None  # block currently running
+        self.sub = 0.0     # 0..1 share of the current block done (per-clip "(i/N)" log lines)
+        self.peak = 0      # progress never moves backwards within a run
         self.cancelled = False
         self.stats = None   # "18 klip · 4.2 GB · 24 dk 15 sn ham video işlendi" (orchestrator)
         self.notice = None  # quota stop / resume summary (media_tagger RESUME line)
 
+    def reset_progress(self, stage=None):
+        self.stage, self.sub, self.peak = stage, 0.0, 0
+
     def _percent(self):
-        """Rough progress estimate from the block the orchestrator is on."""
+        """Progress estimate: per-clip blocks advance through their range with every
+        "(i/N)" log line (STAGE_RANGES), other blocks sit at a fixed point."""
         if self.status == "done":
             return 100
         if self.status == "idle" or self.stage is None:
             return 0 if self.status != "running" else 3
-        if self.stage == "renderer":
-            return 85
-        if self.stage == "ai_director":
-            return 55
-        pre = [b for b in self.pipeline if b not in ("ai_director", "renderer")]
-        i = pre.index(self.stage) if self.stage in pre else 0
-        return 5 + int(30 * i / max(1, len(pre)))
+        if self.stage in STAGE_RANGES:
+            lo, hi = STAGE_RANGES[self.stage]
+            pct = lo + int((hi - lo) * min(1.0, self.sub))
+        elif self.stage in STAGE_FIXED:
+            pct = STAGE_FIXED[self.stage]
+        else:  # unknown analysis block (custom mode): keep the last known position
+            pct = max(self.peak, 5)
+        self.peak = max(self.peak, pct)
+        return self.peak
 
     def _stage_group(self):
         if self.status == "done":
@@ -91,7 +105,14 @@ class RunState:
         with self.lock:
             m = re.match(r"\[orchestrator\] running '([\w]+)'", line)
             if m:
-                self.stage = m.group(1)
+                self.stage, self.sub = m.group(1), 0.0
+            m = re.match(r"\[orchestrator\] finished '([\w]+)'", line)
+            if m and m.group(1) == self.stage:
+                self.sub = 1.0
+            m = CLIP_PROGRESS_RE.match(line)
+            if m and m.group(1) == self.stage and int(m.group(3)) > 0:
+                # "(i/N)" is printed when clip i starts: i-1 clips are done
+                self.sub = max(self.sub, (int(m.group(2)) - 1) / int(m.group(3)))
             m = re.match(r"\[orchestrator\] stats: (.+)$", line)
             if m:
                 self.stats = m.group(1).strip()
@@ -290,6 +311,13 @@ def run_pipeline(payload: dict = Body(...)):
         raise HTTPException(400, f"Input folder not found: {folder!r}")
     if not PYTHON.exists():
         raise HTTPException(500, f"Missing interpreter: {PYTHON}")
+    length = str(payload.get("target_length") or "").strip().lower()
+    if length:  # Target Length picker: persisted so ai_director (and the next session) use it
+        if length not in TARGET_LENGTHS:
+            raise HTTPException(400, f"Unknown target_length: {length!r} "
+                                     f"(expected one of {', '.join(TARGET_LENGTHS)})")
+        if RUN.status != "running":  # never rewrite settings under a running job
+            update_settings({"ai_director": {"target_length": length}})
 
     cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--input", str(folder_path)]
     _start_process(cmd, mode, str(folder_path))
@@ -330,7 +358,7 @@ def _start_process(cmd, mode, folder=None):
         RUN.pipeline = (_read_or(MODES_DIR / f"{mode}.json", {}).get("pipeline", [])
                         if (MODES_DIR / f"{mode}.json").is_file() else [])
         # renderer-only jobs never print the orchestrator banner
-        RUN.stage = "renderer" if mode in ("rerender", "render_final") else None
+        RUN.reset_progress("renderer" if mode in ("rerender", "render_final") else None)
     RUN.append(f"[ui] $ {' '.join(cmd[1:3])} ...")
     threading.Thread(target=_pump, args=(proc,), daemon=True).start()
 
@@ -1831,7 +1859,8 @@ def reset_project(payload: dict = Body(default={})):
         PENDING_BATCH = False
         with RUN.lock:  # forget the previous run so the UI does not re-show its output/log
             RUN.status, RUN.mode, RUN.input_folder = "idle", None, None
-            RUN.started_at = RUN.finished_at = RUN.exit_code = RUN.stage = None
+            RUN.started_at = RUN.finished_at = RUN.exit_code = None
+            RUN.reset_progress()
             RUN.pipeline, RUN.cancelled = [], False
             RUN.stats = RUN.notice = None
             RUN.base += len(RUN.lines)
