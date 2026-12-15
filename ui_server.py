@@ -125,6 +125,7 @@ class RunState:
         self.step = None   # [i, N] of the current block's last "(i/N)" line
         self.cancelled = False
         self.stats = None   # "18 klip · 4.2 GB · 24 dk 15 sn ham video işlendi" (orchestrator)
+        self.unread = None  # files proxy_maker could not read
         self.notice = None  # quota stop / resume summary (media_tagger RESUME line)
         self.reason = None  # last "SomeError: ..." line: why a failed run stopped
 
@@ -178,6 +179,9 @@ class RunState:
             m = re.match(r"\[media_tagger\] RESUME: (.+)$", line)
             if m:
                 self.notice = m.group(1).strip()
+            m = re.match(r"\[proxy_maker\] NOTICE: (.+)$", line)
+            if m:
+                self.unread = m.group(1).strip()
             m = re.match(r"\[renderer\] ((?:WARNING: rendered without|FAILED): .+)$", line)
             if m:  # a degraded or failed render is said on screen, not only in the log
                 self.notice = m.group(1).strip()
@@ -215,7 +219,8 @@ class RunState:
                 "percent": self._percent(),
                 "output": _latest_output(self.mode) if self.status == "done" else None,
                 "project_stats": self.stats,
-                "notice": self.notice or (self.reason if self.status == "error" else None),
+                "notice": " · ".join(filter(None, (self.unread, self.notice or (
+                    self.reason if self.status == "error" else None)))) or None,
             }
 
 
@@ -488,7 +493,7 @@ def _start_process(cmd, mode, folder=None):
         RUN.lines = []
         RUN.base = 0
         if mode not in ("rerender", "render_final", "retry_ai"):  # partial jobs keep the project summary
-            RUN.stats = RUN.notice = RUN.reason = None
+            RUN.stats = RUN.unread = RUN.notice = RUN.reason = None
         # renderer-only jobs never print the orchestrator banner
         RUN.reset_progress("renderer" if mode in ("rerender", "render_final") else None)
     RUN.append(f"[ui] $ {' '.join(cmd[1:3])} ...")
@@ -2484,7 +2489,7 @@ def _forget_run():
         RUN.started_at = RUN.finished_at = RUN.exit_code = None
         RUN.reset_progress()
         RUN.cancelled = False
-        RUN.stats = RUN.notice = RUN.reason = None
+        RUN.stats = RUN.unread = RUN.notice = RUN.reason = None
         RUN.base += len(RUN.lines)
         RUN.lines = []
 

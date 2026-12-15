@@ -158,7 +158,7 @@ def run(settings, mode, input_dir, workspace, index):
           f"{_h264_encoder()}")
 
     total = len(files)
-    cache, seen = load_clip_cache(workspace), set()
+    cache, seen, unread = load_clip_cache(workspace), set(), []
     for i, src in enumerate(files, 1):
         src = src.resolve()
         step = f"({i}/{total})"  # parsed by the UI progress bar
@@ -170,6 +170,7 @@ def run(settings, mode, input_dir, workspace, index):
         sig = _sig(src)
         if sig is None:  # broken link, or removed since the folder was listed
             print(f"[proxy_maker] {step} unreadable, skipped: {src.name}")
+            unread.append(src.name)
             seen.discard(clip_id)  # its analysis goes back to the cache below
             continue
         old = entry.get("sig", sig)
@@ -187,6 +188,7 @@ def run(settings, mode, input_dir, workspace, index):
                 stale.unlink(missing_ok=True)
             if not _make_proxy(src, proxy, height, fps):
                 print(f"[proxy_maker] FAILED {src.name}, skipping")
+                unread.append(src.name)
                 seen.discard(clip_id)
                 continue
         else:
@@ -196,6 +198,7 @@ def run(settings, mode, input_dir, workspace, index):
             meta = _probe(src)
             if meta is None:
                 print(f"[proxy_maker] unreadable metadata for {src.name}, skipping")
+                unread.append(src.name)
                 seen.discard(clip_id)
                 continue
             entry["duration"], entry["width"], entry["height"] = meta
@@ -206,6 +209,10 @@ def run(settings, mode, input_dir, workspace, index):
         if cfg["auto_flag_bad_clips"]:
             (flags.add if entry["duration"] < cfg["min_clip_seconds"] else flags.discard)("too_short")
         entry["flags"] = sorted(flags)
+    if unread:  # (the UI shows this line)
+        more = f" +{len(unread) - 5}" if len(unread) > 5 else ""
+        print(f"[proxy_maker] NOTICE: could not read {len(unread)} file(s): "
+              f"{', '.join(unread[:5])}{more}")
     # clips of another folder, deleted files and clips that failed just now are not part of
     # this draft: out of the index, into the cache so their analysis is not lost
     stash_clips(workspace, {cid: index["clips"].pop(cid)

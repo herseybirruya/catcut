@@ -161,3 +161,20 @@ def test_the_constant_grid_fallback_is_not_remembered(tmp_path, monkeypatch):
     beat_detector._beats(song, tmp_path)
     beat_detector._beats(song, tmp_path)
     assert len(calls) == 2
+
+
+def test_files_that_cannot_be_read_are_said_on_screen(project, monkeypatch, capsys):
+    import ui_server
+    ws, raw, src, _ = project
+    (raw / "b.mov").write_bytes(b"cut short")
+    monkeypatch.setattr(proxy_maker, "_make_proxy", lambda s, dst, *a, **k:
+                        s.name == "a.mp4" and bool(dst.write_bytes(b"proxy")))
+    monkeypatch.setattr(proxy_maker, "_probe", lambda p: (5.0, 1920, 1080))
+    proxy_maker.run({}, {}, raw, ws, {"clips": {}})
+    run = ui_server.RunState()
+    for line in capsys.readouterr().out.splitlines():
+        run.append(line)
+    assert run.info()["notice"] == "could not read 1 file(s): b.mov"
+    run.append("[renderer] WARNING: rendered without: music in chapter 2")  # both are said
+    assert run.info()["notice"] == ("could not read 1 file(s): b.mov · "
+                                    "WARNING: rendered without: music in chapter 2")
