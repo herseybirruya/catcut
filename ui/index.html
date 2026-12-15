@@ -40,6 +40,16 @@
   header .sub { color: var(--muted); font-size: 0.8125rem; display: block; }
   svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
+  /* wide window: controls | progress, then player | scenes side by side, publish below */
+  @media (min-width: 1200px) {
+    main { max-width: 1400px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: auto auto 1fr; align-items: start; }
+    header, #pub-card { grid-column: 1 / -1; }
+    #run-card { grid-column: 1; grid-row: 2 / span 2; }
+    #progress-card { grid-column: 2; grid-row: 2; } #clips-card { grid-column: 2; grid-row: 3; }
+    #preview-card { grid-column: 1; grid-row: 4; } #scenes-card { grid-column: 2; grid-row: 4; }
+    #scenes { max-height: 640px; overflow-y: auto; padding-right: 6px; }
+    body.first-run #preview-card { grid-column: 1 / -1; }
+  }
   .card { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 24px; transition: box-shadow .4s, border-color .4s; }
   .card h2 { margin: 0 0 16px; font-size: 0.75rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
   .card.pulse, .final4k.pulse { animation: glow 1.8s ease-out; }
@@ -271,6 +281,7 @@
     .scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .scene .top { flex-wrap: wrap; } .nowbar .nb-ctl .ghost { flex: 1 1 auto; justify-content: center; }
     #scenes-drawer .dhint { display: none; }
   }
+  #scenes-drawer[open] .dhint { display: none; }
   .strip { display: flex; gap: 2px; height: 22px; }
   .strip i { flex: 1 1 0; min-width: 2px; border-radius: 3px; cursor: pointer; background: #4b3d58; opacity: .75; transition: opacity .12s, transform .12s; }
   .strip i.a_roll { background: var(--cherry); } .strip i.b_roll { background: #e9a15f; }
@@ -2094,6 +2105,11 @@ function setPlaying(id) {
   if (id === nowId) return;
   nowId = id;
   document.querySelectorAll("#scenes .scene").forEach(el => el.classList.toggle("playing", el.dataset.sid === id));
+  const box = $("scenes"), el = box.querySelector(".scene.playing");
+  if (el && box.scrollHeight > box.clientHeight + 1 && !box.matches(":hover")) {   // side-by-side list follows the video
+    const a = el.getBoundingClientRect(), b = box.getBoundingClientRect();
+    if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += a.top - b.top - 12;
+  }
 }
 function jumpScene(delta) {
   const v = curVideo(), list = nowScenes(); if (!v || !list.length) return;
@@ -3066,6 +3082,9 @@ document.querySelectorAll("#lang-seg button").forEach(b => b.addEventListener("c
 document.querySelectorAll("#fs-seg button").forEach(b => b.addEventListener("click", () => {
   FS = Number(b.dataset.fs); localStorage.setItem("avs.fs", String(FS)); applyStatic();
 }));
+
+// Beside the player (wide window) the scene list is open from the start.
+if (matchMedia("(min-width: 1200px)").matches) $("scenes-drawer").open = true;
 
 // ---- init ---------------------------------------------------------------
 (async function init() {
