@@ -677,12 +677,6 @@ def suggest_reels(workspace_dir, settings):
         notes.append(note + " Deterministic candidates used.")
         print(f"[reels_maker] AI suggestions failed ({reason}); deterministic fallback")
 
-    picked.sort(key=lambda c: (bool(c.get("broll_inside")), -c["score"]))
-    cands = _dedupe(picked, count)
-    if len(cands) < count:  # top up with deterministic windows that do not overlap
-        if picked:
-            notes.append(f"{count - len(cands)} candidate(s) topped up deterministically")
-        cands = _dedupe(cands + fallback, count)
     dst = ws / "outputs" / "reels_candidates.json"
     reels_dir = dst.parent / "reels"
     kept = []  # manual, hand-edited (UI saves mark cues_edited) or already rendered reels
@@ -698,11 +692,22 @@ def suggest_reels(workspace_dir, settings):
             shutil.copy2(dst, dst.with_suffix(".bak"))
             notes.append(f"{dst.name} could not be read - saved a copy as "
                          f"{dst.with_suffix('.bak').name}")
-    # a kept reel is not offered a second time under a new id
-    cands = [c for c in cands if not any(
-        _overlap(c["start_sec"], c["end_sec"], k.get("start_sec", 0), k.get("end_sec", 0))
-        > MAX_OVERLAP * min(c["end_sec"] - c["start_sec"],
-                            k.get("end_sec", 0) - k.get("start_sec", 0)) for k in kept)]
+    # a kept reel is not offered a second time under a new id: its window is taken out before
+    # the count is applied, so the free windows still fill the list
+    spans = [(k["start_sec"], k["end_sec"]) for k in kept
+             if k.get("end_sec", 0) > k.get("start_sec", 0)]
+    free = lambda c: not any(_overlap(c["start_sec"], c["end_sec"], a, b)
+                             > MAX_OVERLAP * min(c["end_sec"] - c["start_sec"], b - a)
+                             for a, b in spans)
+    picked, fallback = [c for c in picked if free(c)], [c for c in fallback if free(c)]
+    picked.sort(key=lambda c: (bool(c.get("broll_inside")), -c["score"]))
+    cands = _dedupe(picked, count)
+    if len(cands) < count:  # top up with deterministic windows that do not overlap
+        if picked:
+            notes.append(f"{count - len(cands)} candidate(s) topped up deterministically")
+        cands = _dedupe(cands + fallback, count)
+    if not cands and kept:
+        notes.append("no new candidate outside the reels you already kept")
     taken = {c.get("id") for c in kept}
     # never reuse an id that a kept candidate or a finished reel video already carries
     ids = (f"reel_{n:02d}" for n in range(1, 10000))
@@ -1212,7 +1217,9 @@ def render_reel(workspace_dir, start_sec, end_sec, output_name, framing=DEFAULT_
     for tmp, final in sidecars:
         try:
             tmp.replace(final)
-        except OSError as e:
+        except OSError as e:  # the old sidecar stays: do not present it as this render's
+            tmp.unlink(missing_ok=True)
+            subs["ass_path" if final.suffix == ".ass" else "srt_path"] = None
             warnings.append(f"could not update {final.name} ({e})")
     subs["burned"] = bool(ass_name)
     info = _probe(dst)

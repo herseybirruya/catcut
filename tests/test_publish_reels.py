@@ -355,3 +355,34 @@ def test_burned_subtitles_come_from_the_temporary_file(ws, monkeypatch):
                                   banner_text="Yeni başlık")
     assert res["ok"] and seen == [(True, True)]
     assert sorted(f.name for f in dst.parent.iterdir()) == ["reel_01.ass", "reel_01.mp4"]
+
+
+def test_kept_reels_do_not_use_up_the_new_suggestions(ws, monkeypatch):
+    monkeypatch.setattr(reels_maker, "_context", _fake_context(ws))
+    monkeypatch.setattr(reels_maker, "gemini_json", _no_ai)
+    monkeypatch.setattr(reels_maker, "_deterministic", lambda *a, **k: [
+        {**w, "start_sec": 100.0 * n, "end_sec": 100.0 * n + 30, "score": 80 - n}
+        for n, w in enumerate(_fake_windows() * 2)])
+    old = {"candidates": [{"id": f"reel_custom_0{n}", "source": "manual", "start_sec": 100.0 * n,
+                           "end_sec": 100.0 * n + 30} for n in range(3)]}
+    (ws / "outputs" / "reels_candidates.json").write_text(json.dumps(old), encoding="utf-8")
+    res = reels_maker.suggest_reels(ws, SETTINGS)
+    new = [c["start_sec"] for c in res["candidates"] if c["source"] == "fallback"]
+    assert new == [300.0, 400.0, 500.0]  # the free windows, not an empty list
+
+
+def test_sidecar_that_cannot_be_updated_is_reported_and_cleaned_up(ws, monkeypatch):
+    dst = _render_setup(ws, monkeypatch, rc=0)
+    monkeypatch.setattr(reels_maker, "subtitle_ffmpeg", lambda: None)
+    real = Path.replace
+
+    def replace(self, target):
+        if self.name.endswith(".part.ass"):
+            raise PermissionError("open in an editor")
+        return real(self, target)
+    monkeypatch.setattr(Path, "replace", replace)
+    res = reels_maker.render_reel(ws, 0, 30, "reel_01", burn_subtitles=False, settings={},
+                                  banner_text="Yeni başlık")
+    assert res["ok"] and res["subtitles"]["ass_path"] is None
+    assert any("reel_01.ass" in w for w in res["warnings"])
+    assert [f.name for f in dst.parent.iterdir()] == ["reel_01.mp4"]
