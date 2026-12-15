@@ -292,6 +292,12 @@ def _detect(track):
     return FALLBACK_BPM, [round(i * step, 3) for i in range(int(dur / step) + 1)], dur
 
 
+def _music_folder(settings):
+    """The local music folder; a relative path is taken from the project root, not the cwd."""
+    folder = Path(settings.get("audio", {}).get("music_folder") or "").expanduser()
+    return folder if folder.is_absolute() else ROOT / folder
+
+
 def run(settings, mode, input_dir, workspace, index):
     plan_path = Path(workspace) / "audio_plan.json"
     plan_path.unlink(missing_ok=True)
@@ -309,7 +315,7 @@ def run(settings, mode, input_dir, workspace, index):
     for path, attr in api:
         candidates[path] = ("jamendo", attr)
     if source != "api" or not api:  # "api" uses the local folder only as a fallback
-        folder = Path(settings.get("audio", {}).get("music_folder") or "").expanduser()
+        folder = _music_folder(settings)
         local = sorted(p for p in folder.glob("*") if p.is_file() and p.suffix.lower() in EXTS
                        and not p.name.startswith(".")) if folder.is_dir() else []
         for p in local:

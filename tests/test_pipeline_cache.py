@@ -77,3 +77,32 @@ def test_silent_clip_is_settled_without_loading_whisper(project, monkeypatch):
     saved = json.loads((ws / "media_index.json").read_text(encoding="utf-8"))
     assert saved["clips"][cid]["has_speech"] is False
     assert not list(ws.glob("*.tmp"))
+
+
+def test_gpu_failure_falls_back_to_cpu(monkeypatch):
+    built = []
+
+    class FakeModel:
+        def __init__(self, name, device, compute_type):
+            built.append(device)
+            self.device = device
+
+        def transcribe(self, src, **kw):
+            if self.device == "cuda":
+                raise RuntimeError("Library cublas64_12.dll is not found")
+            seg = type("S", (), {"start": 0.0, "end": 1.0, "text": "merhaba", "no_speech_prob": 0.0})
+            return [seg()], None
+
+    monkeypatch.setattr("platform.system", lambda: "Windows")
+    monkeypatch.setitem(sys.modules, "faster_whisper", type(sys)("faster_whisper"))
+    sys.modules["faster_whisper"].WhisperModel = FakeModel
+    monkeypatch.setitem(sys.modules, "ctranslate2", type(sys)("ctranslate2"))
+    sys.modules["ctranslate2"].get_cuda_device_count = lambda: 1
+    _label, transcribe = transcriber._engine({"whisper_model": "small", "language": "tr"})
+    assert transcribe("a.mp4")["segments"][0]["text"] == "merhaba"
+    assert transcribe("b.mp4")["segments"] and built == ["cuda", "cpu"]  # switched once, stays
+
+
+def test_relative_music_folder_is_resolved_from_the_project_root():
+    from blocks import beat_detector
+    assert beat_detector._music_folder({"audio": {"music_folder": "music"}}) == beat_detector.ROOT / "music"

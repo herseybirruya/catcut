@@ -60,11 +60,24 @@ def _engine(cfg):
     device, compute = ("cuda", "float16") if cuda else ("cpu", "int8")
     model = WhisperModel(cfg["whisper_model"], device=device, compute_type=compute)
 
-    def transcribe(src):
+    def _transcribe(src):
         segs, _info = model.transcribe(src, language=cfg["language"], word_timestamps=False,
                                        condition_on_previous_text=False)
         return {"segments": [{"start": s.start, "end": s.end, "text": s.text,
                               "no_speech_prob": s.no_speech_prob} for s in segs]}
+
+    def transcribe(src):
+        nonlocal model, device
+        try:
+            return _transcribe(src)
+        except Exception as e:
+            if device != "cuda":
+                raise
+            # a GPU without the CUDA runtime libraries fails on the first clip: use the CPU
+            print(f"[transcriber] GPU transcription failed ({e}); switching to CPU")
+            model, device = WhisperModel(cfg["whisper_model"], device="cpu",
+                                         compute_type="int8"), "cpu"
+            return _transcribe(src)
     return f"faster-whisper:{cfg['whisper_model']} ({device}/{compute})", transcribe
 
 
