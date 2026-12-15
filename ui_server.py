@@ -606,7 +606,7 @@ def _preview(clip, start, end):
     return text[:110] + ("…" if len(text) > 110 else "")
 
 
-COMEDY_EFFECTS = ("punch_in", "bw_dramatic", "voice_distort")
+COMEDY_EFFECTS = ("punch_in", "bw_dramatic", "voice_distort", "cat_walk")
 MEME_MIN_S, MEME_MAX_S = 0.5, 10.0
 MEME_REL = "assets/memes"
 

@@ -418,6 +418,9 @@
   .tcap { position: absolute; pointer-events: none; line-height: 1.2; font-weight: 800; color: #fff; overflow-wrap: anywhere; }
   .tcap.title { left: 8%; right: 8%; top: 12%; text-align: center; font-size: clamp(1rem, 4cqw, 2.2rem); text-shadow: 0 2px 8px #000, 0 0 2px #000; }
   .tcap.price { right: 4%; top: 6%; max-width: 60%; padding: .3em .7em; border-radius: .5em; background: var(--cherry); font-size: clamp(.8rem, 2.6cqw, 1.4rem); }
+  .tcat { position: absolute; margin: 0; bottom: 0; left: 0; width: 16%; height: auto; animation: cat-cross 5s linear infinite; } .fx-cat .tcat { display: block; }
+  .tcat.pcat svg { width: 100%; height: auto; transform: none; }
+  @keyframes cat-cross { from { left: -17%; } to { left: 101%; } }
   .tvwrap { container-type: inline-size; }
   .tvwrap #tvideo { transition: transform .15s ease, filter .15s ease; transform-origin: center center; border-radius: 0; }
   .tvwrap.fx-punch #tvideo { transform: scale(1.2); }
@@ -783,7 +786,7 @@
   <div class="mbox">
     <div class="mhead"><b id="ttitle"></b><button class="star-btn" id="t-star"></button><button class="ghost" id="tclose" data-i="close"></button></div>
     <div class="ttop">
-    <div class="tvwrap" id="tvwrap"><video id="tvideo" playsinline preload="metadata"></video><div class="tcap" id="t-cap-prev" aria-hidden="true"></div></div>
+    <div class="tvwrap" id="tvwrap"><video id="tvideo" playsinline preload="metadata"></video><div class="tcap" id="t-cap-prev" aria-hidden="true"></div><div class="pcat walk tcat" aria-hidden="true"></div></div>
     <div id="tbarwrap">
       <div id="tbar" data-i-title="t_bar_t">
         <div class="z z1"><span></span></div><div class="z z2"><span id="t-zmain"></span><i class="cutband"></i></div><div class="z z3"><span></span></div>
@@ -1082,7 +1085,8 @@ const L = {
   t_rm: ["Kaldır", "Remove"], t_rm_all: ["Tüm B-Roll'leri Kaldır", "Remove All B-Rolls"], t_ov_none: ["Tüm B-Roll'ler kaldırılacak.", "All B-rolls will be removed."],
   ov_title: ["B-Roll Önizleme", "B-Roll Preview"],
   fx_h: ["D) 🎭 Komedi Efektleri", "D) 🎭 Comedy Effects"],
-  fx_punch_in: ["🔍 1.2× Punch-in", "🔍 1.2× Punch-in"], fx_bw_dramatic: ["🎬 Siyah-Beyaz", "🎬 Black & White"], fx_voice_distort: ["🎙️ Komik Ses", "🎙️ Funny Voice"],
+  fx_punch_in: ["🔍 1.2× Punch-in", "🔍 1.2× Punch-in"], fx_bw_dramatic: ["🎬 Siyah-Beyaz", "🎬 Black & White"], fx_voice_distort: ["🎙️ Komik Ses", "🎙️ Funny Voice"], fx_cat_walk: ["🐈‍⬛ Kedi Geçişi", "🐈‍⬛ Cat Walks By"],
+  fx_cat_walk_t: ["CatCut'ın kara kedisi ekranın altından yürüyüp geçer", "CatCut's black cat walks across the bottom of the picture"],
   fx_punch_in_t: ["Sahneyi ortadan %20 yakınlaştırır", "Zooms the scene 20% into the centre"], fx_bw_dramatic_t: ["Siyah-beyaz, yüksek kontrast", "High-contrast black & white"], fx_voice_distort_t: ["Sesi komik şekilde bozar", "Distorts the voice comically"],
   priv_badge: ["🛡️ Gizlilik", "🛡️ Privacy"],
   priv_t: ["Etiket: {0}. Yayınlamadan önce YouTube Studio'nun yerleşik bulanıklaştırma aracıyla (Düzenleyici → Bulanıklaştır) yüzü/plakayı gizlemeyi düşün.", "Tag: {0}. Before publishing, consider hiding the face/plate with YouTube Studio's built-in blur tool (Editor → Blur)."],
@@ -2677,7 +2681,7 @@ function closeTune() {
   v.pause(); v.muted = false; v.removeAttribute("src"); v.load(); T = null;
   if (fxAudio) { fxAudio.pause(); fxAudio = null; }
   stopMemeAudio();
-  $("tvwrap").classList.remove("fx-punch", "fx-bw");
+  $("tvwrap").classList.remove("fx-punch", "fx-bw", "fx-cat");
   $("tune").classList.remove("open");
 }
 function tClamp() {
@@ -2774,7 +2778,7 @@ async function addPrice(ci, si, sc, btn) {
   } catch (e) { errToast(e); btn.disabled = false; }
 }
 // ---- comedy effects & meme cutaway (Fine-Tune) ----
-const FX = ["punch_in", "bw_dramatic", "voice_distort"], FX_ICON = { punch_in: "🔍", bw_dramatic: "🎬", voice_distort: "🎙️" };
+const FX = ["punch_in", "bw_dramatic", "voice_distort", "cat_walk"], FX_ICON = { cat_walk: "🐈‍⬛", punch_in: "🔍", bw_dramatic: "🎬", voice_distort: "🎙️" };
 let memeList = null, memeErr = "", memeBusy = false, memeCap = 3, imageMemeSec = 2.5;
 const PRIV_TAGS = ["child_visible", "plate_visible"];
 function privBadge(tags) {
@@ -2850,7 +2854,9 @@ function applyFxPreview() {
   const w = $("tvwrap"); if (!w || !T) return;
   w.classList.toggle("fx-punch", T.effects.includes("punch_in"));
   w.classList.toggle("fx-bw", T.effects.includes("bw_dramatic"));
+  w.classList.toggle("fx-cat", T.effects.includes("cat_walk"));
 }
+document.querySelector(".tcat").append($("pcat").firstElementChild.cloneNode(true));   // same drawing as on the progress bar
 let fxAudio = null, fxPrevBusy = false;
 async function fxPreviewVoice() {
   if (!T || fxPrevBusy) return;
