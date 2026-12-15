@@ -179,3 +179,5 @@ def test_draft_for_another_folder_leaves_no_cross_project_undo(ws, tmp_path):
     r = client.post("/api/run", json={"mode": "cinematic_vlog", "input_folder": str(new)})
     assert r.status_code == 200, r.text
     assert not ui_server.EDIT_PLAN_BAK.exists()  # Undo would render clips the index no longer has
+    kept = list((ws / "archive").glob("trip_a_*/edit_plan.json"))  # ...but the cut is not lost
+    assert len(kept) == 1 and "cut of trip a" in kept[0].read_text(encoding="utf-8")

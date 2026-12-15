@@ -384,7 +384,11 @@ def run_pipeline(payload: dict = Body(...)):
         # after a restart `last` is only the common parent of the indexed clips, so a folder
         # above or below it still counts as the same project
         if last and last != new and last not in new.parents and new not in last.parents:
-            # another folder: its clips leave the index, so its plan must not come back via Undo
+            # another folder: its clips leave the index, so its plan must not come back via
+            # Undo. The cut itself is kept in the archive.
+            kept = _new_archive_dir()
+            kept.mkdir(parents=True)
+            shutil.copy2(EDIT_PLAN, kept / EDIT_PLAN.name)
             EDIT_PLAN_BAK.unlink(missing_ok=True)
         else:
             shutil.copyfile(EDIT_PLAN, EDIT_PLAN_BAK)   # ai_director overwrites the plan: Undo -> this cut
