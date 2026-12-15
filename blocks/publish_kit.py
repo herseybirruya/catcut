@@ -16,11 +16,15 @@ Source video: final_4k.mp4 when it matches the edit plan (crisper frames), else 
 - Thumbnails (0 tokens): each mid-scene candidate window (starred Key Shots first, cut/fade
   edges and bumpers excluded) is sampled at 3-4 nearby frames (+-1.5 s); the sharpest,
   best-exposed non-transition frame wins, and the best 4-5 are exported as 1920x1080 JPGs.
-- `capture_thumbnail_frame(ws, t)`: exact 16:9 frame at any paused timestamp (final_4k.mp4,
-  fallback final_draft.mp4) -> thumbnails/capture_<ms>.jpg, appended to publish_kit.json.
+- `capture_thumbnail_frame(ws, t)`: exact 16:9 frame at any paused timestamp (same video
+  choice as the kit: final_4k.mp4 when it matches the edit plan, else final_draft.mp4) ->
+  thumbnails/capture_<ms>.jpg, appended to publish_kit.json.
 - `design_thumbnail(ws, frame, text, mode)`: "ai_design" (Gemini image editing, falls back
   to local styling with a fallback_note), "local_styled" (Pillow: contrast/colour boost,
-  vignette, bold outlined Turkish-safe text, 0 tokens) or "raw" -> thumbnails/designed_<stem>.jpg.
+  vignette, bold outlined Turkish-safe text, 0 tokens) or "raw" -> thumbnails/designed_<stem>.jpg
+  (a fallback never overwrites an existing design: it goes to designed_<stem>_local.jpg).
+- Regenerating moves the previous thumb_* frames and their designs to thumbnails/archive/<time>/
+  only after the new frames exist.
 
 Shared helpers (timeline, transcripts, channel DNA, Gemini JSON call) are reused by
 blocks/reels_maker.py.
@@ -159,11 +163,11 @@ def primary_language(settings):
 
 
 def ffprobe_duration(path):
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                          "-of", "csv=p=0", str(path)], capture_output=True, encoding="utf-8", errors="replace").stdout
     try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
+                              "-of", "csv=p=0", str(path)], capture_output=True, encoding="utf-8", errors="replace").stdout
         return float(out.strip())
-    except ValueError:
+    except (FileNotFoundError, ValueError):  # no ffprobe on PATH: callers add a note
         return None
 
 
@@ -188,8 +192,14 @@ def build_timeline(plan, settings):
     """Every rendered scene with its exact [t0, t1) in final_draft.mp4.
 
     Mirrors renderer.py: bumpers that are disabled / have no file are left out, each scene
-    lasts round(length * fps) / fps seconds, chapters are concatenated back to back."""
+    lasts round(length * fps) / fps seconds, chapters are concatenated back to back. A video
+    meme cutaway (meme_after / meme_insert) adds its own role "meme" entry after its scene;
+    image and sound-effect memes add no time."""
+    from blocks import renderer
     fps = int(settings.get("renderer", {}).get("fps", 30) or 30)
+    rcfg = settings.get("renderer", {}) or {}
+    meme_cap = renderer._pos(rcfg.get("meme_max_sec"), renderer.MEME_MAX_S)
+    image_sec = renderer._pos(rcfg.get("image_meme_sec"), renderer.IMAGE_MEME_S)
     off = {b for b in BUMPERS
            if not settings.get(b, {}).get("enabled") or _bumper_file(b, settings) is None}
     timeline, t = [], 0.0
@@ -213,6 +223,17 @@ def build_timeline(plan, settings):
                 "key_shot": s.get("key_shot"), "muted": bool(s.get("mute_original_audio")),
                 "overlays": overlays})
             t += length
+            meme = renderer._scene_meme(s, meme_cap, image_sec)
+            if meme and not renderer._is_image(meme[0]) and not renderer._is_audio(meme[0]):
+                full = ffprobe_duration(meme[0])  # same length rule as renderer._render_meme
+                mlen = max(1, round((min(full, meme[1]) if full else meme[1]) * fps)) / fps
+                timeline.append({
+                    "scene_id": f"{s['scene_id']}_meme", "chapter_id": ch["chapter_id"],
+                    "chapter_title": ch.get("title", ""), "clip_id": meme[0].name,
+                    "role": "meme", "src_start": 0.0, "src_end": mlen, "t0": t,
+                    "t1": t + mlen, "tags": [], "key_shot": None, "muted": False,
+                    "overlays": []})
+                t += mlen
     return timeline
 
 
@@ -372,6 +393,9 @@ def kit_video(workspace, timeline=None):
     plan_end = timeline[-1]["t1"] if timeline else None
     if final4k.is_file():
         d = ffprobe_duration(final4k)
+        if d is None and draft.is_file():
+            return draft, ["final_4k.mp4 could not be read (half-finished render, or ffprobe "
+                           "missing) - used final_draft.mp4 instead"]
         if plan_end is None or (d and abs(d - plan_end) <= 1.0) or not draft.is_file():
             return final4k, []
         return draft, [f"final_4k.mp4 ({d:.1f}s) does not match edit_plan.json "
@@ -565,15 +589,23 @@ def pick_thumbnails(video, timeline, out_dir, key_clips, count=5):
                 continue
             picks.append(r)
     out_dir.mkdir(parents=True, exist_ok=True)
-    for old in out_dir.glob("thumb_*.jpg"):
-        old.unlink(missing_ok=True)
-    for old in out_dir.glob("designed_thumb_*.jpg"):  # designs of the replaced frames
-        old.unlink(missing_ok=True)
+    # new frames under temporary names first: the old ones stay until a replacement exists
+    made = []
+    for p in sorted(picks, key=lambda r: -r["score"]):
+        tmp = out_dir / f"new_thumb_{len(made) + 1:02d}.jpg"
+        if _export_frame(video, p["time_sec"], tmp):
+            made.append((tmp, p))
+    if not made:
+        return []
+    archive = out_dir / "archive" / datetime.now().strftime("%Y%m%d-%H%M%S")
+    for old in [*out_dir.glob("thumb_*.jpg"), *out_dir.glob("designed_thumb_*.jpg")]:
+        archive.mkdir(parents=True, exist_ok=True)  # designs of the replaced frames too
+        old.replace(archive / old.name)
     done = []
-    for n, p in enumerate(sorted(picks, key=lambda r: -r["score"]), 1):
+    for n, (tmp, p) in enumerate(made, 1):
         dst = out_dir / f"thumb_{n:02d}.jpg"
-        if _export_frame(video, p["time_sec"], dst):
-            done.append({"path": str(dst), "source": Path(video).name, **p})
+        tmp.replace(dst)
+        done.append({"path": str(dst), "source": Path(video).name, **p})
     return done
 
 
@@ -609,13 +641,18 @@ def _update_kit(workspace_dir, fn):
 
 def capture_thumbnail_frame(workspace_dir, timestamp_sec, settings=None):
     """Grab an exact 16:9 1920x1080 frame at `timestamp_sec` (the moment the user paused on)
-    from final_4k.mp4 (fallback final_draft.mp4) into outputs/thumbnails/capture_<ms>.jpg and
+    from kit_video()'s choice (final_4k.mp4 only when it matches the plan) into outputs/thumbnails/capture_<ms>.jpg and
     append it to publish_kit.json["thumbnails"]. Returns {"ok", "path", "name", ...} or
     {"ok": False, "error"} - never raises for user-facing problems."""
     ws = Path(workspace_dir)
     out = ws / "outputs"
     src = next((p for p in (out / "final_4k.mp4", out / "final_draft.mp4") if p.is_file()), None)
-    if src is None:
+    try:  # a final_4k.mp4 of an older edit would capture a different scene than the draft shows
+        plan, _, _ = load_inputs(ws)
+        src, _ = kit_video(ws, build_timeline(plan, settings or load_settings()))
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    if src is None or not src.is_file():
         return {"ok": False, "error": "neither final_4k.mp4 nor final_draft.mp4 found - render "
                                       "the video first"}
     if not shutil.which("ffmpeg"):
@@ -931,6 +968,8 @@ def design_thumbnail(workspace_dir, frame_filename, overlay_text, mode=None, set
                         "later." if "quota" in reason else "Try again later.")
                 note = f"AI design unavailable ({reason}). {hint} Used local styling instead."
                 used = "local_styled"
+                if dst.is_file():  # never overwrite the previous (paid) design with the fallback
+                    dst = thumbs / f"designed_{stem}_local.jpg"
                 print(f"[publish_kit] AI thumbnail design failed ({reason}); local fallback")
         if used == "local_styled":
             _, _, font = style_thumbnail_local(src, dst, text, lang,
@@ -1085,14 +1124,16 @@ def _fix_banned(settings, bad, lang, titles, body, thumb_texts):
     return titles, body, thumb_texts
 
 
-def _preserved_thumbs(out_dir):
-    """Custom captures (and their designs) from the previous kit that still exist."""
+def _preserved_thumbs(out_dir, keep_auto=False):
+    """Custom captures (and their designs) from the previous kit that still exist;
+    keep_auto: also the auto-picked frames (when no new ones replaced them)."""
     try:
         old = json.loads((out_dir / "publish_kit.json").read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return [], []
     keep = lambda d: Path(str(d.get("path", ""))).is_file()
-    caps = [t for t in old.get("thumbnails") or [] if t.get("kind") == "custom" and keep(t)]
+    caps = [t for t in old.get("thumbnails") or []
+            if (keep_auto or t.get("kind") == "custom") and keep(t)]
     names = {Path(t["path"]).name for t in caps}
     designs = [d for d in old.get("designed_thumbnails") or []
                if d.get("source_frame") in names and keep(d)]
@@ -1110,6 +1151,9 @@ def generate_publish_kit(workspace_dir, settings, channel_dna_path=None):
     out_dir = ws / "outputs"
     out_dir.mkdir(parents=True, exist_ok=True)
     notes = []
+    if not shutil.which("ffprobe"):
+        notes.append("ffprobe not found on PATH - video lengths could not be checked; install "
+                     "FFmpeg with ffprobe")
 
     timeline = build_timeline(plan, settings)
     final, vnotes = kit_video(ws, timeline)
@@ -1123,7 +1167,6 @@ def generate_publish_kit(workspace_dir, settings, channel_dna_path=None):
 
     # thumbnails (0 tokens)
     thumbs = []
-    caps, designs = _preserved_thumbs(out_dir)
     if not final.is_file():
         notes.append("neither final_4k.mp4 nor final_draft.mp4 found - render the video to "
                      "get thumbnails")
@@ -1137,8 +1180,12 @@ def generate_publish_kit(workspace_dir, settings, channel_dna_path=None):
         except (OSError, ValueError, AttributeError):
             pass
         t0 = time.time()
+        had_designs = any((out_dir / "thumbnails").glob("designed_thumb_*.jpg"))
         thumbs = pick_thumbnails(final, timeline, out_dir / "thumbnails", key_clips,
                                  cfg["thumbnail_count"])
+        if thumbs and had_designs:
+            notes.append("designed thumbnails of the previous frames were moved to "
+                         "outputs/thumbnails/archive/")
         print(f"[publish_kit] {len(thumbs)} thumbnail candidate(s) from {final.name} in "
               f"{time.time() - t0:.0f}s -> {out_dir / 'thumbnails'}")
         if len(thumbs) < 4:
@@ -1202,6 +1249,8 @@ def generate_publish_kit(workspace_dir, settings, channel_dna_path=None):
         notes.append(f"only {len(tags)} tag(s) available (target 15-20)")
     print(f"[publish_kit] {len(chapters)} chapter(s): "
           + " | ".join(f"{c['timestamp']} {c['title']}" for c in chapters))
+    # read late: keeps frames captured / designed while the kit was being built
+    caps, designs = _preserved_thumbs(out_dir, keep_auto=not thumbs)
 
     kit = {
         "status": status,
@@ -1225,7 +1274,9 @@ def generate_publish_kit(workspace_dir, settings, channel_dna_path=None):
         "notes": notes,
     }
     dst = out_dir / "publish_kit.json"
-    dst.write_text(json.dumps(kit, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp = dst.with_suffix(".tmp")
+    tmp.write_text(json.dumps(kit, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(dst)
     print(f"[publish_kit] saved {dst} (status: {status})")
     for n in notes:
         print(f"[publish_kit] note: {n}")

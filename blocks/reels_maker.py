@@ -19,7 +19,8 @@ Post-render tool, two stages:
    candidate is post-processed - edges trimmed, windows with B-roll inside re-fitted into the
    B-roll-free stretch holding the hook, else kept with `broll_inside` for a UI warning.
    Speech-over-B-roll cutaways are untouched. Manual candidates (source "manual", added by the
-   UI's In/Out marker) survive a re-suggest. `clean_reel_window()` applies the same edge trim to
+   UI's In/Out marker), hand-edited ones and ones with a rendered reels/<id>.mp4 survive a
+   re-suggest with their ids; new candidates take reel_NN ids that are still free. `clean_reel_window()` applies the same edge trim to
    manual ranges and at render time.
 2. `render_reel(workspace_dir, start_sec, end_sec, output_name, framing, burn_subtitles,
    settings, quality, custom_cues, banner_text, banner_duration)` - two tiers:
@@ -490,7 +491,7 @@ def _lines_for_llm(timeline, speech, lo, hi, mark_broll=False):
 def _is_standalone_broll(sc):
     """A body scene nobody speaks in: a b_roll scene (music bed) or a muted a_roll. Speech over
     B-roll (cutaway overlays on an a_roll scene) never counts - those keep viewers watching."""
-    if sc.get("role") in ("intro", "outro"):
+    if sc.get("role") in ("intro", "outro", "meme"):  # a meme cutaway has its own audio
         return False
     return sc.get("role") != "a_roll" or bool(sc.get("muted"))
 
@@ -619,6 +620,9 @@ def suggest_reels(workspace_dir, settings):
     notes = sync_notes(timeline, final, duration)
     if not final.is_file():
         notes.append("final_draft.mp4 not found - render the draft before rendering reels")
+    if not shutil.which("ffprobe"):
+        notes.append("ffprobe not found on PATH - video length could not be checked; install "
+                     "FFmpeg with ffprobe")
     topics = _topic_words(settings)
     skip_broll = bool(cfg.get("skip_standalone_broll", True))
     fallback = _deterministic(speech, timeline, cfg, lo, hi, topics)
@@ -679,14 +683,33 @@ def suggest_reels(workspace_dir, settings):
         if picked:
             notes.append(f"{count - len(cands)} candidate(s) topped up deterministically")
         cands = _dedupe(cands + fallback, count)
+    dst = ws / "outputs" / "reels_candidates.json"
+    reels_dir = dst.parent / "reels"
+    kept = []  # manual, hand-edited (UI saves mark cues_edited) or already rendered reels
+    try:
+        old = json.loads(dst.read_text(encoding="utf-8"))
+        for c in old.get("candidates", []):
+            if c.get("source") == "manual" or c.get("cues_edited") or "framing" in c \
+                    or (reels_dir / f"{c.get('id')}.mp4").is_file():
+                c.setdefault("created_at", old.get("generated_at"))  # keeps its render visible
+                kept.append(c)
+    except (OSError, ValueError, AttributeError):
+        if dst.is_file():  # unreadable old list: keep a copy instead of silently replacing it
+            shutil.copy2(dst, dst.with_suffix(".bak"))
+            notes.append(f"{dst.name} could not be read - saved a copy as "
+                         f"{dst.with_suffix('.bak').name}")
+    taken = {c.get("id") for c in kept}
+    # never reuse an id that a kept candidate or a finished reel video already carries
+    ids = (f"reel_{n:02d}" for n in range(1, 10000))
+    ids = (i for i in ids if i not in taken and not (reels_dir / f"{i}.mp4").is_file())
     out = []
-    for n, c in enumerate(cands, 1):
+    for c in cands:
         a, b = c["start_sec"], c["end_sec"]
         opener = c["segs"][0]["text"].strip()  # what the viewer actually hears first
         ai_hook = (c.get("hook") or "").strip()
         title = (c.get("title") or "").strip()
         row = {
-            "id": f"reel_{n:02d}", "title": title,
+            "id": next(ids), "title": title,
             "hook_banner": fallback_hook_banner({**c, "title": title, "hook": opener}),
             "hook": opener, "reason": (c.get("reason") or "").strip(),
             "score": c["score"], "vibe_tags": _vibe_tags(c.get("vibe_tags"), c["segs"],
@@ -710,22 +733,17 @@ def suggest_reels(workspace_dir, settings):
             notes.append(f"{row['id']}: standalone music-only B-roll inside at "
                          + ", ".join(f"{fmt_ts(x)}-{fmt_ts(y)}" for x, y in c["broll_inside"]))
         out.append(row)
-    dst = ws / "outputs" / "reels_candidates.json"
-    manual = []  # the user's own marked reels survive a re-suggest
-    try:
-        old = json.loads(dst.read_text(encoding="utf-8"))
-        manual = [c for c in old.get("candidates", []) if c.get("source") == "manual"]
-    except (OSError, ValueError, AttributeError):
-        pass
     result = {"status": status, "model": model,
               "generated_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
               "language": lang, "video": {"path": str(final), "duration_sec": duration},
               "usable_range_sec": [round(lo, 2), round(hi, 2)],
-              "candidates": out + manual, "notes": notes}
+              "candidates": out + kept, "notes": notes}
     dst.parent.mkdir(parents=True, exist_ok=True)
-    dst.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp = dst.with_suffix(".tmp")
+    tmp.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+    tmp.replace(dst)
     print(f"[reels_maker] {len(out)} candidate(s) saved to {dst} (status: {status})"
-          + (f", {len(manual)} manual kept" if manual else ""))
+          + (f", {len(kept)} manual / edited / rendered kept" if kept else ""))
     for n in notes:
         print(f"[reels_maker] note: {n}")
     result["path"] = str(dst)
@@ -1009,6 +1027,10 @@ def reel_source(workspace_dir, quality="final"):
     if final.is_file():
         if draft.is_file():
             da, fa = ffprobe_duration(draft), ffprobe_duration(final)
+            if fa is None:
+                notes.append(f"{FINAL_VIDEO} could not be read (half-finished render, or "
+                             f"ffprobe missing) - sliced from {DRAFT_VIDEO} instead")
+                return draft, notes
             if da and fa and abs(da - fa) > 0.5:
                 notes.append(f"{FINAL_VIDEO} ({fa:.1f}s) and {DRAFT_VIDEO} ({da:.1f}s) differ in "
                              f"length - re-render the outdated one so reel timestamps match")
@@ -1148,6 +1170,8 @@ def render_reel(workspace_dir, start_sec, end_sec, output_name, framing=DEFAULT_
     graph = lambda ass_file: _graph(framing, ass_file, ow, oh,
                                     "bilinear" if preview else "lanczos")
 
+    part = dst.with_name(f"{dst.stem}.part.mp4")  # the previous good reel stays until success
+
     def encode(ass_file):
         # cwd = reels folder, so the .ass is referenced by a bare (escape-free) file name
         cmd = [ffmpeg if ass_file else "ffmpeg", "-y", "-v", "error",
@@ -1158,16 +1182,23 @@ def render_reel(workspace_dir, start_sec, end_sec, output_name, framing=DEFAULT_
                       f"d={fade:.3f}",
                "-r", str(FPS), "-fps_mode", "cfr", *_vcodec(quality),
                *(PREVIEW_AAC if preview else AAC),
-               "-movflags", "+faststart", "-map_metadata", "-1", str(dst)]
+               "-movflags", "+faststart", "-map_metadata", "-1", str(part)]
         r = subprocess.run(cmd, cwd=str(out_dir), capture_output=True, encoding="utf-8", errors="replace")
-        return r.returncode == 0 and dst.is_file(), (r.stderr.strip().splitlines() or ["?"])[-1]
+        return r.returncode == 0 and part.is_file(), (r.stderr.strip().splitlines() or ["?"])[-1]
 
     ok, err = encode(ass_name)
     if not ok and ass_name:  # libass present but failed (e.g. fonts): retry without text
         warnings.append(f"subtitle burn-in failed ({err}); rendered without subtitles")
         ass_name = None
         ok, err = encode(None)
+    if ok:
+        try:
+            part.replace(dst)
+        except OSError as e:  # e.g. Windows: the old reel is open in the player
+            part.unlink(missing_ok=True)
+            return fail(f"could not replace {dst.name}, the previous reel is kept ({e})")
     if not ok:
+        part.unlink(missing_ok=True)
         return fail(f"FFmpeg render failed: {err}")
     subs["burned"] = bool(ass_name)
     info = _probe(dst)

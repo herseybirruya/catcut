@@ -1,0 +1,317 @@
+"""Publish kit + reels: regenerating never silently destroys finished work, files are written
+atomically and timelines match the render. No FFmpeg / ffprobe / Gemini needed: the module's
+own probe / encode / AI helpers are stubbed."""
+import json
+import pathlib
+import sys
+from pathlib import Path
+from types import SimpleNamespace
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from blocks import publish_kit, reels_maker  # noqa: E402
+
+SETTINGS = {"general": {"language": "tr"}, "renderer": {"fps": 30}}
+
+
+def _scene(sid, clip, start, end, role="a_roll", **kw):
+    return {"scene_id": sid, "clip_id": clip, "role": role, "start": start, "end": end,
+            "tags": [], **kw}
+
+
+def _plan(*scenes):
+    return {"chapters": [{"chapter_id": 1, "title": "Giriş", "scenes": list(scenes)}]}
+
+
+@pytest.fixture
+def ws(tmp_path):
+    w = tmp_path / "workspace"
+    (w / "outputs" / "reels").mkdir(parents=True)
+    (w / "outputs" / "thumbnails").mkdir(parents=True)
+    return w
+
+
+def _no_ai(*a, **k):
+    raise RuntimeError("GEMINI_API_KEY missing")
+
+
+def _guard_writes(monkeypatch, name):
+    """Record every write_text target; a direct write onto `name` is torn halfway."""
+    seen, real = [], pathlib.Path.write_text
+
+    def write_text(self, data, *a, **k):
+        seen.append(self.name)
+        if self.name == name:
+            real(self, data[:10], *a, **k)
+            raise OSError("disk full")
+        return real(self, data, *a, **k)
+    monkeypatch.setattr(pathlib.Path, "write_text", write_text)
+    return seen
+
+
+# ---------------------------------------------------------------- yayin-reels-1 -----------
+def test_video_meme_advances_the_timeline_like_the_renderer(tmp_path, monkeypatch):
+    clip, img, sfx = tmp_path / "boom.mp4", tmp_path / "cat.png", tmp_path / "boom.mp3"
+    for f in (clip, img, sfx):
+        f.write_bytes(b"x")
+    monkeypatch.setattr(publish_kit, "ffprobe_duration", lambda p: 5.0)  # capped at 3.0 s
+    plan = _plan(_scene("s1", "a", 0, 10, meme_after={"file": str(clip)}),
+                 _scene("s2", "a", 10, 20, meme_after=str(img)),
+                 _scene("s3", "a", 20, 30, meme_insert=str(sfx)),
+                 _scene("s4", "a", 30, 40))
+    tl = publish_kit.build_timeline(plan, SETTINGS)
+    t0 = {sc["scene_id"]: sc["t0"] for sc in tl}
+    assert t0["s2"] == pytest.approx(13.0)  # 10 s scene + 3 s video meme cutaway
+    assert t0["s3"] == pytest.approx(23.0)  # image meme is an overlay: no extra time
+    assert t0["s4"] == pytest.approx(33.0)  # sound-effect meme is mixed in: no extra time
+    meme = next(sc for sc in tl if sc["role"] == "meme")
+    assert meme["scene_id"] != "s1" and meme["chapter_id"] == 1
+    assert not reels_maker._is_standalone_broll(meme)  # reels keep memes, no B-roll warning
+
+
+# ---------------------------------------------------------------- yayin-reels-2/-7/-8 ------
+def _fake_context(ws):
+    seg = {"t0": 1.0, "t1": 20.0, "text": "Bu fiyat inanılmaz pahalı arkadaşlar.",
+           "scene_id": "s1", "chapter_id": 1, "clip_id": "a"}
+    tl = [{"scene_id": "s1", "chapter_id": 1, "chapter_title": "", "clip_id": "a",
+           "role": "a_roll", "src_start": 0, "src_end": 300, "t0": 0.0, "t1": 300.0,
+           "tags": [], "key_shot": None, "muted": False, "overlays": []}]
+    return lambda *a: (tl, [seg], ws / "outputs" / "final_draft.mp4", 0.0, 300.0)
+
+
+def _fake_windows(*a, **k):
+    return [{"title": f"Kesit {n}", "hook": "Bu fiyat", "reason": "", "score": 80 - n,
+             "start_sec": 100.0 * n, "end_sec": 100.0 * n + 30, "source": "fallback",
+             "segs": [{"t0": 100.0 * n, "t1": 100.0 * n + 30, "text": "Bu fiyat inanılmaz.",
+                       "scene_id": "s1"}]} for n in range(3)]
+
+
+def test_resuggest_keeps_finished_and_edited_reels(ws, monkeypatch):
+    monkeypatch.setattr(reels_maker, "_context", _fake_context(ws))
+    monkeypatch.setattr(reels_maker, "_deterministic", _fake_windows)
+    monkeypatch.setattr(reels_maker, "gemini_json", _no_ai)
+    old_at = "2026-01-01T10:00:00+00:00"
+    cues = [{"start": 0.0, "end": 1.0, "text": "Phuket'te elle düzeltildi"}]
+    old = {"generated_at": old_at, "candidates": [
+        {"id": "reel_01", "source": "ai", "start_sec": 1, "end_sec": 30, "cues_edited": True,
+         "subtitle_cues": cues, "hook_banner": "Elle yazılmış başlık"},
+        {"id": "reel_02", "source": "ai", "start_sec": 40, "end_sec": 70, "cues_edited": False},
+        {"id": "reel_03", "source": "ai", "start_sec": 80, "end_sec": 110, "cues_edited": False},
+        {"id": "reel_custom_01", "source": "manual", "start_sec": 5, "end_sec": 20,
+         "created_at": old_at}]}
+    out = ws / "outputs"
+    (out / "reels_candidates.json").write_text(json.dumps(old), encoding="utf-8")
+    (out / "reels" / "reel_02.mp4").write_bytes(b"finished reel, not yet posted")
+    (out / "reels" / "reel_04.mp4").write_bytes(b"older finished reel")
+
+    seen = _guard_writes(monkeypatch, "reels_candidates.json")
+    res = reels_maker.suggest_reels(ws, SETTINGS)
+
+    assert "reels_candidates.json" not in seen  # written via tmp + replace
+    data = json.loads((out / "reels_candidates.json").read_text(encoding="utf-8"))
+    by_id = {c["id"]: c for c in data["candidates"]}
+    assert by_id["reel_01"]["subtitle_cues"] == cues  # hand edits survive
+    assert by_id["reel_01"]["hook_banner"] == "Elle yazılmış başlık"
+    assert by_id["reel_02"]["created_at"] == old_at  # final video stays visible in the UI
+    assert "reel_custom_01" in by_id
+    new = [c["id"] for c in res["candidates"] if c["source"] == "fallback"]
+    assert len(new) == 3 and not {"reel_01", "reel_02", "reel_04"} & set(new)
+    assert (out / "reels" / "reel_02.mp4").read_bytes() == b"finished reel, not yet posted"
+
+
+def test_unreadable_candidates_file_is_backed_up_not_replaced_silently(ws, monkeypatch):
+    monkeypatch.setattr(reels_maker, "_context", _fake_context(ws))
+    monkeypatch.setattr(reels_maker, "_deterministic", _fake_windows)
+    monkeypatch.setattr(reels_maker, "gemini_json", _no_ai)
+    dst = ws / "outputs" / "reels_candidates.json"
+    dst.write_bytes(b'{"candidates": [{"id": "reel_custom_01", "sour')  # torn write
+    res = reels_maker.suggest_reels(ws, SETTINGS)
+    assert dst.with_suffix(".bak").read_bytes() == b'{"candidates": [{"id": "reel_custom_01", "sour'
+    assert any(".bak" in n for n in res["notes"])
+
+
+# ---------------------------------------------------------------- yayin-reels-3 -----------
+def _render_setup(ws, monkeypatch, rc):
+    (ws / "outputs" / "final_4k.mp4").write_bytes(b"4k")
+    dst = ws / "outputs" / "reels" / "reel_01.mp4"
+    dst.write_bytes(b"good reel")
+    monkeypatch.setattr(reels_maker.shutil, "which", lambda n: "/bin/" + n)
+    monkeypatch.setattr(reels_maker, "ffprobe_duration", lambda p: 60.0)
+    monkeypatch.setattr(reels_maker, "_h264_encoder", lambda: "libx264")
+    monkeypatch.setattr(reels_maker, "_probe", lambda p: {})
+
+    def run(cmd, **k):
+        Path(cmd[-1]).write_bytes(b"half written")
+        return SimpleNamespace(returncode=rc, stderr="Conversion failed!")
+    monkeypatch.setattr(reels_maker.subprocess, "run", run)
+    return dst
+
+
+def test_failed_reel_render_keeps_the_previous_video(ws, monkeypatch):
+    dst = _render_setup(ws, monkeypatch, rc=1)
+    res = reels_maker.render_reel(ws, 0, 30, "reel_01", burn_subtitles=False, settings={})
+    assert not res["ok"]
+    assert dst.read_bytes() == b"good reel"
+    assert [f.name for f in dst.parent.iterdir()] == ["reel_01.mp4"]  # no part file left
+
+
+def test_successful_reel_render_replaces_the_video(ws, monkeypatch):
+    dst = _render_setup(ws, monkeypatch, rc=0)
+    res = reels_maker.render_reel(ws, 0, 30, "reel_01", burn_subtitles=False, settings={})
+    assert res["ok"] and res["path"] == str(dst)
+    assert dst.read_bytes() == b"half written"
+    assert [f.name for f in dst.parent.iterdir()] == ["reel_01.mp4"]
+
+
+# ---------------------------------------------------------------- yayin-reels-4 -----------
+TL = [{"scene_id": f"s{n}", "chapter_id": 1, "clip_id": "a", "role": "b_roll",
+       "t0": 30.0 * n, "t1": 30.0 * n + 30, "overlays": [], "key_shot": None}
+      for n in range(5)]
+
+
+def _thumb_setup(ws, monkeypatch, export_ok):
+    th = ws / "outputs" / "thumbnails"
+    (th / "thumb_01.jpg").write_bytes(b"old frame")
+    (th / "designed_thumb_01.jpg").write_bytes(b"paid AI design")
+    monkeypatch.setattr(publish_kit, "_best_in_window",
+                        lambda v, times: (times[0], 100.0, 120.0, 50.0, 0.0))
+
+    def export(video, t, dst, size=None):
+        if export_ok:
+            Path(dst).write_bytes(b"new frame")
+        return export_ok
+    monkeypatch.setattr(publish_kit, "_export_frame", export)
+    return th
+
+
+def test_failed_thumbnail_export_keeps_old_frames_and_designs(ws, monkeypatch):
+    th = _thumb_setup(ws, monkeypatch, export_ok=False)
+    assert publish_kit.pick_thumbnails(ws / "v.mp4", TL, th, set(), 4) == []
+    assert (th / "thumb_01.jpg").read_bytes() == b"old frame"
+    assert (th / "designed_thumb_01.jpg").read_bytes() == b"paid AI design"
+
+
+def test_new_thumbnails_archive_old_designs_instead_of_deleting(ws, monkeypatch):
+    th = _thumb_setup(ws, monkeypatch, export_ok=True)
+    done = publish_kit.pick_thumbnails(ws / "v.mp4", TL, th, set(), 4)
+    assert len(done) == 4 and (th / "thumb_01.jpg").read_bytes() == b"new frame"
+    assert not (th / "designed_thumb_01.jpg").exists()
+    archived = list((th / "archive").rglob("designed_thumb_01.jpg"))
+    assert len(archived) == 1 and archived[0].read_bytes() == b"paid AI design"
+    assert sorted(f.name for f in th.glob("*.jpg")) == [f"thumb_0{n}.jpg" for n in range(1, 5)]
+
+
+# ---------------------------------------------------------------- yayin-reels-4/-5 (kit) --
+def _kit_setup(ws, monkeypatch):
+    (ws / "edit_plan.json").write_text(json.dumps(_plan(_scene("s1", "a", 0, 60))),
+                                       encoding="utf-8")
+    (ws / "outputs" / "final_draft.mp4").write_bytes(b"draft")
+    monkeypatch.setattr(publish_kit, "gemini_json", _no_ai)
+    monkeypatch.setattr(publish_kit, "ffprobe_duration", lambda p: 60.0)
+    monkeypatch.setattr(publish_kit.shutil, "which", lambda n: "/bin/" + n)
+
+
+def test_kit_keeps_old_thumbnails_when_no_new_frame_is_made(ws, monkeypatch):
+    _kit_setup(ws, monkeypatch)
+    th = ws / "outputs" / "thumbnails"
+    (th / "thumb_01.jpg").write_bytes(b"old frame")
+    (th / "designed_thumb_01.jpg").write_bytes(b"paid AI design")
+    old = {"thumbnails": [{"path": str(th / "thumb_01.jpg"), "kind": "b_roll"}],
+           "designed_thumbnails": [{"path": str(th / "designed_thumb_01.jpg"),
+                                    "name": "designed_thumb_01.jpg",
+                                    "source_frame": "thumb_01.jpg"}]}
+    (ws / "outputs" / "publish_kit.json").write_text(json.dumps(old), encoding="utf-8")
+    monkeypatch.setattr(publish_kit, "pick_thumbnails", lambda *a, **k: [])
+    kit = publish_kit.generate_publish_kit(ws, SETTINGS)
+    assert [Path(t["path"]).name for t in kit["thumbnails"]] == ["thumb_01.jpg"]
+    assert [d["name"] for d in kit["designed_thumbnails"]] == ["designed_thumb_01.jpg"]
+
+
+def test_kit_write_is_atomic_and_keeps_a_capture_made_meanwhile(ws, monkeypatch):
+    _kit_setup(ws, monkeypatch)
+    th = ws / "outputs" / "thumbnails"
+    cap = th / "capture_0001000.jpg"
+
+    def pick(*a, **k):  # the user grabs a frame while the kit is being built
+        cap.write_bytes(b"captured")
+        publish_kit._update_kit(ws, lambda kit: kit["thumbnails"].append(
+            {"path": str(cap), "kind": "custom"}))
+        return []
+    monkeypatch.setattr(publish_kit, "pick_thumbnails", pick)
+    seen = _guard_writes(monkeypatch, "publish_kit.json")
+    kit = publish_kit.generate_publish_kit(ws, SETTINGS)
+    assert "publish_kit.json" not in seen
+    assert [Path(t["path"]).name for t in kit["thumbnails"]] == [cap.name]
+    saved = json.loads((ws / "outputs" / "publish_kit.json").read_text(encoding="utf-8"))
+    assert saved["status"] == "fallback"
+
+
+# ---------------------------------------------------------------- yayin-reels-9 -----------
+def test_half_written_final_4k_falls_back_to_the_draft(ws, monkeypatch):
+    out = ws / "outputs"
+    (out / "final_4k.mp4").write_bytes(b"no moov atom")
+    (out / "final_draft.mp4").write_bytes(b"draft")
+    probe = lambda p: None if Path(p).name == "final_4k.mp4" else 60.0
+    monkeypatch.setattr(publish_kit, "ffprobe_duration", probe)
+    monkeypatch.setattr(reels_maker, "ffprobe_duration", probe)
+    tl = [{"t1": 60.0}]
+    src, notes = publish_kit.kit_video(ws, tl)
+    assert src.name == "final_draft.mp4" and notes
+    src, notes = reels_maker.reel_source(ws, "final")
+    assert src.name == "final_draft.mp4" and notes
+
+
+# ---------------------------------------------------------------- yayin-reels-10 ----------
+def test_failed_ai_redesign_keeps_the_previous_design(ws, monkeypatch):
+    from PIL import Image
+    th = ws / "outputs" / "thumbnails"
+    Image.new("RGB", (32, 18)).save(th / "thumb_02.jpg")
+    (th / "designed_thumb_02.jpg").write_bytes(b"paid AI design")
+
+    def fail(*a, **k):
+        raise RuntimeError("gemini-3.1-flash-image: quota exhausted (429)")
+
+    def local(src, dst, *a, **k):
+        Image.new("RGB", (32, 18)).save(dst)
+        return 32, 18, "font"
+    monkeypatch.setattr(publish_kit, "_ai_design", fail)
+    monkeypatch.setattr(publish_kit, "style_thumbnail_local", local)
+    res = publish_kit.design_thumbnail(ws, "thumb_02.jpg", "Vay be", "ai_design", SETTINGS)
+    assert res["ok"] and res["mode_used"] == "local_styled" and res["fallback_note"]
+    assert (th / "designed_thumb_02.jpg").read_bytes() == b"paid AI design"
+    assert res["name"] != "designed_thumb_02.jpg" and (th / res["name"]).is_file()
+
+
+# ---------------------------------------------------------------- yayin-reels-11 ----------
+def test_capture_uses_the_draft_when_final_4k_is_stale(ws, monkeypatch):
+    (ws / "edit_plan.json").write_text(json.dumps(_plan(_scene("s1", "a", 0, 60))),
+                                       encoding="utf-8")
+    out = ws / "outputs"
+    (out / "final_4k.mp4").write_bytes(b"last week's edit")
+    (out / "final_draft.mp4").write_bytes(b"current edit")
+    monkeypatch.setattr(publish_kit, "ffprobe_duration",
+                        lambda p: 90.0 if Path(p).name == "final_4k.mp4" else 60.0)
+    monkeypatch.setattr(publish_kit.shutil, "which", lambda n: "/bin/" + n)
+    monkeypatch.setattr(publish_kit, "_probe_gray", lambda *a: None)
+    used = []
+    monkeypatch.setattr(publish_kit, "_export_frame",
+                        lambda v, t, dst, size=None: used.append(Path(v).name)
+                        or Path(dst).write_bytes(b"f") or True)
+    res = publish_kit.capture_thumbnail_frame(ws, 12.5, SETTINGS)
+    assert res["ok"] and used == ["final_draft.mp4"] and res["source"] == "final_draft.mp4"
+
+
+# ---------------------------------------------------------------- yayin-reels-15 ----------
+def test_missing_ffprobe_is_reported_not_mistaken_for_a_missing_draft(ws, monkeypatch):
+    def run(cmd, **k):
+        raise FileNotFoundError(cmd[0])
+    monkeypatch.setattr(publish_kit.subprocess, "run", run)
+    assert publish_kit.ffprobe_duration(ws / "x.mp4") is None
+    (ws / "edit_plan.json").write_text(json.dumps(_plan(_scene("s1", "a", 0, 60))),
+                                       encoding="utf-8")
+    (ws / "outputs" / "final_draft.mp4").write_bytes(b"draft")
+    monkeypatch.setattr(publish_kit, "gemini_json", _no_ai)
+    monkeypatch.setattr(publish_kit.shutil, "which", lambda n: None)
+    kit = publish_kit.generate_publish_kit(ws, SETTINGS)
+    assert any("ffprobe" in n for n in kit["notes"])
