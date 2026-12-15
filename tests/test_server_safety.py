@@ -234,6 +234,20 @@ def test_cut_and_split_number_new_scenes_the_same_way(ws):
     assert ids == [["s1", "s1b2", "s1b"]] * 2
 
 
+def test_the_bar_moves_inside_one_big_file():
+    run = ui_server.RunState()
+    run.status, run.mode = "running", "cinematic_vlog"
+    run.append("[orchestrator] running 'proxy_maker'")
+    run.append("[proxy_maker] (1/2) encoding big.mov")
+    start = run._percent()
+    run.append("[proxy_maker] (1/2) 50% big.mov")
+    assert run.info()["step"] == [1, 2, 50] and run._percent() == start + 5
+    run.append("[proxy_maker] (2/2) encoding small.mov")
+    assert run.info()["step"] == [2, 2] and run._percent() == start + 10
+    run.append("[proxy_maker] (2/2) encoding 50% off.mov")  # a file name is not a percentage
+    assert run.info()["step"] == [2, 2]
+
+
 def test_the_bar_moves_scene_by_scene_while_rendering():
     run = ui_server.RunState()
     run.status, run.mode = "running", "cinematic_vlog"

@@ -44,7 +44,7 @@ MAX_LOG_LINES = 5000
 STAGE_RANGES = {"proxy_maker": (5, 25), "transcriber": (25, 40), "media_tagger": (40, 52),
                 "beat_detector": (52, 56), "renderer": (60, 98)}
 STAGE_FIXED = {"ai_director": 57}
-CLIP_PROGRESS_RE = re.compile(r"\[(\w+)\] \((\d+)/(\d+)\)")
+CLIP_PROGRESS_RE = re.compile(r"\[(\w+)\] \((\d+)/(\d+)\)(?: (\d{1,3})% )?")  # N% = how far clip i is
 TARGET_LENGTHS = ("short", "medium", "long", "series")
 
 app = FastAPI(title="AI Video Studio UI")
@@ -168,8 +168,9 @@ class RunState:
             m = CLIP_PROGRESS_RE.match(line)
             if m and m.group(1) == self.stage and int(m.group(3)) > 0:
                 # "(i/N)" is printed when clip i starts: i-1 clips are done
-                self.sub = max(self.sub, (int(m.group(2)) - 1) / int(m.group(3)))
-                self.step = [int(m.group(2)), int(m.group(3))]
+                inside = int(m.group(4) or 0)
+                self.sub = max(self.sub, (int(m.group(2)) - 1 + inside / 100) / int(m.group(3)))
+                self.step = [int(m.group(2)), int(m.group(3))] + ([inside] if inside else [])
             m = re.match(r"\[orchestrator\] stats: (.+)$", line)
             if m:
                 self.stats = m.group(1).strip()

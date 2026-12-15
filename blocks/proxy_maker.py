@@ -13,10 +13,12 @@ import json
 import os
 import subprocess
 import sys
+import time
 from pathlib import Path
 
 VIDEO_EXTS = {".mp4", ".mov"}  # matched case-insensitively
 DEFAULT_FPS = 30
+PROGRESS_EVERY_S = 3  # a big file says how far it is this often
 _ENCODER = None    # probed once per process: "h264_videotoolbox" or "libx264"
 _CFR = None        # ["-fps_mode", "cfr"] (FFmpeg >= 5.1) or the legacy ["-vsync", "cfr"]
 
@@ -89,9 +91,26 @@ def _vcodec(encoder):
     return ["-c:v", "libx264", "-preset", "veryfast", "-crf", "26"]
 
 
-def _make_proxy(src, dst, height, fps=DEFAULT_FPS):
+def _encode(cmd, duration, step, name):
+    """Run an ffmpeg command, printing "(i/N) 45% name" for the UI bar. Returns True on success."""
+    said, at = 0, time.monotonic()
+    with subprocess.Popen([*cmd[:-1], "-progress", "pipe:1", "-nostats", cmd[-1]],
+                          stdout=subprocess.PIPE, encoding="utf-8", errors="replace") as p:
+        for line in p.stdout:
+            key, _, value = line.strip().partition("=")
+            if key != "out_time_us" or not value.isdigit() or not duration:
+                continue
+            pct = min(99, int(int(value) / 1e4 / duration))
+            if pct > said and time.monotonic() - at >= PROGRESS_EVERY_S:
+                said, at = pct, time.monotonic()
+                print(f"[proxy_maker] {step} {pct}% {name}", flush=True)
+    return p.returncode == 0
+
+
+def _make_proxy(src, dst, height, fps=DEFAULT_FPS, step="(1/1)"):
     """Low-res constant-frame-rate proxy (VideoToolbox, libx264 fallback). Returns True on
     success."""
+    duration = (_probe(src) or (0,))[0]
     tmp = dst.with_suffix(".part.mp4")  # avoid leaving a corrupt proxy that looks cached
     # fps first (fewer frames to scale); width from the display aspect ratio (dar includes SAR
     # and the auto-applied rotation), square pixels out -> portrait/anamorphic never stretch
@@ -102,7 +121,7 @@ def _make_proxy(src, dst, height, fps=DEFAULT_FPS):
                "-vf", vf, *_cfr_args(), "-r", str(fps), *_vcodec(enc),
                "-c:a", "aac", "-b:a", "64k", "-af", "aresample=async=1",
                "-map_metadata", "-1", "-movflags", "+faststart", str(tmp)]
-        if subprocess.run(cmd).returncode == 0:
+        if _encode(cmd, duration, step, Path(src).name):
             tmp.replace(dst)
             return True
         tmp.unlink(missing_ok=True)
@@ -186,7 +205,7 @@ def run(settings, mode, input_dir, workspace, index):
             print(f"[proxy_maker] {step} encoding {src.name}")
             for stale in proxy_dir.glob(f"{clip_id}_*.mp4"):  # legacy VFR / other-fps proxies
                 stale.unlink(missing_ok=True)
-            if not _make_proxy(src, proxy, height, fps):
+            if not _make_proxy(src, proxy, height, fps, step):
                 print(f"[proxy_maker] FAILED {src.name}, skipping")
                 unread.append(src.name)
                 seen.discard(clip_id)

@@ -1634,7 +1634,7 @@ function renderProgress(st) {
   const pct = st.status === "done" ? 100 : st.status === "idle" ? 0 : Math.max(0, Math.min(100, st.percent || 0));
   const stage = st.status === "error" ? t("stage_error") : st.status === "idle" ? t("stage_idle") : t("stage_" + (st.stage || "starting"));
   const step = st.status === "running" && st.step;
-  $("pstage").textContent = stage + (step ? " · " + t(st.stage === "render" ? "step_scene" : "step_file", step[0], step[1]) : "");
+  $("pstage").textContent = stage + (step ? " · " + t(st.stage === "render" ? "step_scene" : "step_file", step[0], step[1]) + (step[2] ? ` · %${step[2]}` : "") : "");
   $("ppct").textContent = st.status === "idle" ? "" : "%" + pct;
   $("pfill").style.width = pct + "%";
   $("pcat").className = "pcat" + (st.status === "running" ? " on walk" : st.status === "done" ? " on" : "");

@@ -1,6 +1,7 @@
 """Analysis blocks: paid work (encode time, Whisper, Gemini tokens) is never thrown away
 and never repeated without reason. The encode/probe calls are stubbed."""
 import json
+import re
 import shutil
 import subprocess
 import sys
@@ -216,3 +217,17 @@ def test_files_that_cannot_be_read_are_said_on_screen(project, monkeypatch, caps
     run.append("[renderer] WARNING: rendered without: music in chapter 2")  # both are said
     assert run.info()["notice"] == ("could not read 1 file(s): b.mov · "
                                     "WARNING: rendered without: music in chapter 2")
+
+
+@pytest.mark.skipif(not shutil.which("ffmpeg"), reason="needs ffmpeg")
+def test_a_big_file_says_how_far_it_is(tmp_path, monkeypatch, capsys):
+    src, dst = tmp_path / "big.mp4", tmp_path / "proxy.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc2=s=1920x1080:r=30:d=40",
+                    "-c:v", "libx264", "-preset", "ultrafast", str(src)], check=True)
+    monkeypatch.setattr(proxy_maker, "PROGRESS_EVERY_S", 0)
+    assert proxy_maker._make_proxy(src, dst, 360, 30, "(2/5)") and dst.stat().st_size
+    said = [int(n) for n in re.findall(r"^\[proxy_maker\] \(2/5\) (\d+)% big\.mp4$",
+                                       capsys.readouterr().out, re.M)]
+    assert said and said == sorted(set(said)) and said[-1] <= 99
+    (tmp_path / "bad.mp4").write_bytes(b"no video")
+    assert not proxy_maker._make_proxy(tmp_path / "bad.mp4", dst.with_name("b.mp4"), 360)
