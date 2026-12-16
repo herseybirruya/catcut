@@ -37,7 +37,8 @@ def _job(monkeypatch, code, mode):
 
 
 @pytest.fixture
-def proj(ws):  # noqa: F811
+def proj(ws, monkeypatch):  # noqa: F811
+    monkeypatch.setattr(ui_server, "OLDER_BAK", None)  # left by the job of another test
     make_project(ws, "a", "a")
     _save(10)
     (ui_server.OUTPUTS_DIR / "final_draft.mp4").write_bytes(b"video of 10 s")
