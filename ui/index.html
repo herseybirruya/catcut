@@ -1807,7 +1807,7 @@ async function resetUiState() {
   $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
   lastStatus = "idle"; lastMode = null; lastElapsed = null; jobStart = null;
   current = null; outputs = []; final4k = null; markIn = null; nowId = null;
-  KIT = null; kitDesc = ""; descNew = null; REELS = null; selReel = null; EDIT = {}; rWarn = ""; cuesOpen = false;
+  KIT = null; kitDesc = ""; descNew = null; if (reelAll) reelAll.stop = true; REELS = null; selReel = null; EDIT = {}; rWarn = ""; cuesOpen = false;
   selTitle = 0; tagsOpen = false; selFrame = null; dsgText = null; dsgMode = null; dsgResults = {};
   clearTimeout($("fresh").t); $("fresh").classList.remove("on");
   await Promise.allSettled([loadOutputs(), loadPlan(), loadClips(), loadKit(), loadReels(false)]);
@@ -2140,7 +2140,9 @@ async function loadPlan(keepPending = false) {
   if (!keepPending) planReset = true;
   let got; try { got = await api("/api/edit-plan"); } catch { got = { chapters: [] }; }
   if (mine !== planLoad) return;  // a newer load does the rest
-  plan = got; marks = [];
+  // a saved edit comes before the marks in Ctrl+Z; loading the same plan again changes nothing
+  if (planReset || JSON.stringify(got.chapters) !== JSON.stringify(plan && plan.chapters)) marks = [];
+  plan = got;
   if (!planReset) {
     const ids = new Set(plan.chapters.flatMap(c => c.scenes.map(s => s.scene_id)));
     excluded = new Set([...excluded].filter(id => ids.has(id)));
@@ -2343,7 +2345,7 @@ $("rev-form").addEventListener("submit", async (e) => {
   e.preventDefault();
   // "this scene" is the one being watched; its number is written into the box so it can be checked
   const no = plan ? plan.chapters.flatMap(c => c.scenes).filter(s => s.role !== "intro" && s.role !== "outro").findIndex(s => s.scene_id === nowId) + 1 : 0;
-  if (no) $("rev-in").value = $("rev-in").value.replace(/["“”][^"“”]*["“”]|:.*$|(^|\s)[bş]u sahne(?!ler)|\bthis scene\b/gi,
+  if (no) $("rev-in").value = $("rev-in").value.replace(/["“”][^"“”]*["“”]|:(?!\d).*$|(^|\s)[bş]u sahne(?!ler)|\bthis scene\b/gi,
     (m, sp) => /^["“”:]/.test(m) ? m : /this/i.test(m) ? `scene ${no}` : `${sp}${no}. sahne`);  // not inside a title
   const text = $("rev-in").value.trim(); if (!text || revBusy) return;
   revBusy = true; rev = null; renderRev();
@@ -3344,6 +3346,7 @@ async function downloadSrt(en) {
 }
 function renderKit() {
   const body = $("pub-body"); if (!body) return;
+  if (pubTab === "reels") { pubBtnState(); return; }
   const k = KIT;
   let h = `<div class="phead"><button class="secondary sm" id="kit-gen" data-act="kit-gen">${kitBusy ? spin() + " " + esc(t("pub_gen_busy")) : esc(t(k ? "pub_regen" : "pub_gen"))}</button><span class="sp"></span>`;
   if (k) {
@@ -3426,7 +3429,7 @@ function ed(c) {
   return EDIT[c.id] || (EDIT[c.id] = { banner: (c.hook_banner || "").trim() || shortTitle(c), bdur: "full", framing: c.framing || "crop", burn: true, cues: (c.subtitle_cues || []).map(x => ({ ...x })) });
 }
 async function loadReels(keepEdits = true) {
-  try { REELS = await api("/api/reels"); } catch (e) { REELS = null; pubErr("rl_suggest_fail", e); }
+  try { REELS = await api("/api/reels"); } catch (e) { pubErr("rl_suggest_fail", e); }  // the list read before stays
   if (!keepEdits) EDIT = {};
   const list = (REELS && REELS.candidates) || [];
   if (!list.some(c => c.id === selReel)) selReel = list[0] ? list[0].id : null;
@@ -3441,6 +3444,7 @@ function dropVideo(root) {
 }
 function renderReels() {
   const body = $("pub-body"); if (!body) return;
+  if (pubTab !== "reels") { pubBtnState(); return; }  // a long job ends while the other tab is open
   dropVideo(body);
   const list = (REELS && REELS.candidates) || [];
   let h = `<div class="phead"><button class="secondary sm" id="reels-suggest" data-act="suggest">${reelBusy === "suggest" ? spin() + " " + esc(t("rl_suggest_busy")) : esc(t("rl_suggest"))}</button>${reelAll
@@ -3551,15 +3555,18 @@ const noFinal = () => ((REELS && REELS.candidates) || []).filter(c => !c.final_u
 let reelAll = null;   // {at, of, stop} while every candidate is being rendered
 async function renderAllReels() {
   if (reelBusy) return;
-  const todo = noFinal(), bad = []; let done = 0;
+  const todo = noFinal(), bad = [], warned = new Set(); let done = 0;
   reelBusy = "all"; rWarn = ""; reelAll = { at: 0, of: todo.length, stop: false };
   for (const c of todo) {
     if (reelAll.stop) break;
     reelAll.at++; renderReels();
-    try { await postReel(c, "final"); done++; } catch (e) { bad.push(e); }
+    try {
+      const r = await postReel(c, "final"); done++;
+      if (r.warning) r.warning.split(" · ").forEach(w => warned.add(w));
+    } catch (e) { bad.push(e); if (e instanceof TypeError) break; }  // the program does not answer any more
     rStamp = Date.now(); await loadReels(true);
   }
-  reelBusy = reelAll = null; rview = "final"; renderReels();
+  reelBusy = reelAll = null; rview = "final"; rWarn = [...warned].join(" · "); renderReels();
   toast(t("rl_all_done", done) + (bad.length ? t("rl_all_bad", bad.length) + bad[0].message : ""), !bad.length);
 }
 async function renderReel(quality) {
