@@ -375,7 +375,9 @@ def _shorten_video(plan, seconds, ctx):
     the video (opening, closing beat and starred shots stay), then the longest ones are trimmed."""
     before = _total(plan)
     if seconds >= before - 0.5 or seconds <= 0:
-        raise EditError(f"Video zaten {before:.0f} saniye", f"The video is already {before:.0f}s long")
+        raise EditError(f"Video şu an {before:.0f} saniye; bu kutu videoyu yalnız kısaltır. Daha uzun video için "
+                        "hedef süreyi değiştirip yeniden Taslak Oluştur", f"The video is {before:.0f}s long and this box "
+                        "can only make it shorter. For a longer one, change the target length and create a new draft")
     story = _story(plan)
     rest = [s for s in story[1:-1] if not s.get("key_shot") and not s.get("final_beat")]
     room = max(0.0, seconds - (before - sum(map(_length, rest))))
@@ -477,11 +479,11 @@ BY_WORDS = (rf"icinde (.+?) (?:kelimesi|sozu|(?:kelimesi |sozu )?gecen) {SCENE}"
             rf"{SCENE} (?:where|in which) (?:i|we) (?:say|said|mention|mentioned|talk about|talked about) (.+)")
 ELSEWHERE = (  # understood, but another control does it
     (rf".*{SCENE} (?:ikiye |ortadan )?bol{ASK}|split .*{SCENE}.*",
-     ("Bölmek için sahneyi seçip “İnce Ayar” penceresinde “Kes & Böl” bölümünü kullan",
-      "To split a scene, select it and use “Cut & Split” in the Fine-Tune window")),
+     ("Bölmek için videoyu o sahneye getir, oynatıcının altındaki “İnce Ayar”a bas ve “Kes & Böl” bölümünü kullan",
+      "To split a scene, go to it in the video, press “Fine-Tune” under the player and use “Cut & Split”")),
     (rf".*{SCENE} (?:{TIME} |biraz |daha )*uzat{ASK}|make (.*{SCENE}.*) longer|(?:extend|lengthen) .*{SCENE}.*",
-     ("Uzatmak için sahneyi seçip “İnce Ayar” penceresinde başlangıcı ya da bitişi kaydır",
-      "To make a scene longer, select it and move its start or end in the Fine-Tune window")),
+     ("Uzatmak için videoyu o sahneye getir, oynatıcının altındaki “İnce Ayar”a bas ve başlangıcı ya da bitişi kaydır",
+      "To make a scene longer, go to it in the video, press “Fine-Tune” under the player and move its start or end")),
     (rf"(?:{VIDEO} |videoya )?alt ?yazi\w* (?:ekle|koy|olustur|indir|al|ver){ASK}|(?:add|make|create|download) (?:the )?(?:subtitles|captions)",
      ("YouTube altyazı dosyası, sayfanın altındaki “YouTube Yayın Paketi” bölümünde",
       "The subtitle file for YouTube is in the YouTube Publish Kit at the bottom of the page")),
@@ -495,10 +497,12 @@ ELSEWHERE = (  # understood, but another control does it
      ("Yalnız son değişiklik için sahnelerin altındaki “Son Değişikliği Geri Al”, hepsi için “Önceki Plana Dön” "
       "düğmesini kullan",
       "Use “Undo Last Change” under the scenes for the last change only, “Restore Previous Plan” for all of them")),
-    (rf"(?:arka plan |fon )?muzi\w*(?: sesi\w*| seviyesi\w*)? (?:biraz |daha )*(?:kapat|kis|ac|yukselt|azalt|artir|dusur){ASK}"
-     r"|(?:turn|switch) (?:the )?music (?:off|down|up)|(?:lower|raise|mute) the music",
-     ("Müzik için sağ üstteki Ayarlar'da “Müzik seviyesi” ve “Konuşmada müzik” seçeneklerini kullan",
-      "Use “Music volume” and “Music during speech” in Settings (top right) for the music")),
+    (rf"(?:arka plan |fon )?muzi\w*(?: sesi\w*| seviyesi\w*)? (?:biraz |daha )*(?:kapat|kis|ac|yukselt|azalt|artir|dusur|kaldir|cikar|sil){ASK}"
+     r"|(?:turn|switch) (?:the )?music (?:off|down|up)|(?:lower|raise|mute|remove) the music",
+     ("Müzik için sağ üstteki Ayarlar'da “Müzik seviyesi” ve “Konuşmada müzik” seçeneklerini kullan; "
+      "manzara sahnelerindeki müzik kısılır ama tamamen kapanmaz",
+      "Use “Music volume” and “Music during speech” in Settings (top right) for the music; "
+      "music over scenery gets quieter but is never fully off")),
     (rf"(?:{VIDEO} |videonun )?renk\w* (?:daha |biraz )*\w+ ?(?:yap|olsun){ASK}|make (?:the )?colou?rs \w+",
      ("Renkler için videonun altındaki “Renk görünümü” menüsünü kullan",
       "Use the “Colour look” menu under the video for colours")))

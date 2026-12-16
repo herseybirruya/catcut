@@ -118,7 +118,7 @@ def test_common_requests_need_no_ai(ai, text, order):
     "içinde tekne görünen sahneleri sil", "içinde tekne olmayan sahneleri sil", "içinde köprü geçmeyen sahneleri sil",
     "3. sahneyi sil ve 4. sahneyi ikiye böl", "tekne sahnelerini biraz sil", "3. sahneye başlık ekle: Plaj ve başa al",
     "Deniz'in sahnelerini sil", "cut scene 5 to 3", "shorten scene 5 to 3", "3. sahneyi biraz öne al",
-    "müziği sil", "tekneyi sil", "3. sahneyi sil ama müzik kalsın", "ayna sahnelerini sil", "çatı sahnelerini sil"])
+    "tekneyi sil", "3. sahneyi sil ama müzik kalsın", "ayna sahnelerini sil", "çatı sahnelerini sil"])
 def test_half_understood_requests_go_to_the_ai_never_guessed(ai, text):
     assert ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {})) is None
 
@@ -293,8 +293,9 @@ def test_shorter_by_an_amount(ai):
 def test_things_this_box_cannot_do_name_the_right_button(ai):
     assert "Önceki Plana Dön" in _ask("geri al").json()["note"][0]
     assert "Son Değişikliği Geri Al" in _ask("son değişikliği geri al").json()["note"][0]
-    for text in ("müziği kapat", "müzik sesini biraz kıs", "turn the music down"):
+    for text in ("müziği kapat", "müziği sil", "remove the music", "müzik sesini biraz kıs", "turn the music down"):
         assert "Müzik seviyesi" in _ask(text).json()["note"][0]
+    assert "yalnız kısaltır" in _ask("videoyu 10 dakika yap").json()["note"][0]
     assert "Renk görünümü" in _ask("renkleri daha sıcak yap").json()["note"][0]
     for text, where in (("5. sahneyi ikiye böl", "Kes & Böl"), ("split scene 5", "Kes & Böl"),
                         ("3. sahneyi 2 saniye uzat", "İnce Ayar"), ("make scene 3 longer", "İnce Ayar"),
