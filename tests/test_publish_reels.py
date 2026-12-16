@@ -125,6 +125,18 @@ def test_resuggest_keeps_finished_and_edited_reels(ws, monkeypatch):
     assert (out / "reels" / "reel_02.mp4").read_bytes() == b"finished reel, not yet posted"
 
 
+@pytest.mark.parametrize("footage, starts", [([["a", 0.0, 0.0]], [100.0, 200.0]), ([["x", 7.0, 0.0]], [0.0, 100.0, 200.0])])
+def test_a_kept_reel_of_an_earlier_edit_does_not_block_its_window(ws, monkeypatch, footage, starts):
+    monkeypatch.setattr(reels_maker, "_context", _fake_context(ws))
+    monkeypatch.setattr(reels_maker, "_deterministic", _fake_windows)
+    monkeypatch.setattr(reels_maker, "gemini_json", _no_ai)
+    (ws / "outputs" / "reels_candidates.json").write_text(json.dumps({"candidates": [
+        {"id": "reel_01", "source": "ai", "framing": "crop", "start_sec": 0, "end_sec": 30, "footage": footage}]}), encoding="utf-8")
+    res = reels_maker.suggest_reels(ws, SETTINGS)
+    assert sorted(c["start_sec"] for c in res["candidates"] if c["source"] == "fallback") == starts
+    assert any(c["id"] == "reel_01" for c in res["candidates"])
+
+
 def test_unreadable_candidates_file_is_backed_up_not_replaced_silently(ws, monkeypatch):
     monkeypatch.setattr(reels_maker, "_context", _fake_context(ws))
     monkeypatch.setattr(reels_maker, "_deterministic", _fake_windows)

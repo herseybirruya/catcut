@@ -59,7 +59,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from blocks.publish_kit import (LANG_NAMES, _display_upper, ai_failure_note, block_cfg, build_timeline, ffprobe_duration, final_is_old, footage,  # noqa: E402
+from blocks.publish_kit import (LANG_NAMES, _display_upper, ai_failure_note, block_cfg, build_timeline, ffprobe_duration, final_is_old, footage, same_footage,  # noqa: E402
                                 fmt_ts, gemini_json, load_channel_dna, load_inputs,
                                 load_playbook, load_settings, primary_language, sync_notes,
                                 timed_words, timeline_speech)
@@ -740,7 +740,10 @@ def suggest_reels(workspace_dir, settings):
     # a kept reel is not offered a second time under a new id: its window is taken out before
     # the count is applied, so the free windows still fill the list
     spans = [(k.get("start_sec", 0), k["end_sec"]) for k in kept
-             if k.get("end_sec", 0) > k.get("start_sec", 0)]
+             if k.get("end_sec", 0) > k.get("start_sec", 0)
+             # (the edit changed under it: its window shows something else now and is free again)
+             and same_footage(k.get("footage") or [], footage(timeline, k["start_sec"], k["end_sec"])
+                              if k.get("footage") else [])]
     free = lambda c: not any(_overlap(c["start_sec"], c["end_sec"], a, b)
                              > MAX_OVERLAP * min(c["end_sec"] - c["start_sec"], b - a)
                              for a, b in spans)
