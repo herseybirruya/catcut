@@ -1082,8 +1082,12 @@ def design_thumbnail(workspace_dir, frame_filename, overlay_text, mode=None, set
     used, model, note, font = requested, None, None, None
     paid = next((d["name"] for d in _read_kit(ws).get("designed_thumbnails") or []
                  if d.get("name") == dst.name and d.get("mode_used") == "ai_design" and dst.is_file()), None)
-    before = dst.read_bytes() if paid else None
+    keep = None
     try:
+        if paid:  # an AI design costs money and never comes out the same again: kept before anything is written
+            keep = thumbs / "archive" / datetime.now().strftime("%Y%m%d-%H%M%S") / paid
+            keep.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(dst, keep)
         if requested == "ai_design":
             if not text:
                 raise RuntimeError("no overlay text given")
@@ -1113,10 +1117,10 @@ def design_thumbnail(workspace_dir, frame_filename, overlay_text, mode=None, set
     from PIL import Image
     with Image.open(dst) as im:
         w, h = im.size
-    if paid == dst.name:  # replaced: an AI design costs money and never comes out the same again
-        keep = thumbs / "archive" / datetime.now().strftime("%Y%m%d-%H%M%S") / dst.name
-        keep.parent.mkdir(parents=True, exist_ok=True)
-        keep.write_bytes(before)
+    if keep and paid != dst.name:  # the paid design was not replaced: no copy needed
+        keep.unlink()
+        if not any(keep.parent.iterdir()):
+            keep.parent.rmdir()
     entry = {"path": str(dst), "name": dst.name, "source_frame": name, "overlay_text": text,
              "mode_requested": requested, "mode_used": used, "model": model, "font": font,
              "width": w, "height": h,

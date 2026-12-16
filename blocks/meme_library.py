@@ -82,7 +82,7 @@ WORD_MOODS = {"awkward": "awkward", "blink": "awkward", "stare": "awkward", "cri
               "zafer": "win", "basari": "win", "kazan": "win", "kutlama": "celebrate", "dans": "celebrate",
               "garip": "awkward", "tuhaf": "awkward", "sessiz": "silence", "gerilim": "suspense",
               "davul": "suspense", "hayir": "nope", "hata": "fail",
-              "kazandi": "win", "drumroll": "suspense"}
+              "kazandi": "win", "kazandik": "win", "hatalar": "fail", "sinirliyim": "angry", "drumroll": "suspense"}
 WHOLE = {"hata", "hayir", "kazan", "kazandi", "sinirli", "drum", "tada"}  # also inside Hatay, Bodrum, ortada ...
 PROMPT = ("This is a frame from a short meme / reaction clip a video editor drops in as a "
           "comedic cutaway. Return JSON with 'label': a short lowercase English label (2-5 "

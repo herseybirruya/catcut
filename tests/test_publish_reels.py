@@ -511,6 +511,11 @@ def test_captions_endpoint_names_the_file_and_tells_when_the_edit_is_newer(ws, m
     assert r["filename"] == "tayland_gunu_tr.srt" and "Merhaba dünya." in r["text"] and not r["stale"]
     monkeypatch.setattr(publish_kit, "ffprobe_duration", lambda p: 20.0)
     assert client.get("/api/captions").json()["stale"]
+    monkeypatch.setattr(publish_kit, "ffprobe_duration", lambda p: 8.0)  # a 4K video of an earlier edit
+    (ws / "outputs" / "final_4k.mp4").write_bytes(b"x")
+    assert not client.get("/api/captions").json()["stale"]
+    os.utime(ws / "outputs" / "final_4k.mp4", (1, 1))
+    assert client.get("/api/captions").json()["stale"]
 
 
 def test_full_screen_reel_says_when_on_screen_text_is_cut_off(ws, monkeypatch):
@@ -623,6 +628,8 @@ def test_meme_files_with_turkish_names_keep_their_name_and_mood():
         assert m._filename_tags(name("gülme krizi.mp4"), 5)[0] == "laugh"
     assert m._filename_tags(Path("awkward_blink.mp4"), 5) == ["awkward", "reaction", "funny"]
     assert m._filename_tags(Path("büyük hata.mp4"), 5)[0] == "fail" and m._filename_tags(Path("drumroll.mp3"), 5)[0] == "suspense"
+    for name, mood in (("kazandık", "win"), ("komik hatalar", "laugh"), ("hatalar", "fail"), ("sinirliyim", "angry")):
+        assert m._filename_tags(Path(name + ".mp4"), 5)[0] == mood, name
     for name in ("hatay_gezisi", "hayırlı_olsun", "sınırlı sayıda", "kazandibi", "bodrum", "ortada", "noktada"):
         assert m._filename_tags(Path(name + ".mp4"), 5) == ["reaction", "funny", "cutaway"], name
 
@@ -750,6 +757,23 @@ def test_a_new_design_moves_the_paid_one_to_the_archive(ws):
         {"name": "designed_thumb_01.jpg", "mode_used": "ai_design"}]}), encoding="utf-8")
     for _ in range(2):  # the free design made next needs no copy
         assert publish_kit.design_thumbnail(ws, "thumb_01.jpg", "x", "raw", SETTINGS)["ok"]
+    assert [p.read_bytes() for p in (th / "archive").rglob("*.jpg")] == [b"paid AI design"]
+
+
+def test_a_paid_design_is_safe_when_the_new_one_cannot_be_written(ws, monkeypatch):
+    Image = pytest.importorskip("PIL.Image")
+    th = ws / "outputs" / "thumbnails"
+    Image.new("RGB", (320, 180), "red").save(th / "thumb_01.jpg")
+    paid = th / "designed_thumb_01.jpg"
+    paid.write_bytes(b"paid AI design")
+    (ws / "outputs" / "publish_kit.json").write_text(json.dumps({"designed_thumbnails": [
+        {"name": paid.name, "mode_used": "ai_design"}]}), encoding="utf-8")
+
+    def disk_full(src, dst, *a):
+        dst.write_bytes(b"")
+        raise OSError("No space left on device")
+    monkeypatch.setattr(publish_kit, "style_thumbnail_local", disk_full)
+    assert not publish_kit.design_thumbnail(ws, "thumb_01.jpg", "x", "local_styled", SETTINGS)["ok"]
     assert [p.read_bytes() for p in (th / "archive").rglob("*.jpg")] == [b"paid AI design"]
 
 
