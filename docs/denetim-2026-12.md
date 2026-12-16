@@ -152,10 +152,6 @@ Bağımsız denetimin ve düzeltmeyi yapan ajanların bildirdiği, bilerek bıra
 - **Eksik videonun işareti yazılamadan kapanma.** `renderer` eksik sahneyle yazdığı finali önbellek
   kaydında işaretler. Video yerine konduktan sonra, kayıt yazılmadan program kapatılırsa o eksik
   video sonraki render'da tam sayılıp korunur.
-- **Başlatılamayan iş Geri Al yedeğini götürür.** Başka klasöre geçişte eski plan arşive kopyalanır
-  ve Geri Al yedeği silinir; iş hiç başlayamazsa (500) yedek geri gelmez. Plan arşivde durur.
-- **macOS'ta büyük-küçük harf.** Klasör karşılaştırması harf duyarlıdır; aynı klasör farklı yazımla
-  seçilirse başka proje sayılır ve plan arşive bir kopya daha alınır. Veri kaybı yok.
 - **Taşıma tam ortasında kapanırsa** (Yeni Proje ya da proje açma sırasında elektrik kesintisi) proje
   iki klasöre bölünmüş kalabilir: bir bölümü `workspace/`, bir bölümü `workspace/archive/<ad>/`
   içinde durur. Hiçbir dosya silinmez; elle birleştirmek gerekir.
