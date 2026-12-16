@@ -60,6 +60,8 @@ python -m pip install -r requirements.txt
 python start.py
 ```
 
+On a Mac you can double-click `CatCut.command` in Finder instead.
+
 Your browser opens the studio at `http://127.0.0.1:8000`. If port 8000 is already in use, CatCut
 picks the next free port (8001–8010) and tells you which one. Options:
 `python start.py --port 9000` or `python start.py --no-browser`.
