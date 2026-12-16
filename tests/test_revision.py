@@ -294,7 +294,7 @@ def test_things_this_box_cannot_do_name_the_right_button(ai):
     assert "Önceki Plana Dön" in _ask("geri al").json()["note"][0]
     assert "Son Değişikliği Geri Al" in _ask("son değişikliği geri al").json()["note"][0]
     for text in ("müziği kapat", "müziği sil", "remove the music", "müzik sesini biraz kıs", "turn the music down"):
-        assert "Müzik seviyesi" in _ask(text).json()["note"][0]
+        assert "Kapalı" in _ask(text).json()["note"][0]
     assert "yalnız kısaltır" in _ask("videoyu 10 dakika yap").json()["note"][0]
     assert "Renk görünümü" in _ask("renkleri daha sıcak yap").json()["note"][0]
     for text, where in (("5. sahneyi ikiye böl", "Kes & Böl"), ("split scene 5", "Kes & Böl"),

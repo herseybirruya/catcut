@@ -1191,7 +1191,10 @@ def music_credits(workspace, timeline, settings):
         tracks = [s for s in plan.get("tracks") or [plan] if s.get("track") and Path(s["track"]).expanduser().is_file()]
     except (OSError, ValueError, AttributeError):
         return []
-    under_speech = (settings.get("audio") or {}).get("music_during_speech") == "duck"
+    audio = settings.get("audio") or {}
+    if audio.get("broll_music_volume") == 0:
+        return []
+    under_speech = audio.get("music_during_speech") == "duck"
     heard = [c for c in dict.fromkeys(e["chapter_id"] for e in timeline) if under_speech or renderer._music_spans(
         [(e["t0"], e["t1"], e["muted"] and e["role"] == "b_roll") for e in timeline if e["chapter_id"] == c])[0]]
     songs = [tracks[(c - 1) % len(tracks)] for c in heard] if tracks else []

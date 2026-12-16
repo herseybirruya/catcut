@@ -609,6 +609,7 @@ def test_music_credits_choose_what_the_renderer_plays(ws):
     (ws / "audio_plan.json").write_text(json.dumps({"track": str(ws / "old.mp3")}), encoding="utf-8")  # old format
     scene = {"chapter_id": 1, "t0": 10.1, "t1": 10.1 + 3.0, "muted": True, "role": "b_roll"}  # 3 s, a hair less in floats
     assert publish_kit.music_credits(ws, [scene], {}) == ["old"]
+    assert publish_kit.music_credits(ws, [scene], {"audio": {"broll_music_volume": 0}}) == []  # music is off
     assert publish_kit.music_credits(ws, [{**scene, "role": "a_roll"}], {}) == []  # speech is never muted
 
 

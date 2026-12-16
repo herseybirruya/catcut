@@ -499,10 +499,10 @@ ELSEWHERE = (  # understood, but another control does it
       "Use “Undo Last Change” under the scenes for the last change only, “Restore Previous Plan” for all of them")),
     (rf"(?:arka plan |fon )?muzi\w*(?: sesi\w*| seviyesi\w*)? (?:biraz |daha )*(?:kapat|kis|ac|yukselt|azalt|artir|dusur|kaldir|cikar|sil){ASK}"
      r"|(?:turn|switch) (?:the )?music (?:off|down|up)|(?:lower|raise|mute|remove) the music",
-     ("Müzik için sağ üstteki Ayarlar'da “Müzik seviyesi” ve “Konuşmada müzik” seçeneklerini kullan; "
-      "manzara sahnelerindeki müzik kısılır ama tamamen kapanmaz",
-      "Use “Music volume” and “Music during speech” in Settings (top right) for the music; "
-      "music over scenery gets quieter but is never fully off")),
+     ("Müzik için sağ üstteki Ayarlar'da “Müzik seviyesi” (Kapalı, Kısık, Normal, "
+      "Yüksek) ve “Konuşmada müzik” seçeneklerini kullan",
+      "Use “Music volume” (Off, Low, Normal, High) and “Music during speech” in Settings (top right) "
+      "for the music")),
     (rf"(?:{VIDEO} |videonun )?renk\w* (?:daha |biraz )*\w+ ?(?:yap|olsun){ASK}|make (?:the )?colou?rs \w+",
      ("Renkler için videonun altındaki “Renk görünümü” menüsünü kullan",
       "Use the “Colour look” menu under the video for colours")))

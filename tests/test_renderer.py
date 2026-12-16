@@ -1008,9 +1008,12 @@ def test_scenery_is_only_muted_when_music_takes_its_place(project, music, monkey
                         muted.append(mute) or _write(dst) and length)
     _plan(ws, 1, mute_original_audio=True, role="b_roll", end=4.0)
     renderer.run(SETTINGS, {}, None, ws, index)
+    off = {**SETTINGS, "audio": {**SETTINGS.get("audio", {}), "broll_music_volume": 0}}
+    renderer.run(off, {}, None, ws, index)  # music turned off: the same as having no song
+    assert muted == [True, False]
     (ws / "audio_plan.json").unlink()  # no song: a silent video helps nobody
     renderer.run(SETTINGS, {}, None, ws, index)
-    assert muted == [True, False]
+    assert muted == [True, False]  # the same scene as with music off, from the cache
 
 
 def test_scenery_too_short_for_music_is_not_silent(project, music, monkeypatch):

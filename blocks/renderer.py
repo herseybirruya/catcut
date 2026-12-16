@@ -153,7 +153,7 @@ SETTINGS_SCHEMA = {
     "target_lufs": {"type": "number", "default": -14, "section": "audio",
                     "label": "Target loudness (LUFS)"},
     "broll_music_volume": {"type": "number", "default": 0.42, "section": "audio",
-                           "label": "Music level on B-roll (1.0 = as loud as the dialogue)"},
+                           "label": "Music level on B-roll (0 = no music, 1.0 = as loud as the dialogue)"},
     "auto_exposure": {"type": "bool", "default": True, "section": "video",
                       "label": "Even out brightness across clips (night/party clips protected)"},
     "lut_preset": {"type": "choice", "options": list(LOOKS), "default": "none",
@@ -1213,9 +1213,9 @@ def run(settings, mode, input_dir, workspace, index):
     print(f"[renderer] {'draft' if draft else 'final'} render at {w}x{h}@{fps}fps CFR, "
           f"{_h264_encoder()} (PCM intermediates, single AAC encode per output)")
 
-    tracks = _load_tracks(workspace)
-    grids = _load_beat_grids(settings, workspace)
     level = min(max(float(cfg["broll_music_volume"]), 0.0), 1.0)
+    tracks = _load_tracks(workspace) if level else []  # 0 = no music: scenery keeps its own sound
+    grids = _load_beat_grids(settings, workspace)
     duck_level = settings.get("audio", {}).get("ducking_level_percent", 20) / 100
     music_mode = cfg["music_during_speech"] if cfg["music_during_speech"] in ("off", "duck") \
         else "off"
