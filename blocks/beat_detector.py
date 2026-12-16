@@ -381,7 +381,7 @@ def run(settings, mode, input_dir, workspace, index):
         print(f"[beat_detector] {attribution['credit']}")
     limited = [p.name for p in playlist if candidates[p][1].get("commercial_safe") is False]
     if limited:
-        print(f"[beat_detector] NOTICE: {len(limited)} song(s) may not be used in a video that earns money: "
+        print(f"[beat_detector] NOTICE: {len(limited)} song(s) have no license that clearly allows a video that earns money: "
               f"{', '.join(limited)}")
     plan_path.write_text(json.dumps({**tracks[0], "vibe": vibe, "vibe_votes": votes,
                                      "tracks": tracks}, indent=2, ensure_ascii=False), encoding="utf-8")

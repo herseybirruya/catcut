@@ -333,7 +333,7 @@ def test_unplayable_songs_are_left_out_and_licences_are_said(tmp_path, monkeypat
     tracks = json.loads((tmp_path / "audio_plan.json").read_text(encoding="utf-8"))["tracks"]
     assert [t["track"] for t in tracks] == [str(good)]
     assert not page.exists()      # an error page saved as a song: downloaded again next time
-    assert "NOTICE: 1 song(s) may not be used in a video that earns money: jamendo_2.mp3\n" in capsys.readouterr().out
+    assert "NOTICE: 1 song(s) have no license that clearly allows a video that earns money: jamendo_2.mp3\n" in capsys.readouterr().out
     monkeypatch.setattr(beat_detector, "_analyze_all", lambda tracks, ws: {})
     beat_detector.run(settings, {}, None, tmp_path, {"clips": {}})
     assert "NOTICE: no music was found" in capsys.readouterr().out and not (tmp_path / "audio_plan.json").exists()
