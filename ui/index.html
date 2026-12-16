@@ -998,6 +998,7 @@ const L = {
   pub_srt_none: ["Videoda konuşma yok, altyazı çıkmadı.", "Nobody speaks in this video, so there are no subtitles."],
   step_prep: ["ışık ve müzik ölçülüyor", "measuring light and music"],
   step_left: ["bu adım yaklaşık {0} dk daha sürer", "about {0} min left in this step"], step_left1: ["bu adım birazdan biter", "this step is nearly done"],
+  dl_model: ["Konuşma tanıma modeli indiriliyor (yalnız ilk seferde, 1,5 GB ya da daha büyük). İnternet hızına göre dakikalar sürebilir.", "Downloading the speech model (first time only, 1.5 GB or more). This can take minutes, depending on your internet."],
   step_scene: ["sahne {0} / {1}", "scene {0} of {1}"], step_file: ["dosya {0} / {1}", "file {0} of {1}"],
   look_h: ["Renk görünümü", "Colour look"], look_hint: ["Örnekler kendi görüntündendir. Açılış/kapanış ve meme'lere uygulanmaz.", "Samples are your own footage. Not applied to the intro, outro or memes."],
   look_done: ["Görünüm seçildi: {0}. Videoda görmek için değişiklikleri renderla.", "Look picked: {0}. Render the changes to see it."],
@@ -1031,6 +1032,7 @@ const L = {
   mv_late: ["Sahne {0} sıra geriye taşındı • Değişiklikleri Renderla'ya bas", "Scene moved later (now #{0}) • Click Render Changes to preview"],
   mv_pending: ["• sıra değişti, render bekliyor", "• reordered, render pending"],
   mv_no_fixed: ["Intro/Outro kilitli: taşınamaz ve onların önüne/arkasına geçilemez", "Intro/Outro are locked: they can't move and scenes can't pass them"],
+  tune_locked: ["Giriş ve kapanış videosu hazır dosyadır, ince ayarı yapılmaz", "The intro and outro are ready-made files and cannot be fine-tuned"],
   mv_locked_me: ["Intro/Outro sahneleri kilitli, taşınamaz", "Intro/Outro scenes are locked and cannot be moved"],
   mv_edge: ["Bu videonun en başı/sonu, daha öteye taşınamaz", "This is the very start/end of the video, can't go further"],
   mv_only: ["Bölümdeki tek sahne, taşınamaz", "Only scene in its chapter, can't be moved"],
@@ -1064,7 +1066,8 @@ const L = {
   nb_front_t: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"], nb_front_t0: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"],
   nb_back_t: ["Bu sahneyi bir sonraki sahnenin arkasına al", "Place this scene after the next scene"],
   nb_rm: ["✂️ Bu Sahneyi Çıkar", "✂️ Remove This Scene"], nb_tune: ["🔧 İnce Ayar", "🔧 Fine-Tune"], undo_back: ["Geri Al", "Undo"],
-  moved: ["Sahne taşındı • Toplu render için hazır", "Scene moved • Ready for batch render"], move_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
+  moved: ["Sahne taşındı • Toplu render için hazır", "Scene moved • Ready for batch render"], rm_gone: ["Bu sahne kurgudan zaten çıkmış; video henüz eski hali gösteriyor. Değişiklikleri renderlayınca görünmez olur.", "This scene is already out of the edit; the video still shows the old version. Render the changes to see it gone."],
+  move_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
   step_back: ["↩ Son Değişikliği Geri Al", "↩ Undo Last Change"], step_done: ["Son değişiklik geri alındı.", "The last change was taken back."],
   undo: ["↶ Önceki Plana Dön", "↶ Restore Previous Plan"], undo_long: ["↶ Önceki Plana Dön (Geri Al)", "↶ Restore Previous Plan (Undo)"], cancel: ["Vazgeç", "Cancel"],
   pill_all: ["Videonun tamamı", "Whole video"], pill_ch: ["Bölüm {0}", "Chapter {0}"],
@@ -1104,7 +1107,7 @@ const L = {
   t_b: ["B) ✂️ Kes & Böl", "B) ✂️ Cut & Split"], t_cut_start: ["Kes Başlangıç", "Cut Start"], t_cut_end: ["Kes Bitiş", "Cut End"], t_now: ["▶ Şu an", "▶ Now"], t_clear: ["Temizle", "Clear"],
   t_cut_hint: ["Aralık sahneden çıkarılır; sahne iki temiz sahneye bölünür.", "The range is removed; the scene is split into two clean scenes."],
   t_c: ["C) 🎞️ B-Roll Overlay", "C) 🎞️ B-Roll Overlay"], t_watch: ["▶ İzle", "▶ Watch"], t_watch_t: ["Bu overlay'in 360p önizlemesini oynat", "Play this overlay's 360p preview"],
-  t_rm: ["Kaldır", "Remove"], t_rm_all: ["Tüm B-Roll'leri Kaldır", "Remove All B-Rolls"], t_ov_none: ["Tüm B-Roll'ler kaldırılacak.", "All B-rolls will be removed."],
+  t_rm: ["Kaldır", "Remove"], t_rm_all: ["Tüm B-Roll'leri Kaldır", "Remove All B-Rolls"], t_ov_no: ["Bu sahnenin üstünde başka görüntü yok.", "This scene has no B-roll on top."], t_ov_none: ["Tüm B-Roll'ler kaldırılacak.", "All B-rolls will be removed."],
   ov_title: ["B-Roll Önizleme", "B-Roll Preview"],
   fx_h: ["D) 🎭 Komedi Efektleri", "D) 🎭 Comedy Effects"],
   fx_punch_in: ["🔍 1.2× Punch-in", "🔍 1.2× Punch-in"], fx_bw_dramatic: ["🎬 Siyah-Beyaz", "🎬 Black & White"], fx_voice_distort: ["🎙️ Komik Ses", "🎙️ Funny Voice"], fx_cat_walk: ["🐈‍⬛ Kedi Geçişi", "🐈‍⬛ Cat Walks By"], fx_cat_like: ["🐾 Beğen Patisi", "🐾 Paw on Like"],
@@ -1360,6 +1363,7 @@ const post = (path, body) => api(path, { method: "POST", headers: { "Content-Typ
 function errToast(e) {
   const msg = (e && e.message) || String(e);
   const m = /Failed to fetch|NetworkError|Load failed/i.test(msg) ? t("net_fail") + msg : msg;
+  if (/Gemini anahtarı yok|is no Gemini key/.test(msg)) return toast(m, false, { ms: 12000, label: t("aw_key_btn"), action: () => $("ai-key-btn").click() });
   return toast(m, false, { ms: 12000, label: t("open_log"), action: () => { setLog(true); $("progress-card").scrollIntoView({ behavior: "smooth" }); } });
 }
 function dismissToast(el) { if (!el) return; el.classList.add("out"); setTimeout(() => el.remove(), 260); }
@@ -1543,7 +1547,7 @@ const NOTE_TR = [
   [/^reel is (\d+)s;.*/, "Reel $1 sn; Reels ve Shorts 60 sn altında daha iyi gider."],
   [/^standalone music-only B-roll trimmed.*\(start \+([\d.]+)s, end -([\d.]+)s\)/, "Kenarlardaki konuşmasız bölümler kırpıldı (baştan $1 sn, sondan $2 sn)."],
   [/^standalone music-only B-roll inside the reel at (.*?) - .*/, "Reel'in ortasında konuşmasız bölüm var ($1); daha dar bir aralık seçebilirsin."],
-  [/^on-screen text is cut off.*?: (.*)$/, "Sahnedeki ekran yazısı ($1) tam ekran reel'de kenarlardan kesiliyor. Kadrajı “Bulanık Arka Plan” yap ya da reel'in kendi başlığını kullan."],
+  [/^on-screen text may be cut off.*?: (.*)$/, "Sahnedeki ekran yazısı ($1) tam ekran reel'de kenarlardan kesilebilir; önizlemeye bak. Kesiliyorsa kadrajı “Bulanık Arka Plan” yap ya da reel'in kendi başlığını kullan."],
   [/^(\d+) edited subtitle cue\(s\).*/, "$1 altyazı satırı boş ya da aralık dışındaydı, atlandı."],
   [/^no transcript speech in this range.*/, "Bu aralıkta konuşma yok; altyazısız hazırlandı."],
   [/^no usable edited subtitle cues.*/, "Kullanılabilir altyazı satırı kalmadı; altyazısız hazırlandı."],
@@ -1575,10 +1579,10 @@ const RUN_TR = [
 ];
 const sayRun = (n) => LANG === "en" ? n : RUN_TR.reduce((s, [re, tr]) => s.replace(re, tr), n);
 function sayNote(note) {
-  if (LANG === "en") return note;
   return String(note).split(" · ").map(n => {
     const ai = n.match(/^AI (metadata|design|.+?) unavailable \((.*)\)\. /s);
-    if (ai) return t(awReasonKey(ai[2])).replace("“Tekrar Dene”ye bas", "yeniden dene").replace("Ayrıntı aşağıda;", `Ayrıntı: ${ai[2].split("\n")[0].slice(0, 160)}.`) + (ai[1] === "design" ? " Kapak yerel tasarımla hazırlandı." : ai[1] === "metadata" ? " Başlıklar boş; bölümler, etiketler ve kapak kareleri hazır." : "");
+    if (LANG === "en") return !ai ? n : t(awReasonKey(ai[2])).replace("press “Retry”", "try again") + ({ design: " The cover was made with the local design.", metadata: " Titles are empty; chapters and cover frames are ready." }[ai[1]] || "");
+    if (ai) return t(awReasonKey(ai[2])).replace("“Tekrar Dene”ye bas", "yeniden dene").replace("Ayrıntı aşağıda;", `Ayrıntı: ${ai[2].split("\n")[0].slice(0, 160)}.`) + (ai[1] === "design" ? " Kapak yerel tasarımla hazırlandı." : ai[1] === "metadata" ? " Başlıklar boş; bölümler ve kapak kareleri hazır." : "");
     const hit = NOTE_TR.find(([re]) => re.test(n));
     return hit ? n.replace(hit[0], hit[1]) : n;
   }).join(" · ");
@@ -1672,7 +1676,7 @@ function appendLog(line) {
   log.appendChild(div);
   while (log.childElementCount > 3000) log.firstChild.remove();
   if (atBottom) log.scrollTop = log.scrollHeight;
-  if (line.trim()) $("last-line").textContent = line;
+  if (line.startsWith("[")) $("last-line").textContent = line.startsWith("[transcriber] downloading the speech model") ? t("dl_model") : line;  // library warnings stay in the log
   logCursor++;
 }
 
@@ -1683,18 +1687,19 @@ function openStream(since) {
 }
 
 let lastSt = null;
+const pctTxt = (n) => LANG === "en" ? n + "%" : "%" + n;
 document.addEventListener("visibilitychange", () => { if (!document.hidden && lastStatus !== "running") document.title = "CatCut"; });
 function renderProgress(st) {
   const pct = st.status === "done" ? 100 : st.status === "idle" ? 0 : Math.max(0, Math.min(100, st.percent || 0));
   const stage = st.status === "error" ? t("stage_error") : st.status === "idle" ? t(plan.chapters.length ? "stage_kept" : "stage_idle") : t("stage_" + (st.stage || "starting"));
   const step = st.status === "running" && st.step;
-  $("pstage").textContent = stage + (step ? " · " + t(st.stage === "render" ? "step_scene" : "step_file", step[0], step[1]) + (step[2] ? ` · %${step[2]}` : "") : st.status === "running" && st.stage === "render" ? " · " + t("step_prep") : "")
+  $("pstage").textContent = stage + (step ? " · " + t(st.stage === "render" ? "step_scene" : "step_file", step[0], step[1]) + (step[2] ? ` · ${pctTxt(step[2])}` : "") : st.status === "running" && st.stage === "render" ? " · " + t("step_prep") : "")
     + (st.step_left ? " · " + (st.step_left < 60 ? t("step_left1") : t("step_left", Math.round(st.step_left / 60))) : "");
-  $("ppct").textContent = st.status === "idle" ? "" : "%" + pct;
+  $("ppct").textContent = st.status === "idle" ? "" : pctTxt(pct);
   $("pfill").style.width = pct + "%";
   $("pcat").className = "pcat" + (st.status === "running" ? " on walk" : st.status === "done" ? " on" : "");
   $("pcat").firstElementChild.style.left = pct + "%";
-  if (st.status === "running") document.title = `%${pct} · CatCut`;
+  if (st.status === "running") document.title = `${pctTxt(pct)} · CatCut`;
   else if (lastStatus === "running" && document.hidden) document.title = `${st.status === "done" ? "✅" : "⚠️"} CatCut`;   // seen from another tab
   else if (!document.hidden) document.title = "CatCut";
   $("pbar").classList.toggle("error", st.status === "error");
@@ -2328,7 +2333,7 @@ async function planSaved(msg) { pendingEdits++; await loadPlan(true); toast(msg,
 function renderRev() {
   $("rev-btn").innerHTML = revBusy ? `<span class="spin"></span> ${esc(t("rv_busy"))}` : esc(t("rv_btn"));
   $("rev-btn").disabled = revBusy || $("badge").classList.contains("running");
-  $("rev-ex").innerHTML = rev ? "" : t("rv_ex").split("|").map(x => `<button type="button">${esc(x)}</button>`).join("");
+  $("rev-ex").innerHTML = rev ? "" : t("rv_ex").split("|").filter((x, i) => i !== 2 || plan.chapters.some(c => c.scenes.some(s => (s.tags || []).length))).map(x => `<button type="button">${esc(x)}</button>`).join("");
   const pick = (p) => p ? p[LANG === "en" ? 1 : 0] : "", skipped = rev ? rev.skipped.map(s => pick(s.text)).filter(Boolean) : [];
   $("rev-out").innerHTML = !rev ? "" : (rev.note ? `<p>${esc(pick(rev.note))}</p>` : rev.changes.length ? "" : `<p>${esc(t("rv_none"))}</p>`)
     + (rev.changes.length ? `<p>${esc(t("rv_sum", fmtTime(rev.before_sec), fmtTime(rev.after_sec)))}</p><ul>${rev.changes.map((c, i) => `<li><label><input type="checkbox" data-i="${i}" checked><span>${esc(pick(c.text))}</span></label></li>`).join("")}</ul>` : "")
@@ -2588,6 +2593,7 @@ function updateNow() {
   const why = (can, k) => busy ? t("mv_busy") : !at ? t("mv_nosc") : can ? "" : msgOf(why0 || k);
   $("nb-front").disabled = busy || !canF; $("nb-back").disabled = busy || !canB;
   $("nb-front").title = why(canF, whyF) || t("nb_front_t"); $("nb-back").title = why(canB, whyB) || t("nb_back_t");
+  const locked = fixed(sc.role); $("nb-tune").disabled = locked; $("nb-tune").title = locked ? t("tune_locked") : "";
   $("nb-moved").style.display = movedIds.has(sc.scene_id) ? "" : "none";
   setPlaying(sc.scene_id);
 }
@@ -2611,6 +2617,7 @@ $("nb-prev").addEventListener("click", () => jumpScene(-1));
 $("nb-next").addEventListener("click", () => jumpScene(1));
 $("nb-rm").addEventListener("click", () => {
   const id = $("nb-rm").dataset.sid; if (!id) return;
+  if (!curSceneIdx() && !excluded.has(id)) { toast(t("rm_gone"), "info"); return; }  // the player still shows the video before the edit
   marks.push(id); toggleMark(id);
 });
 const movedIds = new Set();
@@ -2719,8 +2726,8 @@ async function tSplit() {
   const at = +v.currentTime.toFixed(2);
   splitBusy = true; splitState();
   try {
-    const res = await post("/api/scene-split", { chapter_idx: T.ci, scene_idx: T.si, scene_id: T.id, split_sec: at });
-    plan = res; pendingEdits++;
+    await post("/api/scene-split", { chapter_idx: T.ci, scene_idx: T.si, scene_id: T.id, split_sec: at });
+    pendingEdits++;
     closeTune();
     await loadPlan(true);
     toast(t("split_ok", at.toFixed(1)), "good");
@@ -2877,7 +2884,7 @@ function renderTune() {
       all.addEventListener("click", () => { T.overlays = []; renderTune(); });
       ob.appendChild(all);
     }
-  } else ob.innerHTML = `<span class="hint">${t("t_ov_none")}</span>`;
+  } else ob.innerHTML = `<span class="hint">${t(T.ctx.overlays.length ? "t_ov_none" : "t_ov_no")}</span>`;
   renderFx(); renderMeme(); renderCap(); accBadges(); splitState();
 }
 // ---- on-screen text of the scene ----
@@ -2962,8 +2969,8 @@ async function applySuggestion(ci, si, sc, btn) {
   if (m) body.meme_after = { file: m.file, max_sec: 3 };
   sugBusy = true; btn.disabled = true; btn.textContent = "…";
   try {
-    const res = await post("/api/scene-edit", body);
-    plan = res; pendingEdits++;
+    await post("/api/scene-edit", body);
+    pendingEdits++;
     await loadPlan(true);
     toast(t("sg_applied", sugText(p)), true);
   } catch (e) { errToast(e); btn.disabled = false; btn.textContent = t("sg_badge"); }
@@ -3164,8 +3171,8 @@ async function tSave(renderNow) {
   try {
     // Always save to the plan first (instant). "Render now" then renders ONE batch,
     // including any scenes already marked for removal.
-    const res = await post("/api/scene-edit", body);
-    plan = res; pendingEdits++;
+    await post("/api/scene-edit", body);
+    pendingEdits++;
     closeTune();
     await loadPlan(true);
     if (renderNow) { await startJob("/api/rerender", { excluded: [...excluded], final: false }); pendingEdits = 0; lookFrom = null; }
@@ -3353,9 +3360,9 @@ function renderKit() {
   const body = $("pub-body"); if (!body) return;
   if (pubTab === "reels") { pubBtnState(); return; }
   const k = KIT;
-  let h = `<div class="phead"><button class="secondary sm" id="kit-gen" data-act="kit-gen">${kitBusy ? spin() + " " + esc(t("pub_gen_busy")) : esc(t(k ? "pub_regen" : "pub_gen"))}</button><span class="sp"></span>`;
-  if (k) {
-    const when = k.generated_at ? new Date(k.generated_at).toLocaleString(locale()) : "";
+  let h = `<div class="phead"><button class="secondary sm" id="kit-gen" data-act="kit-gen">${kitBusy ? spin() + " " + esc(t("pub_gen_busy")) : esc(t(k && k.generated_at ? "pub_regen" : "pub_gen"))}</button><span class="sp"></span>`;
+  if (k && k.generated_at) {  // without a date: only covers were captured so far
+    const when = new Date(k.generated_at).toLocaleString(locale());
     h += `<span class="pbadge ${k.status === "ok" ? "ok" : "warn"}">${esc(t(k.status === "ok" ? "pub_st_ok" : "pub_st_part", when))}</span>`;
   }
   h += "</div>";
@@ -3417,7 +3424,7 @@ async function designThumb() {
 }
 async function genKit() {
   if (kitBusy) return;
-  if (KIT && !confirm(t("pub_regen_confirm"))) { toast(t("pub_regen_cancel"), "info"); return; }
+  if (KIT && KIT.generated_at && !confirm(t("pub_regen_confirm"))) { toast(t("pub_regen_cancel"), "info"); return; }
   kitBusy = true; renderKit(); toast(t("pub_gen_busy"), "info");
   try { setKit(await post("/api/publish-kit/generate")); toast(t("pub_gen_done"), true); }
   catch (e) { pubErr("pub_gen_fail", e); }
@@ -3428,7 +3435,7 @@ async function genKit() {
 const curCand = () => (REELS && REELS.candidates || []).find(c => c.id === selReel) || null;
 function shortTitle(c) {
   const clean = (x) => String(x || "").replace(/#\S+/g, " ").replace(/[^\p{L}\p{N}\s'’?!.,:-]/gu, " ").split(/\s+/).filter(Boolean).slice(0, 6).join(" ");
-  return clean(c.title) || clean(c.hook);
+  return (/^\d+:\d\d–/.test(c.title) ? "" : clean(c.title)) || clean(c.hook);  // "00:00–00:15" names a cut without speech
 }
 function ed(c) {
   return EDIT[c.id] || (EDIT[c.id] = { banner: (c.hook_banner || "").trim() || shortTitle(c), bdur: "full", framing: c.framing || "crop", burn: true, cues: (c.subtitle_cues || []).map(x => ({ ...x })) });

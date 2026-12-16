@@ -595,7 +595,7 @@ def _needs_render():
 @_locked
 def run_pipeline(payload: dict = Body(...)):
     mode = str(payload.get("mode", "")).strip()
-    folder = str(payload.get("input_folder", "")).strip()
+    folder = str(payload.get("input_folder", "")).strip().strip("\"'")  # "Copy as path" adds quotes
     if not mode or "/" in mode or "\\" in mode or not (MODES_DIR / f"{mode}.json").is_file():
         raise HTTPException(400, f"Unknown mode: {mode!r}")
     folder_path = Path(folder).expanduser()

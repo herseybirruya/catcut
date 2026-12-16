@@ -89,7 +89,8 @@ def test_notes_are_turkish_on_the_turkish_page_and_unknown_ones_survive():
         assert tr != raw and not re.search(r"\b(the|render before|needs|only|found)\b", tr), tr
     assert "74" in out["joined"] and " · " in out["joined"] and "speech" not in out["joined"]
     assert out["odd"] == "brand new note"
-    assert out["en"] == NOTES
+    for raw, en in zip(NOTES, out["en"]):  # only the AI notes are reworded: their raw text is for programmers
+        assert en == raw if not raw.startswith("AI ") else "unavailable (" not in en and ".env" not in en, en
 
 
 def _server_messages():
