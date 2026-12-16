@@ -169,6 +169,13 @@ def _sig(src):
         return None
 
 
+def visible_paths(folder):
+    """Every path below `folder`, without hidden ones (._x.mp4) and hidden folders (.Trashes)."""
+    folder = Path(folder).expanduser()
+    return [p for p in sorted(folder.rglob("*"))
+            if not any(part.startswith(".") for part in p.relative_to(folder).parts)]
+
+
 def run(settings, mode, input_dir, workspace, index):
     """Block entry point. Mutates and returns `index` (the media_index dict)."""
     cfg = _cfg(settings)
@@ -180,7 +187,7 @@ def run(settings, mode, input_dir, workspace, index):
     proxy_dir = Path(workspace) / "proxies"
     proxy_dir.mkdir(parents=True, exist_ok=True)
 
-    found = sorted(p for p in Path(input_dir).expanduser().rglob("*") if not p.name.startswith("."))
+    found = visible_paths(input_dir)
     files = [p for p in found if p.suffix.lower() in VIDEO_EXTS]
     other = [p.name for p in found if p.suffix.lower() in OTHER_VIDEO_EXTS]
     if other:  # (the UI shows this line)

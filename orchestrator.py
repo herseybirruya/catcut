@@ -42,10 +42,10 @@ def save_index(path, index):
 
 def scan_raw(input_dir):
     """Raw video files of the input folder -> [(resolved_path, size_bytes)]. Only stat(), no copy."""
-    from blocks.proxy_maker import VIDEO_EXTS
+    from blocks.proxy_maker import VIDEO_EXTS, visible_paths
     out = []
-    for p in sorted(input_dir.rglob("*")):
-        if p.suffix.lower() in VIDEO_EXTS and not p.name.startswith("."):
+    for p in visible_paths(input_dir):
+        if p.suffix.lower() in VIDEO_EXTS:
             try:
                 out.append((p.resolve(), p.stat().st_size))
             except OSError:

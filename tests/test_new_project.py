@@ -164,3 +164,15 @@ def test_retry_ai_tags_the_clips_first(tmp_path, monkeypatch):
     r = TestClient(ui_server.app).post("/api/retry-ai-edit", json={"mode": "peaceful_ride"})
     assert r.status_code == 200, r.text
     assert started[0][started[0].index("--only") + 1] == "media_tagger,ai_director,renderer"
+
+
+def test_videos_in_hidden_folders_are_not_footage(tmp_path):
+    """.Trashes on an external disk holds clips the user deleted."""
+    import orchestrator
+    from blocks import proxy_maker
+    raw = tmp_path / ".catcut" / "raw"  # a hidden folder above the chosen one does not matter
+    for rel in ("a.mp4", "gun1/b.mp4", "._a.mp4", ".Trashes/501/x.mp4"):
+        (raw / rel).parent.mkdir(parents=True, exist_ok=True)
+        (raw / rel).write_bytes(b"x")
+    assert [p.name for p in proxy_maker.visible_paths(raw) if p.suffix] == ["a.mp4", "b.mp4"]
+    assert [p.name for p, _ in orchestrator.scan_raw(raw)] == ["a.mp4", "b.mp4"]

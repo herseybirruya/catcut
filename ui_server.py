@@ -602,6 +602,13 @@ def run_pipeline(payload: dict = Body(...)):
     if not folder or not folder_path.is_dir():
         raise HTTPException(400, "Çekim klasörü bulunamadı, yolu kontrol et / "
                             "Footage folder not found, check the path")
+    try:
+        os.listdir(folder_path)
+    except OSError as e:  # on a Mac: access to Desktop, Documents or a disk was not allowed
+        raise HTTPException(400, f"Bu klasör okunamıyor ({e.strerror}). Mac'te Sistem Ayarları > Gizlilik ve Güvenlik > "
+                                 f"Dosyalar ve Klasörler bölümünden Terminal'e izin ver / This folder cannot be read "
+                                 f"({e.strerror}). On a Mac, allow Terminal in System Settings > Privacy & Security > "
+                                 f"Files and Folders")
     if not PYTHON.exists():
         raise HTTPException(500, f"Python bulunamadı, kurulumu yinele: {PYTHON} / "
                             f"Python is missing, run the install again: {PYTHON}")
@@ -647,8 +654,8 @@ def _switch_project(new_folder, start):
     """Another folder without New Project: archive the whole current project (its clips leave the
     index and the new draft would overwrite its renders), then start(). If the job cannot start,
     the project comes back. Returns the archive id."""
-    from blocks.proxy_maker import VIDEO_EXTS
-    if not any(p.suffix.lower() in VIDEO_EXTS and not p.name.startswith(".") for p in new_folder.rglob("*")):
+    from blocks.proxy_maker import VIDEO_EXTS, visible_paths
+    if not any(p.suffix.lower() in VIDEO_EXTS for p in visible_paths(new_folder)):
         raise HTTPException(400, "Bu klasörde kullanılabilir video yok (.mp4, .mov, .mkv gibi), hiçbir şey değişmedi / "
                                  "No usable video in this folder (such as .mp4, .mov, .mkv), nothing was changed")
     with _project_locks():
