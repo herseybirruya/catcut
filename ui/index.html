@@ -990,7 +990,7 @@ const L = {
   t_scene_n: ["Sahne {0}", "Scene {0}"], log_btn: ["Kayıtlar", "Log"],
   pub_srt: ["⬇ Altyazı dosyası (.srt)", "⬇ Subtitles (.srt)"], pub_srt_t: ["YouTube'a yüklenecek altyazı; konuşmalardan hazırlanır", "Subtitles to upload to YouTube, made from the speech"],
   pub_srt_ok: ["{0} indirildi. YouTube Studio'da Altyazılar bölümünden yükle.", "{0} downloaded. Upload it under Subtitles in YouTube Studio."],
-  pub_srt_stale: ["{0} indirildi ama kurgu son videodan sonra değişti: önce renderla, sonra yeniden indir.", "{0} downloaded, but the edit changed after the last video: render first, then download again."],
+  pub_srt_stale: ["{0} indirildi ama son taslak ya da 4K video bu kurgudan eski: yükleyeceğin videoyu yeniden renderla, sonra altyazıyı yeniden indir.", "{0} downloaded, but the last draft or 4K video is older than this edit: render the video you will upload again, then download the subtitles again."],
   pub_srt_en: ["🌍 İngilizce altyazı", "🌍 English subtitles"],
   pub_srt_en_t: ["Konuşmaları Gemini ile İngilizceye çevirir (yalnız metin gider). YouTube'da ikinci dil olarak yükle; sonradan yalnız değişen cümleler çevrilir.", "Translates the speech into English with Gemini (only the text is sent). Upload it as a second language on YouTube; later only changed sentences are translated."],
   pub_srt_en_busy: ["Çevriliyor…", "Translating…"],
@@ -1522,7 +1522,7 @@ const NOTE_TR = [
   [/^final_4k\.mp4 not found.*/, "4K video henüz yok; taslak videodan kesildi (taslak kalitesinde). Net bir reel için önce 4K Final Render al."],
   [/^no speech in this video: .*/, "Bu videoda konuşma yok; öneriler manzara sahnelerinden seçildi."],
   [/^final_draft\.mp4 not found.*/, "Taslak video yok; önizleme 4K videodan kesildi (biraz yavaş)."],
-  [/^final_4k\.mp4 is older than the last draft.*/, "4K video son taslaktan eski, önceki kurguyu gösteriyor; taslak video kullanıldı (taslak kalitesinde). Net görüntü için 4K Final Render'ı yeniden al."],
+  [/^final_4k\.mp4 is older than the last draft.*/, "4K video son taslaktan eski, önceki kurguyu gösteriyor olabilir; taslak video kullanıldı (taslak kalitesinde). Net görüntü için 4K Final Render'ı yeniden al."],
   [/^final_4k\.mp4 \(([\d.]+)s\) and final_draft\.mp4 \(([\d.]+)s\) differ.*/, "4K video $1 sn, taslak $2 sn: reel zamanlarının tutması için eski olanı yeniden renderla."],
   [/^only (\d+) chapter\(s\): YouTube needs >= (\d+).*/, "YouTube bölümleri göstermek için en az $2 zaman damgası ister; bu videoda $1 bölüm var. İnce Ayar'da bir sahneye başlık yazarsan orası da bölüm olur."],
   [/^\S+ is ([\d.]+)s but edit_plan\.json adds up to ([\d.]+)s.*/, "Video $1 sn, kurgu $2 sn: zamanların tutması için değişiklikleri renderla."],
@@ -1808,7 +1808,7 @@ async function resetUiState() {
   $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
   lastStatus = "idle"; lastMode = null; lastElapsed = null; jobStart = null;
   current = null; outputs = []; final4k = null; markIn = null; nowId = null;
-  KIT = null; kitDesc = ""; descNew = null; if (reelAll) reelAll.stop = true; REELS = null; selReel = null; EDIT = {}; rWarn = ""; cuesOpen = false;
+  KIT = null; kitDesc = ""; descNew = null; if (reelAll) reelAll.stop = reelAll.gone = true; REELS = null; selReel = null; EDIT = {}; rWarn = ""; cuesOpen = false;
   selTitle = 0; tagsOpen = false; selFrame = null; dsgText = null; dsgMode = null; dsgResults = {};
   clearTimeout($("fresh").t); $("fresh").classList.remove("on");
   await Promise.allSettled([loadOutputs(), loadPlan(), loadClips(), loadKit(), loadReels(false)]);
@@ -2128,7 +2128,7 @@ $("final-btn").addEventListener("click", async () => {
 let plan = { chapters: [] }, playPlan = { chapters: [] }, excluded = new Set(), pendingEdits = 0, lookFrom = null;
 // "Remove" marks live on this page only, until the next render
 const marksNote = () => excluded.size ? "\n\n" + t("marks_lost", excluded.size) : "";
-window.addEventListener("beforeunload", (e) => { if (excluded.size) e.preventDefault(); });
+window.addEventListener("beforeunload", (e) => { if (excluded.size || descNew !== null) e.preventDefault(); });
 let marks = [];   // scenes marked or unmarked since the last saved edit, newest last: Ctrl+Z takes these back first
 function toggleMark(id) {
   excluded.has(id) ? excluded.delete(id) : excluded.add(id);
@@ -3321,14 +3321,17 @@ async function loadKit() {
 let descTimer = 0, descNew = null;  // descNew: written but not saved yet
 function saveDesc(ms) {  // what the user writes in the description box outlives a reload
   clearTimeout(descTimer);
-  if (!KIT) return;
-  const generated_at = KIT.generated_at;
-  descTimer = setTimeout(async () => {
-    const text = descNew;
-    if (text === null) return;
-    try { await post("/api/publish-kit/description", { text, generated_at }); if (descNew === text) descNew = null; }
-    catch (e) { errToast(e); }
-  }, ms);
+  descTimer = setTimeout(sendDesc, ms);
+}
+let descBusy = false;
+async function sendDesc() {  // one at a time: a save waits while a cover or a translation is being made
+  const text = descNew;
+  if (text === null || !KIT || descBusy) return;
+  descBusy = true;
+  try { await post("/api/publish-kit/description", { text, generated_at: KIT.generated_at }); if (descNew === text) descNew = null; }
+  catch (e) { errToast(e); }
+  descBusy = false;
+  if (descNew !== text) sendDesc();  // written meanwhile
 }
 let srtBusy = false;
 async function downloadSrt(en) {
@@ -3361,7 +3364,7 @@ function renderKit() {
   if (!hasEn) kitLang = "pri";
   if ((k.titles || []).length) h += `<div class="psec"><h4>${esc(t("pub_titles"))}<span class="sp"></span>${hasEn ? `<span class="langpill"><button type="button" data-act="title-lang" data-l="pri" class="${kitLang === "pri" ? "on" : ""}">TR</button><button type="button" data-act="title-lang" data-l="en" class="${kitLang === "en" ? "on" : ""}">EN</button></span>` : ""}</h4><div class="ptitles">` + (k.titles || []).map((x, i) =>
     `<button type="button" class="ptitle ${i === selTitle ? "sel" : ""}" data-act="copy-title" data-i="${i}" title="${esc(t("pub_title_copy_t"))}">${esc(kitLang === "en" && x.en ? x.en : x.title)}<span class="cp">⧉</span></button>`).join("") + "</div></div>";
-  h += `<div class="psec"><h4>${esc(t("pub_desc"))}<span class="sp"></span><button class="pcopy" data-act="srt" title="${esc(t("pub_srt_t"))}">${esc(t("pub_srt"))}</button>${k.language === "en" ? "" : `<button class="pcopy" data-act="srt-en" title="${esc(t("pub_srt_en_t"))}"${srtBusy ? " disabled" : ""}>${srtBusy ? spin() + " " + esc(t("pub_srt_en_busy")) : esc(t("pub_srt_en"))}</button>`}<button class="pcopy" data-act="copy-desc">${esc(t("pub_copy_all"))}</button></h4><textarea class="ptext" id="kit-desc" spellcheck="false">${esc(kitDesc)}</textarea>
+  h += `<div class="psec"><h4>${esc(t("pub_desc"))}<span class="sp"></span><button class="pcopy" data-act="srt" title="${esc(t("pub_srt_t"))}">${esc(t("pub_srt"))}</button>${k.language === "en" ? "" : `<button class="pcopy" data-act="srt-en" title="${esc(t("pub_srt_en_t"))}"${srtBusy ? " disabled" : ""}>${srtBusy ? spin() + " " + esc(t("pub_srt_en_busy")) : esc(t("pub_srt_en"))}</button>`}<button class="pcopy" data-act="copy-desc">${esc(t("pub_copy_all"))}</button></h4><textarea class="ptext" id="kit-desc" spellcheck="false"${kitBusy ? " readonly" : ""}>${esc(kitDesc)}</textarea>
     <div class="tagbar"><b>${esc(t("pub_tags_n", (k.tags || []).length))}</b><span class="sp"></span><button class="pcopy" data-act="copy-tags">${esc(t("pub_copy_tags"))}</button><button type="button" class="tgl" data-act="tags-toggle">${esc(t(tagsOpen ? "pub_tags_hide" : "pub_tags_show"))}</button></div>
     ${tagsOpen ? `<div class="ptags">${(k.tags || []).map(x => `<span class="ptag">${esc(x)}</span>`).join("")}</div>` : ""}</div>`;
   h += `<div class="psec"><h4>${esc(t("pub_thumbs"))}</h4>`;
@@ -3567,7 +3570,10 @@ async function renderAllReels() {
     } catch (e) { bad.push(e); if (e instanceof TypeError) break; }  // the program does not answer any more
     rStamp = Date.now(); await loadReels(true);
   }
-  reelBusy = reelAll = null; rview = "final"; rWarn = [...warned].join(" · "); renderReels();
+  const gone = reelAll.gone;  // another project is open now: nothing to say about this one
+  reelBusy = reelAll = null;
+  if (gone) { renderReels(); return; }
+  rview = "final"; rWarn = [...warned].join(" · "); renderReels();
   toast(t("rl_all_done", done) + (bad.length ? t("rl_all_bad", bad.length) + bad[0].message : ""), !bad.length);
 }
 async function renderReel(quality) {
