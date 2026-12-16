@@ -18,7 +18,8 @@ def ws(tmp_path, monkeypatch):
     w = tmp_path / "workspace"
     (w / "outputs").mkdir(parents=True)
     (w / "proxies").mkdir()
-    for name, path in {"WORKSPACE": w, "OUTPUTS_DIR": w / "outputs",
+    for name, path in {"WORKSPACE": w, "OUTPUTS_DIR": w / "outputs", "KIT_FILE": w / "outputs" / "publish_kit.json",
+                       "REELS_FILE": w / "outputs" / "reels_candidates.json", "REELS_DIR": w / "outputs" / "reels",
                        "MEDIA_INDEX": w / "media_index.json", "KEY_SHOTS": w / "key_shots.json",
                        "EDIT_PLAN": w / "edit_plan.json", "EDIT_PLAN_BAK": w / "edit_plan.bak.json",
                        "SETTINGS_FILE": tmp_path / "settings.json"}.items():
