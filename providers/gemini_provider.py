@@ -233,13 +233,14 @@ class GeminiProvider(BaseProvider):
 
     def _call_transient(self, fn, client, model, retries=TRANSIENT_RETRIES):
         """fn(client), retried with backoff on temporary server errors (503/500/timeouts)."""
+        waited = 0
         for attempt in range(retries + 1):
             try:
                 return fn(client)
             except Exception as e:
                 # no answer within REQUEST_TIMEOUT_S: five such waits would be most of an hour
-                last = min(retries, 1) if "ReadTimeout" in type(e).__name__ else retries
-                if attempt >= last or not _is_transient(e):
+                waited += "ReadTimeout" in type(e).__name__
+                if attempt >= retries or waited > 1 or not _is_transient(e):
                     raise
                 wait = min(TRANSIENT_MAX_S, TRANSIENT_BASE_S * 2 ** attempt)
                 wait *= random.uniform(0.85, 1.15)

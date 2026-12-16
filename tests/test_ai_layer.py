@@ -211,3 +211,11 @@ def test_an_answer_that_never_comes_is_waited_for_twice_not_five_times(provider)
         with pytest.raises(type(error)):
             provider._call_transient(fn, None, "m")
         assert len(seen) == calls
+    answers = [ConnectionError("reset"), ReadTimeout("timed out"), "ok"]  # a short error does not use up the second wait
+
+    def mixed(client):
+        a = answers.pop(0)
+        if isinstance(a, Exception):
+            raise a
+        return a
+    assert provider._call_transient(mixed, None, "m") == "ok"
