@@ -411,6 +411,9 @@ def get_settings():
 def update_settings(patch: dict = Body(...)):
     """Deep-merge a partial settings object; unknown keys are preserved."""
     current = read_json(SETTINGS_FILE)
+    for k, v in patch.items():
+        if isinstance(current.get(k), dict) and not isinstance(v, dict):
+            raise HTTPException(400, f"settings section {k} must be an object")
     merged = deep_merge(current, patch)
     if EDIT_PLAN.is_file() and "rendered_sound" not in _read_dict(WORKSPACE / PROJECT_META):
         _set_state(rendered_sound=_sound())  # a project of an older version: the video has the sound up to now

@@ -440,3 +440,11 @@ def test_hand_edit_survives_a_computer_that_went_off_during_a_new_cut(proj, monk
     ui_server._start_new_cut()
     ui_server._start_new_cut()
     assert json.loads((proj / "edit_plan.bak.json").read_text(encoding="utf-8")) == mine
+
+
+def test_a_settings_section_cannot_be_replaced_by_something_else(proj, monkeypatch):
+    path = proj / "settings.json"
+    path.write_text('{"audio": {"a": 1}}', encoding="utf-8")
+    monkeypatch.setattr(ui_server, "SETTINGS_FILE", path)
+    assert client.post("/api/settings", json={"audio": "x"}).status_code == 400
+    assert client.post("/api/settings", json={"audio": {"b": 2}}).json() == {"audio": {"a": 1, "b": 2}}
