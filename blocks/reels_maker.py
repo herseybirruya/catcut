@@ -249,7 +249,7 @@ def fallback_hook_banner(c):
     if partial:
         return partial
     tags = [t.lstrip("#").replace("_", " ").title() for t in c.get("vibe_tags") or []]
-    return " ".join(tags[:3]) or str(c.get("id") or "Reel").replace("_", " ").title()
+    return " ".join(tags[:3])
 
 
 def ensure_hook_banners(workspace_dir):
@@ -1194,7 +1194,7 @@ def render_reel(workspace_dir, start_sec, end_sec, output_name, framing=DEFAULT_
         cut = [f'"{sc["caption"]}"' for sc in win["timeline"] if sc.get("caption")
                and _overlap(start, end, sc["t0"] + gap, min(sc["t1"], sc["t0"] + gap + longest))]
         if cut:
-            warnings.append("on-screen text is cut off at the sides of a full-screen reel: "
+            warnings.append("on-screen text may be cut off at the sides of a full-screen reel: "
                             + ", ".join(cut))
     if custom_cues is not None and lead > 0:  # cues were timed against the untrimmed start
         custom_cues = [(a - lead, b - lead, t) for a, b, t in normalize_cues(custom_cues)[0]

@@ -518,6 +518,11 @@ def test_captions_endpoint_names_the_file_and_tells_when_the_edit_is_newer(ws, m
     assert client.get("/api/captions").json()["stale"]
 
 
+def test_a_cut_without_speech_gets_no_made_up_title():
+    c = {"id": "reel_custom_01", "title": "", "hook": "", "vibe_tags": []}
+    assert reels_maker.fallback_hook_banner(c) == ""  # it is burned into the video: never "Reel Custom 01"
+
+
 def test_full_screen_reel_says_when_on_screen_text_is_cut_off(ws, monkeypatch):
     _render_setup(ws, monkeypatch, rc=0)
     scene = {"scene_id": "s1", "clip_id": "a", "role": "a_roll", "start": 0.0, "end": 20.0}
@@ -531,7 +536,7 @@ def test_full_screen_reel_says_when_on_screen_text_is_cut_off(ws, monkeypatch):
                                       settings={})
         return [n for n in res["warnings"] if n.startswith("on-screen text")]
     assert notes(0, 30, "crop") == [
-        'on-screen text is cut off at the sides of a full-screen reel: "Varış günü"']
+        'on-screen text may be cut off at the sides of a full-screen reel: "Varış günü"']
     assert notes(0, 30, "blur_fill") == [] and notes(0, 19, "crop") == []
 
 
