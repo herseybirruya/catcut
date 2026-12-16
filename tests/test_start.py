@@ -83,3 +83,27 @@ def test_goes_on_with_the_venv_even_when_its_python_is_a_link_to_this_one(monkey
     with pytest.raises(SystemExit) as stop:
         start.main()
     assert not ran and ("3.10" if reason == "old python" else "requirements.txt") in str(stop.value)
+
+
+def test_a_port_is_free_again_after_its_server_closes(monkeypatch):
+    import socket
+    monkeypatch.setattr(start, "POSIX", True)
+    with socket.socket() as s:
+        s.bind((start.HOST, 0))
+        s.listen()
+        port = s.getsockname()[1]
+        assert not start.port_free(port)
+    assert start.port_free(port)
+
+
+def test_ffmpeg_full_is_found_although_homebrew_does_not_link_it(tmp_path, monkeypatch):
+    monkeypatch.setattr(start.sys, "platform", "darwin")
+    monkeypatch.setattr(start, "FFMPEG_FULL", (tmp_path / "none", tmp_path))
+    for name in ("ffmpeg", "ffprobe"):
+        (tmp_path / name).write_bytes(b"")
+    monkeypatch.setenv("PATH", "")
+    monkeypatch.setattr(start.shutil, "which",
+                        lambda n: n if str(tmp_path) in start.os.environ["PATH"] else None)
+    monkeypatch.setattr(start, "has_libass", lambda c: True)
+    start.preflight_ffmpeg()
+    assert start.os.environ["PATH"].startswith(str(tmp_path))

@@ -1,4 +1,4 @@
 #!/bin/bash
 # Double-click this file in Finder to start CatCut (macOS).
 cd "$(dirname "$0")" || exit 1
-exec python3 start.py
+exec caffeinate -i python3 start.py  # the Mac does not fall asleep during a render

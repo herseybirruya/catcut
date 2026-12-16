@@ -25,7 +25,7 @@ complicated multi-track timeline.
 | What | Notes |
 |---|---|
 | **Python 3.10+** | [python.org/downloads](https://www.python.org/downloads/) |
-| **FFmpeg** (with `ffprobe`) | macOS: `brew install ffmpeg` · Windows: `winget install Gyan.FFmpeg` · Linux: `sudo apt install ffmpeg` |
+| **FFmpeg** (with `ffprobe`) | macOS: `brew install ffmpeg ffmpeg-full` (the second one burns subtitles into Reels) · Windows: `winget install Gyan.FFmpeg` · Linux: `sudo apt install ffmpeg` |
 | **Free Gemini API key** | Get one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
 
 macOS on Apple Silicon gets hardware-accelerated encoding (VideoToolbox) and fast local
@@ -60,7 +60,7 @@ python -m pip install -r requirements.txt
 python start.py
 ```
 
-On a Mac you can double-click `CatCut.command` in Finder instead.
+On a Mac you can double-click `CatCut.command` in Finder instead. Use Chrome, or Safari 16.4 or newer.
 
 Your browser opens the studio at `http://127.0.0.1:8000`. If port 8000 is already in use, CatCut
 picks the next free port (8001–8010) and tells you which one. Options:

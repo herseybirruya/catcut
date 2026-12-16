@@ -28,10 +28,23 @@ HOST = "127.0.0.1"
 DEFAULT_PORT, PORT_SPAN = 8000, 10  # tries 8000..8010
 
 
+POSIX = os.name == "posix"
+# Homebrew does not link ffmpeg-full into PATH (Apple Silicon, Intel)
+FFMPEG_FULL = (Path("/opt/homebrew/opt/ffmpeg-full/bin"), Path("/usr/local/opt/ffmpeg-full/bin"))
+
+
 def port_free(port, host=HOST):
-    """True if nothing listens on host:port (bind test, no SO_REUSEADDR so it is honest on
-    Windows too)."""
+    """True if nothing listens on host:port. Bind test; SO_REUSEADDR only where it does not hide
+    a listener. Without it a Mac calls the port busy for a while after CatCut was closed, and the
+    browser keeps the remembered choices per port."""
+    if POSIX:
+        with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+            s.settimeout(0.5)
+            if s.connect_ex((host, port)) == 0:
+                return False
     with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+        if POSIX:
+            s.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         try:
             s.bind((host, port))
             return True
@@ -87,7 +100,7 @@ def open_when_ready(url, port, timeout=30.0):
 def ffmpeg_install_hint():
     """One-line, OS-specific FFmpeg install command."""
     if sys.platform == "darwin":
-        return "brew install ffmpeg-full   (or: brew install ffmpeg)"
+        return "brew install ffmpeg ffmpeg-full"
     if os.name == "nt":
         return "winget install --id Gyan.FFmpeg -e"
     for mgr, cmd in (("apt-get", "sudo apt-get install -y ffmpeg"),
@@ -112,13 +125,14 @@ def has_libass(ffmpeg):
 
 def preflight_ffmpeg():
     """Stop if FFmpeg/ffprobe are missing; only warn if no build has libass."""
+    full = [d for d in FFMPEG_FULL if sys.platform == "darwin" and (d / "ffmpeg").is_file()]
+    if full and not shutil.which("ffmpeg"):
+        os.environ["PATH"] = str(full[0]) + os.pathsep + os.environ.get("PATH", "")
     if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
         sys.exit("[start] FFmpeg (ffmpeg + ffprobe) was not found on PATH - proxies and "
                  "renders need it. Install it with:\n    " + ffmpeg_install_hint())
-    # keg-only Homebrew ffmpeg-full (not on PATH) is what reels_maker uses for subtitles
-    candidates = ["ffmpeg"] + [p for p in ("/opt/homebrew/opt/ffmpeg-full/bin/ffmpeg",
-                                           "/usr/local/opt/ffmpeg-full/bin/ffmpeg")
-                               if sys.platform == "darwin" and Path(p).is_file()]
+    # reels_maker uses ffmpeg-full for subtitles even when another ffmpeg is on PATH
+    candidates = ["ffmpeg"] + [str(d / "ffmpeg") for d in full]
     if not any(has_libass(c) for c in candidates):
         print("[start] WARNING: no FFmpeg build with libass ('ass'/'subtitles' filter) was "
               "found - Reels burned-in subtitles may not work.\n"
