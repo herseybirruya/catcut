@@ -83,7 +83,7 @@ def test_silent_clip_is_settled_without_loading_whisper(project, monkeypatch):
     assert not list(ws.glob("*.tmp"))
 
 
-def test_gpu_failure_falls_back_to_cpu(monkeypatch):
+def test_gpu_failure_falls_back_to_cpu(capsys, monkeypatch):
     built = []
 
     class FakeModel:
@@ -103,7 +103,15 @@ def test_gpu_failure_falls_back_to_cpu(monkeypatch):
     monkeypatch.setitem(sys.modules, "ctranslate2", type(sys)("ctranslate2"))
     sys.modules["ctranslate2"].get_cuda_device_count = lambda: 1
     monkeypatch.setattr(transcriber, "_pcm", lambda src: src)
+    have = []
+    monkeypatch.setitem(sys.modules, "faster_whisper.utils", type(sys)("faster_whisper.utils"))
+    sys.modules["faster_whisper.utils"].download_model = lambda name, local_files_only: have[0]
     _label, transcribe = transcriber._engine({"whisper_model": "small", "language": "tr"})
+    assert "downloading the speech model" in capsys.readouterr().out  # minutes without a word otherwise
+    have.append("cached")
+    built.clear()
+    _label, transcribe = transcriber._engine({"whisper_model": "small", "language": "tr"})
+    assert "downloading" not in capsys.readouterr().out
     assert transcribe("a.mp4")["segments"][0]["text"] == "merhaba"
     assert transcribe("b.mp4")["segments"] and built == ["cuda", "cpu"]  # switched once, stays
 

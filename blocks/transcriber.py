@@ -5,6 +5,7 @@ Reads the light proxy's audio track, so the raw 4K file on the SSD is never touc
 """
 import os
 import re
+from importlib import import_module
 
 # what Whisper writes in Turkish over music and silence: a subtitle credit nobody has said
 CREDIT_RE = re.compile(r"\s*altyaz[ıi]\s+m\.?\s*k\.?\s*$", re.I)
@@ -33,6 +34,14 @@ def _repo(size):
             else f"mlx-community/whisper-{size}-mlx")
 
 
+def _say_download(module, find, name):
+    """The first run fetches the model without a word for minutes: say so. (The UI translates the line.)"""
+    try:
+        getattr(import_module(module), find)(name, local_files_only=True)
+    except Exception:
+        print("[transcriber] downloading the speech model (first time only)", flush=True)
+
+
 def _engine(cfg):
     """Return (label, transcribe(src) -> {"segments": [{start, end, text, no_speech_prob}]}).
 
@@ -45,6 +54,7 @@ def _engine(cfg):
         try:
             import mlx_whisper
             repo = _repo(cfg["whisper_model"])
+            _say_download("huggingface_hub", "snapshot_download", repo)
             return f"mlx-whisper:{repo}", lambda src: mlx_whisper.transcribe(
                 src, path_or_hf_repo=repo, language=cfg["language"],
                 word_timestamps=False, verbose=None,
@@ -63,6 +73,7 @@ def _engine(cfg):
     except Exception:
         cuda = False
     device, compute = ("cuda", "float16") if cuda else ("cpu", "int8")
+    _say_download("faster_whisper.utils", "download_model", cfg["whisper_model"])
     model = WhisperModel(cfg["whisper_model"], device=device, compute_type=compute)
 
     def _transcribe(src):
