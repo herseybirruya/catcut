@@ -530,6 +530,13 @@ def test_a_reel_whose_place_shows_other_footage_is_not_rendered(proj, monkeypatc
     (ui_server.OUTPUTS_DIR / ui_server.PLAN_4K).write_bytes(ui_server.EDIT_PLAN.read_bytes())
     r = client.post("/api/reels/render", json={"candidate_id": cid, "quality": "final"})
     assert (r.status_code, r.json()["detail"]) == (500, "stop")
+    _scenes(b, c)
+    plan_4k = ui_server.OUTPUTS_DIR / ui_server.PLAN_4K
+    plan_4k.write_bytes(ui_server.EDIT_PLAN.read_bytes())
+    final = lambda: client.post("/api/reels/render", json={"candidate_id": cid, "quality": "final"}).status_code
+    assert final() == 409
+    os.utime(plan_4k, (1000, 1000))  # the 4K was remade without the app: its plan is unknown
+    assert final() == 500
     four_k.unlink()
     _scenes(a, b)  # only what comes after the Reel changed
     shown.write_bytes(ui_server.EDIT_PLAN.read_bytes())

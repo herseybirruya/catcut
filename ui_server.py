@@ -2558,7 +2558,9 @@ def render_reel_route(payload: dict = Body(...)):
         a, b = old["start_sec"], old["end_sec"]
         src, _ = reels_maker.reel_source(WORKSPACE, quality)  # the draft and the 4K may come from different plans
         plan_file = OUTPUTS_DIR / PLAN_4K if src.name == "final_4k.mp4" else _shown_plan()
-        if not _shows(plan_file, a, b, old["footage"] if plan_file.is_file() else None):  # its place in the video now shows something else
+        # no plan, or one older than the 4K (made from the command line): what it shows is unknown
+        known = plan_file.is_file() and (plan_file.name != PLAN_4K or plan_file.stat().st_mtime >= src.stat().st_mtime)
+        if not _shows(plan_file, a, b, old["footage"] if known else None):  # its place in the video now shows something else
             raise HTTPException(409, "Bu Reel, videonun henüz renderlanmamış yeni haline göre: önce Değişiklikleri Renderla'ya bas / "
                                      "This Reel fits the edit that is not rendered yet: press Render Changes first"
                                 if _shows(EDIT_PLAN, a, b, old["footage"]) else
