@@ -1074,10 +1074,14 @@ def _pool_window(index, speech, busy, d, ctx_tags, preferred, order, near_cid, o
                 or c["duration"] < d or (only is not None and cid not in only):
             continue
         dur, step = c["duration"], d + FILL_GAP_S
-        starts = sorted((i * step for i in range(int((dur - d) // step) + 1)),
+        used = busy.get(cid, [])
+        # regular steps, and right after / before what is already used
+        starts = sorted((a for a in [*(i * step for i in range(int((dur - d) // step) + 1)),
+                                     *(e + FILL_GAP_S for _, e in used), *(b - FILL_GAP_S - d for b, _ in used)]
+                         if 0 <= a <= dur - d),
                         key=lambda t: abs(t + d / 2 - dur / 2))
         win = next((a for a in starts if not any(a < e + FILL_GAP_S and a + d > b - FILL_GAP_S
-                                                 for b, e in busy.get(cid, []))), None)
+                                                 for b, e in used)), None)
         if win is None:
             continue
         tags = set(c.get("tags", []))

@@ -148,3 +148,10 @@ def test_no_swap_while_rendering_or_without_a_plan(ws, monkeypatch):
     monkeypatch.setattr(ui_server.RUN, "info", lambda: {"status": "running"})
     assert _swap(scene_idx=1).status_code == 409
     assert client.get("/api/scene-swap-options/0/1").status_code == 409
+
+
+def test_free_footage_between_the_regular_steps_is_found():
+    from blocks.ai_director import FILL_GAP_S, _pool_window
+    index = {"clips": {"x": {"duration": 12.0, "tags": []}}}
+    win = _pool_window(index, {}, {"x": [(0.0, 11.0 - FILL_GAP_S - 2.5)]}, 3.0, set(), set(), {}, "x")
+    assert win[:3] == ("x", 8.5, 3.0)  # no regular step starts there
