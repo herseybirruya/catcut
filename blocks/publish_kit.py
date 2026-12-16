@@ -414,16 +414,26 @@ def translated_captions(workspace, settings, lang="en"):
     missing = []
 
     def translate(sentences):
-        for _ in range(2):  # the second round asks for the lines the first answer left out
+        for again in (False, True):  # the second round asks for the lines the first answer left out
             todo = [s for s in dict.fromkeys(sentences) if s not in known]
             for i in range(0, len(todo), TRANSLATE_BATCH):
                 part = todo[i:i + TRANSLATE_BATCH]
-                answer, _model = gemini_json(
-                    settings, TRANSLATE_PROMPT.format(lang={"en": "English"}.get(lang, lang)) + json.dumps(
-                        [{"n": n, "text": s} for n, s in enumerate(part, 1)], ensure_ascii=False), TRANSLATE_SCHEMA, 0.2)
-                for x in answer.get("lines") or []:
+                try:
+                    answer, _model = gemini_json(
+                        settings, TRANSLATE_PROMPT.format(lang={"en": "English"}.get(lang, lang)) + json.dumps(
+                            [{"n": n, "text": s} for n, s in enumerate(part, 1)], ensure_ascii=False), TRANSLATE_SCHEMA, 0.2)
+                except Exception as e:
+                    if not again:
+                        raise
+                    print(f"[publish_kit] {len(todo) - i} sentence(s) stay in the original language: {str(e)[:120]}")
+                    break
+                lines = answer.get("lines") if isinstance(answer, dict) else None
+                lines = [x for x in lines if isinstance(x, dict) and type(x.get("n")) is int] if isinstance(lines, list) else []
+                if any(x["n"] == 0 for x in lines):  # counted from 0: every line would get its neighbour's text
+                    lines = []
+                for x in lines:
                     text = " ".join(str(x.get("text") or "").split())
-                    if text and isinstance(x.get("n"), int) and 1 <= x["n"] <= len(part):
+                    if text and 1 <= x["n"] <= len(part):
                         known[part[x["n"] - 1]] = text
                 tmp = path.with_suffix(".tmp")  # after every request: a used-up quota loses nothing
                 tmp.write_text(json.dumps(known, indent=1, ensure_ascii=False), encoding="utf-8")

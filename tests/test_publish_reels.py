@@ -621,6 +621,25 @@ def test_meme_files_with_turkish_names_keep_their_name_and_mood():
         assert m._filename_tags(name("ALKIŞ.mp3"), 5)[0] == "applause"
         assert m._filename_tags(name("gülme krizi.mp4"), 5)[0] == "laugh"
     assert m._filename_tags(Path("awkward_blink.mp4"), 5) == ["awkward", "reaction", "funny"]
+    assert m._filename_tags(Path("büyük hata.mp4"), 5)[0] == "fail" and m._filename_tags(Path("drumroll.mp3"), 5)[0] == "suspense"
+    for name in ("hatay_gezisi", "hayırlı_olsun", "sınırlı sayıda", "kazandibi", "bodrum", "ortada", "noktada"):
+        assert m._filename_tags(Path(name + ".mp4"), 5) == ["reaction", "funny", "cutaway"], name
+
+
+def test_names_read_by_an_older_version_are_read_again(tmp_path):
+    from blocks import meme_library as m
+    folder = m.ensure_meme_folder(tmp_path)
+    (folder / "şok.mp3").write_bytes(b"x")
+    settings = {"meme_library": {"ai_tagging": False}}
+    m.index_memes(tmp_path, tmp_path / "workspace", settings)
+    path = tmp_path / "workspace" / m.INDEX_FILE
+    data = json.loads(path.read_text(encoding="utf-8"))
+    for entry in data["memes"].values():
+        entry.update(label="ok", tags=["sfx"])
+    path.write_text(json.dumps(data), encoding="utf-8")
+    m.index_memes(tmp_path, tmp_path / "workspace", settings)
+    entry, = json.loads(path.read_text(encoding="utf-8"))["memes"].values()
+    assert entry["label"] == "şok" and entry["tags"][0] == "shock"
 
 
 # ---------------------------------------------------------------- translated captions -------
@@ -746,3 +765,30 @@ def test_a_rewritten_description_is_kept_but_never_written_over_a_newer_kit(ws, 
     assert client.post("/api/publish-kit/description", json={"text": "benim", "generated_at": "t1"}).json() == {"ok": True}
     assert json.loads(kit.read_text(encoding="utf-8")) == {
         "generated_at": "t1", "description": "benim", "description_edited": True, "titles": [1]}
+
+
+@pytest.mark.parametrize("bad", [None, [], {"lines": None}, {"lines": [None, "x"]},
+                                 {"lines": [{"n": 0, "text": "A"}, {"n": 1, "text": "B"}]},  # counted from 0
+                                 {"lines": [{"n": True, "text": "A"}]}])
+def test_an_unusable_translation_is_never_kept(ws, monkeypatch, bad):
+    _spoken(ws, "Merhaba dünya.", 0, 8, _scene("s1", "a", 0, 8))
+    monkeypatch.setattr(publish_kit, "gemini_json", lambda *a, **k: (bad, "m"))
+    srt, missing = publish_kit.translated_captions(ws, SETTINGS)
+    assert missing == 1 and "Merhaba dünya." in srt
+    assert json.loads((ws / "outputs" / "captions_en.json").read_text(encoding="utf-8")) == {}
+
+
+def test_translated_lines_are_given_when_the_second_round_fails(ws, monkeypatch):
+    (ws / "edit_plan.json").write_text(json.dumps(_plan(_scene("s1", "a", 0, 8))), encoding="utf-8")
+    (ws / "media_index.json").write_text(json.dumps({"clips": {"a": {"transcript_segments": [
+        {"start": 0, "end": 4, "text": "Merhaba dünya."}, {"start": 4, "end": 8, "text": "Burası çok güzel."}]}}}), encoding="utf-8")
+    calls = []
+
+    def answer(*a, **k):
+        calls.append(1)
+        if len(calls) > 1:
+            raise RuntimeError("429 RESOURCE_EXHAUSTED")
+        return {"lines": [{"n": 1, "text": "Hello world."}]}, "m"
+    monkeypatch.setattr(publish_kit, "gemini_json", answer)
+    srt, missing = publish_kit.translated_captions(ws, SETTINGS)
+    assert missing == 1 and "Hello world." in srt and "Burası çok güzel." in srt

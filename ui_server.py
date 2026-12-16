@@ -2126,8 +2126,8 @@ def get_reel_file(filename: str, request: Request):
 def _need_free_outputs():
     """Renders rewrite outputs/: refuse while a reel or publish-kit job is still reading it."""
     if KIT_LOCK.locked() or REELS_LOCK.locked():
-        raise HTTPException(409, "Reels / yayın paketi işi çalışıyor, bitmesini bekle / "
-                                 "A Reels or publish-kit job is running, wait for it")
+        raise HTTPException(409, "Reels ya da yayın paketinde bir iş sürüyor (altyazı çevirisi de olabilir), bitmesini bekle / "
+                                 "A Reels or publish-kit job is running (maybe the subtitles), wait for it")
 
 
 def _need_idle():
@@ -2187,7 +2187,8 @@ def translate_captions():
         text, missing = publish_kit.translated_captions(WORKSPACE, settings, "en")
         return text
     if not KIT_LOCK.acquire(blocking=False):
-        raise HTTPException(409, "Yayın paketi hazırlanıyor, bitmesini bekle / The publish kit is busy, wait for it")
+        raise HTTPException(409, "Yayın paketinde bir iş sürüyor (kapak, altyazı çevirisi ya da paket), bitmesini bekle / "
+                                 "The publish kit is busy (cover, subtitles or the kit), wait for it")
     try:
         return {**_captions(settings, "en", make), "missing": missing}
     except HTTPException:
@@ -2236,7 +2237,8 @@ def generate_publish_kit_route():
     """Runs blocks.publish_kit in the worker threadpool (event loop stays free)."""
     _need_idle()
     if not KIT_LOCK.acquire(blocking=False):
-        raise HTTPException(409, "Yayın paketi zaten oluşturuluyor / Publish kit is already being generated")
+        raise HTTPException(409, "Yayın paketinde bir iş sürüyor (kapak, altyazı çevirisi ya da paket), bitmesini bekle / "
+                                 "The publish kit is busy (cover, subtitles or the kit), wait for it")
     try:
         from blocks import publish_kit
         publish_kit.generate_publish_kit(WORKSPACE, _read_or(SETTINGS_FILE, {}))

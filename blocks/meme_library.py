@@ -81,7 +81,9 @@ WORD_MOODS = {"awkward": "awkward", "blink": "awkward", "stare": "awkward", "cri
               "huzun": "sad", "kizgin": "angry", "sinirli": "angry", "alkis": "applause", "panik": "panic",
               "zafer": "win", "basari": "win", "kazan": "win", "kutlama": "celebrate", "dans": "celebrate",
               "garip": "awkward", "tuhaf": "awkward", "sessiz": "silence", "gerilim": "suspense",
-              "davul": "suspense", "hayir": "nope", "hata": "fail"}
+              "davul": "suspense", "hayir": "nope", "hata": "fail",
+              "kazandi": "win", "drumroll": "suspense"}
+WHOLE = {"hata", "hayir", "kazan", "kazandi", "sinirli", "drum", "tada"}  # also inside Hatay, Bodrum, ortada ...
 PROMPT = ("This is a frame from a short meme / reaction clip a video editor drops in as a "
           "comedic cutaway. Return JSON with 'label': a short lowercase English label (2-5 "
           "words, e.g. 'awkward side blink') and 'tags': {n} lowercase single-word mood tags "
@@ -225,11 +227,11 @@ def _filename_label(path):
 
 
 def _filename_tags(path, n):
-    plain = unicodedata.normalize("NFD", "_".join(_words(path)).replace("ı", "i"))
+    plain = unicodedata.normalize("NFD", "_".join(_words(path)).replace("sınırlı", "").replace("ı", "i"))  # sınırlı (limited) is not sinirli (angry)
     stem = "".join(c for c in plain if not unicodedata.combining(c))
     words, tags = stem.split("_"), []
     for word, mood in WORD_MOODS.items():
-        hit = word in words if len(word) <= 3 else word in stem
+        hit = word in words if len(word) <= 3 or word in WHOLE else word in stem
         if hit and mood not in tags:
             tags.append(mood)
     fillers = ("sfx", "reaction", "funny") if is_audio(path) else ("reaction", "funny", "cutaway")
@@ -311,6 +313,12 @@ def index_memes(project_root=ROOT, workspace_dir=None, settings=None):
     if todo and provider is None:
         print(f"[meme_library] Gemini unavailable ({why}): filename-based labels/tags")
     changed = bool(pruned)
+    for p in files:  # a name costs nothing to read: follow the rules of this version
+        entry = data["memes"].get(_key(p, project_root)) or {}
+        now = {"label": _filename_label(p), "tags": _filename_tags(p, n)}
+        if entry.get("source") == "filename" and any(entry.get(k) != v for k, v in now.items()):
+            entry.update(now)
+            changed = True
     for p in todo:
         key = _key(p, project_root)
         dur = None if is_image(p) else _duration(p)
