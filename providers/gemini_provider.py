@@ -19,6 +19,8 @@ DEFAULT_MODEL = "gemini-2.5-flash"
 INLINE_LIMIT = 15 * 1024 * 1024  # larger proxies go through the Files API
 UPLOAD_PROCESSING_TIMEOUT_S = 300  # give up on an upload stuck in PROCESSING after this
 
+REQUEST_TIMEOUT_S = 600  # the SDK waits forever by default, e.g. after the computer slept
+
 PRIVACY_TAGS = ("child_visible", "plate_visible")
 
 PROMPT = (
@@ -214,7 +216,8 @@ class GeminiProvider(BaseProvider):
     def _client_at(self, i):
         with self._lock:
             if i not in self._clients:
-                self._clients[i] = genai.Client(api_key=self._keys[i])
+                self._clients[i] = genai.Client(
+                    api_key=self._keys[i], http_options=types.HttpOptions(timeout=REQUEST_TIMEOUT_S * 1000))
             return self._clients[i]
 
     def _scrub(self, text):
