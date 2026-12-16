@@ -118,7 +118,7 @@ def test_common_requests_need_no_ai(ai, text, order):
     "içinde tekne görünen sahneleri sil", "içinde tekne olmayan sahneleri sil", "içinde köprü geçmeyen sahneleri sil",
     "3. sahneyi sil ve 4. sahneyi ikiye böl", "tekne sahnelerini biraz sil", "3. sahneye başlık ekle: Plaj ve başa al",
     "Deniz'in sahnelerini sil", "cut scene 5 to 3", "shorten scene 5 to 3", "3. sahneyi biraz öne al",
-    "tekneyi sil", "3. sahneyi sil ama müzik kalsın", "ayna sahnelerini sil", "çatı sahnelerini sil"])
+    "müzisyenleri sil", "tekneyi sil", "3. sahneyi sil ama müzik kalsın", "ayna sahnelerini sil", "çatı sahnelerini sil"])
 def test_half_understood_requests_go_to_the_ai_never_guessed(ai, text):
     assert ra.parse_request(text, PLAN, ra.context({"clips": CLIPS}, {})) is None
 

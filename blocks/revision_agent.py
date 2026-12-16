@@ -497,7 +497,7 @@ ELSEWHERE = (  # understood, but another control does it
      ("Yalnız son değişiklik için sahnelerin altındaki “Son Değişikliği Geri Al”, hepsi için “Önceki Plana Dön” "
       "düğmesini kullan",
       "Use “Undo Last Change” under the scenes for the last change only, “Restore Previous Plan” for all of them")),
-    (rf"(?:arka plan |fon )?muzi\w*(?: sesi\w*| seviyesi\w*)? (?:biraz |daha )*(?:kapat|kis|ac|yukselt|azalt|artir|dusur|kaldir|cikar|sil){ASK}"
+    (rf"(?:arka plan |fon )?muzi[kg]\w*(?: sesi\w*| seviyesi\w*)? (?:biraz |daha )*(?:kapat|kis|ac|yukselt|azalt|artir|dusur|kaldir|cikar|sil){ASK}"
      r"|(?:turn|switch) (?:the )?music (?:off|down|up)|(?:lower|raise|mute|remove) the music",
      ("Müzik için sağ üstteki Ayarlar'da “Müzik seviyesi” (Kapalı, Kısık, Normal, "
       "Yüksek) ve “Konuşmada müzik” seçeneklerini kullan",

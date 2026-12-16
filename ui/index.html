@@ -998,7 +998,7 @@ const L = {
   pub_srt_none: ["Videoda konuşma yok, altyazı çıkmadı.", "Nobody speaks in this video, so there are no subtitles."],
   step_prep: ["ışık ve müzik ölçülüyor", "measuring light and music"],
   step_left: ["bu adım yaklaşık {0} dk daha sürer", "about {0} min left in this step"], step_left1: ["bu adım birazdan biter", "this step is nearly done"],
-  dl_model: ["Konuşma tanıma modeli indiriliyor (yalnız ilk seferde, 1,5 GB ya da daha büyük). İnternet hızına göre dakikalar sürebilir.", "Downloading the speech model (first time only, 1.5 GB or more). This can take minutes, depending on your internet."],
+  dl_model: ["Konuşma tanıma modeli indiriliyor (yalnız ilk seferde, yaklaşık 1,6 GB). İnternet hızına göre dakikalar sürebilir.", "Downloading the speech model (first time only, about 1.6 GB). This can take minutes, depending on your internet."],
   step_scene: ["sahne {0} / {1}", "scene {0} of {1}"], step_file: ["dosya {0} / {1}", "file {0} of {1}"],
   look_h: ["Renk görünümü", "Colour look"], look_hint: ["Örnekler kendi görüntündendir. Açılış/kapanış ve meme'lere uygulanmaz.", "Samples are your own footage. Not applied to the intro, outro or memes."],
   look_done: ["Görünüm seçildi: {0}. Videoda görmek için değişiklikleri renderla.", "Look picked: {0}. Render the changes to see it."],
@@ -1581,7 +1581,7 @@ const sayRun = (n) => LANG === "en" ? n : RUN_TR.reduce((s, [re, tr]) => s.repla
 function sayNote(note) {
   return String(note).split(" · ").map(n => {
     const ai = n.match(/^AI (metadata|design|.+?) unavailable \((.*)\)\. /s);
-    if (LANG === "en") return !ai ? n : t(awReasonKey(ai[2])).replace("press “Retry”", "try again") + ({ design: " The cover was made with the local design.", metadata: " Titles are empty; chapters and cover frames are ready." }[ai[1]] || "");
+    if (LANG === "en") return !ai ? n : t(awReasonKey(ai[2])).replace("press “Retry”", "try again").replace("See the details below;", `Details: ${ai[2].split("\n")[0].slice(0, 160)}.`) + ({ design: " The cover was made with the local design.", metadata: " Titles are empty; chapters and cover frames are ready." }[ai[1]] || "");
     if (ai) return t(awReasonKey(ai[2])).replace("“Tekrar Dene”ye bas", "yeniden dene").replace("Ayrıntı aşağıda;", `Ayrıntı: ${ai[2].split("\n")[0].slice(0, 160)}.`) + (ai[1] === "design" ? " Kapak yerel tasarımla hazırlandı." : ai[1] === "metadata" ? " Başlıklar boş; bölümler ve kapak kareleri hazır." : "");
     const hit = NOTE_TR.find(([re]) => re.test(n));
     return hit ? n.replace(hit[0], hit[1]) : n;
@@ -3435,7 +3435,7 @@ async function genKit() {
 const curCand = () => (REELS && REELS.candidates || []).find(c => c.id === selReel) || null;
 function shortTitle(c) {
   const clean = (x) => String(x || "").replace(/#\S+/g, " ").replace(/[^\p{L}\p{N}\s'’?!.,:-]/gu, " ").split(/\s+/).filter(Boolean).slice(0, 6).join(" ");
-  return (/^\d+:\d\d–/.test(c.title) ? "" : clean(c.title)) || clean(c.hook);  // "00:00–00:15" names a cut without speech
+  return (/^\d+(:\d\d)+–/.test(c.title) ? "" : clean(c.title)) || clean(c.hook);  // "00:00–00:15" names a cut without speech
 }
 function ed(c) {
   return EDIT[c.id] || (EDIT[c.id] = { banner: (c.hook_banner || "").trim() || shortTitle(c), bdur: "full", framing: c.framing || "crop", burn: true, cues: (c.subtitle_cues || []).map(x => ({ ...x })) });
