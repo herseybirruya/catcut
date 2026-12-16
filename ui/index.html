@@ -3316,6 +3316,7 @@ function setKit(k) {
 }
 async function loadKit() {
   try { setKit(await api("/api/publish-kit")); } catch (e) { KIT = null; pubErr("pub_gen_fail", e); }
+  if (descNew !== null) saveDesc(0);  // a save that failed before
   if (pubTab === "kit") renderKit();
 }
 let descTimer = 0, descNew = null;  // descNew: written but not saved yet
