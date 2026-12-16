@@ -345,3 +345,16 @@ def test_unplayable_songs_are_left_out_and_licences_are_said(tmp_path, monkeypat
     monkeypatch.setattr(beat_detector, "_analyze_all", lambda tracks, ws: {})
     beat_detector.run(settings, {}, None, tmp_path, {"clips": {}})
     assert "NOTICE: no music was found" in capsys.readouterr().out and not (tmp_path / "audio_plan.json").exists()
+
+
+@pytest.mark.parametrize("platform,hardware", [("darwin", [True, False, False]), ("linux", [False, False]), ("win32", [False])])
+def test_only_a_mac_reads_video_with_its_chip_and_falls_back(monkeypatch, tmp_path, platform, hardware):
+    cmds = []
+    monkeypatch.setattr(proxy_maker, "_encode", lambda cmd, *a: cmds.append(cmd) and False)
+    monkeypatch.setattr(proxy_maker, "_h264_encoder", lambda: "libx264" if platform == "win32" else "h264_videotoolbox")
+    monkeypatch.setattr(proxy_maker, "_cfr_args", lambda: [])
+    monkeypatch.setattr(proxy_maker, "_probe", lambda src: None)
+    monkeypatch.setattr(proxy_maker.color, "sdr_filter", lambda src: "")
+    monkeypatch.setattr(proxy_maker.sys, "platform", platform)
+    assert not proxy_maker._make_proxy(tmp_path / "a.mp4", tmp_path / "p.mp4", 360)
+    assert ["-hwaccel" in c for c in cmds] == hardware and "libx264" in cmds[-1]

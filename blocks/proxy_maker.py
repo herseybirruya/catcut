@@ -124,9 +124,12 @@ def _make_proxy(src, dst, height, fps=DEFAULT_FPS, step="(1/1)"):
     sdr = color.sdr_filter(src)
     vf = (f"fps={fps},scale=trunc({height}*dar/2)*2:{height},setsar=1,"
           f"{sdr + ',' if sdr else ''}format=yuv420p,{color.TAG}")
-    encoders = [_h264_encoder()] + (["libx264"] if _h264_encoder() != "libx264" else [])
-    for enc in encoders:
-        cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(src), "-map", "0:v:0", "-map", "0:a:0?",
+    enc = _h264_encoder()
+    tries = [([], enc)] + ([([], "libx264")] if enc != "libx264" else [])
+    if sys.platform == "darwin":  # the Mac's video chip also reads 4K about twice as fast
+        tries.insert(0, (["-hwaccel", "videotoolbox"], enc))
+    for n, (decode, enc) in enumerate(tries):
+        cmd = ["ffmpeg", "-y", "-v", "error", *decode, "-i", str(src), "-map", "0:v:0", "-map", "0:a:0?",
                "-vf", vf, *_cfr_args(), "-r", str(fps), *_vcodec(enc), *color.TAG_ARGS,
                "-c:a", "aac", "-b:a", "64k", "-af", "aresample=async=1",
                "-map_metadata", "-1", "-movflags", "+faststart", str(tmp)]
@@ -134,8 +137,9 @@ def _make_proxy(src, dst, height, fps=DEFAULT_FPS, step="(1/1)"):
             tmp.replace(dst)
             return True
         tmp.unlink(missing_ok=True)
-        if enc != encoders[-1]:
-            print(f"[proxy_maker] {enc} failed on {Path(src).name}, retrying with libx264")
+        if n + 1 < len(tries):
+            print(f"[proxy_maker] {'hardware decoding' if decode else enc} failed on {Path(src).name}, "
+                  f"retrying with {'software decoding' if decode else tries[n + 1][1]}")
     return False
 
 

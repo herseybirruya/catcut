@@ -202,36 +202,17 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
 
 ## Recent features
 
-- **Change the edit by typing:** write a request above the scene cards, such as *"delete scene 3"* or
-  *"cut the video to 2 minutes"*, *"remove the silent scenes"*, *"delete everything after scene 10"* or
-  *"remove the boat scenes in chapter 2"*. Turkish works the same way. CatCut shows what will change before it saves anything. Common
-  requests are understood locally. Anything else is sent to Gemini with scene and tag summaries only.
-- **Swap a shot:** replace a scene with another shot that has the same tag.
-- **On-screen text and price tags:** add a title or a price in the fine-tune window. When someone says
-  a price, the scene card offers it as a one-click tag. Type your exchange rate once in Settings
-  (`baht 1,3`) and the tag also shows the price in Turkish lira: "250 baht (325 TL)".
+- **Told when the AI was weak:** if Gemini was busy and its backup model made the edit, or a video could not
+  be tagged, a yellow note above the preview says so. **Retry AI Edit** runs only what is missing, the edit
+  and the render. If Gemini still does not answer, the edit you have is kept.
+- **The length you chose:** when the AI leaves conversations out and the cut ends up too short, CatCut adds
+  them in filming order (not for "Short").
+- **Faster on a Mac:** the Mac's video chip also reads the originals while the small copies are made. Windows
+  and Linux work as before.
 - **Music credits:** the YouTube description in the publish kit ends with the songs that play in the video.
-- **Reel caption:** **Copy Caption** copies the Reel's title and hashtags for Instagram or Shorts.
-- **All Reels at once:** **Render All in 1080p** renders every suggested Reel that has no final file yet, one after another. Press it again to stop after the current one.
-- **Colour looks:** pick a look from real sample frames of your own footage. The default changes nothing.
-- **Cat walk:** an optional scene effect. CatCut's black cat walks across the bottom of the picture.
-- **Like paw:** another optional effect. The cat's paw presses a like button in the corner. The scene
-  card suggests it when you ask viewers to like or subscribe.
-- **YouTube chapters from your titles:** a scene with an on-screen title starts a chapter in the
-  description of the publish kit.
 - **iPhone HDR footage:** HLG and PQ clips are converted to standard colours, so they do not look
   washed out next to the other clips.
-- **Faster edits:** a draft renders only the scenes you changed. While large files are converted, the
-  progress bar shows the percentage.
-- **Subtitles for YouTube:** the publish kit offers an `.srt` file that matches the final cut.
-  **English subtitles** translates the same file with Gemini for viewers abroad. Only the text is sent, and each
-  sentence is translated once.
-- **Misheard words:** speech recognition gets place names wrong. Correct the sentence in the **Fine-Tune**
-  window, section G. The subtitle file and the scene cards use the new text at once.
-- **Find a scene:** with 12 or more scenes, a search box above the cards looks through the spoken words,
-  tags, file names and on-screen text.
-- **Time left:** long steps show about how many minutes they still need.
-- **Earlier projects:** reopen an archived project with its plan and renders.
+- **Faster edits:** a draft renders only the scenes you changed.
 - **Native folder picker:** click **📁 Browse** (`📁 Seç` in Turkish) to choose your footage folder with the system dialog instead of typing a path.
 - **Multiple Gemini keys:** set `GEMINI_API_KEYS` in `.env` as comma-separated backup keys. On a 429 (quota) error CatCut switches to the next key automatically.
 - **Incremental saving & resume:** tagging results are saved after every clip. If the quota runs out, processed clips are kept and the next run continues where it stopped.
