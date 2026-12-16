@@ -448,3 +448,45 @@ def test_a_settings_section_cannot_be_replaced_by_something_else(proj, monkeypat
     monkeypatch.setattr(ui_server, "SETTINGS_FILE", path)
     assert client.post("/api/settings", json={"audio": "x"}).status_code == 400
     assert client.post("/api/settings", json={"audio": {"b": 2}}).json() == {"audio": {"a": 1, "b": 2}}
+
+
+def _cut_off(monkeypatch, end):
+    """A new AI cut whose computer went off after the plan was written."""
+    def power_cut(*job):
+        plan = json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))
+        plan["chapters"][0]["scenes"][0]["end"] = end
+        ui_server.EDIT_PLAN.write_text(json.dumps(plan), encoding="utf-8")
+    monkeypatch.setattr(ui_server, "_start_process", power_cut)
+    ui_server._start_new_cut()
+
+
+def test_a_step_back_after_a_power_cut_keeps_the_edit_made_by_hand(proj, monkeypatch):
+    _job(monkeypatch, "pass", "rerender")
+    _edit(9)
+    _cut_off(monkeypatch, 5)
+    _edit(3)
+    assert client.post("/api/step-back", json={}).status_code == 200
+    _cut_off(monkeypatch, 4)
+    assert _backed_up() == 9
+
+
+def test_a_job_that_cannot_start_after_a_power_cut_keeps_the_edit_made_by_hand(proj, monkeypatch):
+    _job(monkeypatch, "pass", "rerender")
+    _edit(9)
+    _cut_off(monkeypatch, 5)
+
+    def fails(*a):
+        raise ui_server.HTTPException(500, "x")
+    monkeypatch.setattr(ui_server, "_start_process", fails)
+    with pytest.raises(ui_server.HTTPException):
+        ui_server._start_new_cut()
+    _cut_off(monkeypatch, 4)
+    assert _backed_up() == 9
+
+
+def test_a_nested_settings_section_cannot_be_replaced_either(proj, monkeypatch):
+    path = proj / "settings.json"
+    path.write_text('{"audio": {"a": {"b": 1}}}', encoding="utf-8")
+    monkeypatch.setattr(ui_server, "SETTINGS_FILE", path)
+    assert client.post("/api/settings", json={"audio": {"a": "x"}}).status_code == 400
+    assert json.loads(path.read_text(encoding="utf-8")) == {"audio": {"a": {"b": 1}}}

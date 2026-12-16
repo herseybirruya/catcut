@@ -356,6 +356,14 @@ def deep_merge(base, patch):
     return base
 
 
+def _check_sections(base, patch):
+    for k, v in patch.items():
+        if isinstance(base.get(k), dict):
+            if not isinstance(v, dict):
+                raise HTTPException(400, f"settings section {k} must be an object")
+            _check_sections(base[k], v)
+
+
 def safe_output(filename):
     """Resolve a .mp4 inside OUTPUTS_DIR or raise 404 (blocks path traversal)."""
     if "/" in filename or "\\" in filename or not filename.lower().endswith(".mp4"):
@@ -411,9 +419,7 @@ def get_settings():
 def update_settings(patch: dict = Body(...)):
     """Deep-merge a partial settings object; unknown keys are preserved."""
     current = read_json(SETTINGS_FILE)
-    for k, v in patch.items():
-        if isinstance(current.get(k), dict) and not isinstance(v, dict):
-            raise HTTPException(400, f"settings section {k} must be an object")
+    _check_sections(current, patch)
     merged = deep_merge(current, patch)
     if EDIT_PLAN.is_file() and "rendered_sound" not in _read_dict(WORKSPACE / PROJECT_META):
         _set_state(rendered_sound=_sound())  # a project of an older version: the video has the sound up to now
@@ -498,11 +504,12 @@ def _start_new_cut(*job):
     if not EDIT_PLAN.is_file():
         return _start_process(*job)
     _back_up_for_new_cut()
-    _set_state(cut_from=_read_dict(WORKSPACE / PROJECT_META).get("cut_from") or _plan_mark())
+    before = _read_dict(WORKSPACE / PROJECT_META).get("cut_from")
+    _set_state(cut_from=before or _plan_mark())
     try:
         _start_process(*job)
     except Exception:
-        _set_state(cut_from=None)
+        _set_state(cut_from=before)
         _restore_backup()
         raise
 
@@ -539,6 +546,9 @@ STEPS_MAX = 50
 def _write_edit(plan):
     """Every edit made on the page is saved here: backup, the plan itself, one step for Ctrl+Z."""
     _back_up_plan()
+    cut_from = _read_dict(WORKSPACE / PROJECT_META).get("cut_from")
+    if cut_from and cut_from != _plan_mark():  # a cut the computer went off in: a step back can lead to it again
+        _set_state(unseen_plan=_plan_mark())
     before = EDIT_PLAN.read_bytes()
     if STEPS and STEPS[-1][1] != before:  # another plan since then (new draft, opened project)
         STEPS.clear()
@@ -2169,7 +2179,7 @@ def get_publish_kit():
 @app.get("/api/captions")
 def get_captions():
     """Subtitle file of the whole video for YouTube: {filename, text, stale}. stale = the plan
-    was edited after the last render, so the times belong to the next video."""
+    was edited after the last render of the draft or the 4K, so the times belong to the next video."""
     from blocks import publish_kit, reels_maker
     settings = _read_or(SETTINGS_FILE, {})
     return _captions(settings, publish_kit.primary_language(settings),
@@ -2211,8 +2221,8 @@ def _captions(settings, lang, make):
     except FileNotFoundError as e:
         raise HTTPException(400, f"Önce bir taslak oluştur / Generate a draft first: {e}")
     timeline = publish_kit.build_timeline(plan, settings)
-    video, _ = publish_kit.kit_video(WORKSPACE, timeline)
-    stale = bool(publish_kit.sync_notes(timeline, video, publish_kit.ffprobe_duration(video)
+    video, notes = publish_kit.kit_video(WORKSPACE, timeline)  # notes: the 4K belongs to another cut
+    stale = bool(notes or publish_kit.sync_notes(timeline, video, publish_kit.ffprobe_duration(video)
                                         if video.is_file() else None))
     folder = _project_folder()
     slug = _slug(folder.name) if folder else ""
