@@ -226,7 +226,7 @@ def build_timeline(plan, settings):
     meme_cap = renderer._pos(rcfg.get("meme_max_sec"), renderer.MEME_MAX_S)
     image_sec = renderer._pos(rcfg.get("image_meme_sec"), renderer.IMAGE_MEME_S)
     off = {b for b in BUMPERS
-           if not settings.get(b, {}).get("enabled") or _bumper_file(b, settings) is None}
+           if not settings.get(b, {}).get("enabled", True) or _bumper_file(b, settings) is None}
     timeline, t = [], 0.0
     for ch in plan.get("chapters", []):
         for s in ch.get("scenes", []):

@@ -792,3 +792,11 @@ def test_translated_lines_are_given_when_the_second_round_fails(ws, monkeypatch)
     monkeypatch.setattr(publish_kit, "gemini_json", answer)
     srt, missing = publish_kit.translated_captions(ws, SETTINGS)
     assert missing == 1 and "Hello world." in srt and "Burası çok güzel." in srt
+
+
+@pytest.mark.parametrize("conf, starts", [({}, 4.0), ({"enabled": True}, 4.0), ({"enabled": False}, 0.0)])
+def test_the_intro_counts_in_the_chapter_times_whenever_it_is_in_the_video(tmp_path, conf, starts):
+    (tmp_path / "intro.mp4").write_bytes(b"x")
+    plan = _plan({**_scene("i", "intro", 0, 4), "role": "intro"}, _scene("s1", "a", 0, 8))
+    tl = publish_kit.build_timeline(plan, {"intro": {"file_path": str(tmp_path / "intro.mp4"), **conf}})
+    assert tl[-1]["t0"] == starts
