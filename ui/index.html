@@ -1522,6 +1522,7 @@ const NOTE_TR = [
   [/^final_4k\.mp4 not found.*/, "4K video henüz yok; taslak videodan kesildi (taslak kalitesinde). Net bir reel için önce 4K Final Render al."],
   [/^no speech in this video: .*/, "Bu videoda konuşma yok; öneriler manzara sahnelerinden seçildi."],
   [/^final_draft\.mp4 not found.*/, "Taslak video yok; önizleme 4K videodan kesildi (biraz yavaş)."],
+  [/^final_4k\.mp4 is older than the last draft.*/, "4K video son taslaktan eski, önceki kurguyu gösteriyor; taslak video kullanıldı (taslak kalitesinde). Net görüntü için 4K Final Render'ı yeniden al."],
   [/^final_4k\.mp4 \(([\d.]+)s\) and final_draft\.mp4 \(([\d.]+)s\) differ.*/, "4K video $1 sn, taslak $2 sn: reel zamanlarının tutması için eski olanı yeniden renderla."],
   [/^only (\d+) chapter\(s\): YouTube needs >= (\d+).*/, "YouTube bölümleri göstermek için en az $2 zaman damgası ister; bu videoda $1 bölüm var. İnce Ayar'da bir sahneye başlık yazarsan orası da bölüm olur."],
   [/^\S+ is ([\d.]+)s but edit_plan\.json adds up to ([\d.]+)s.*/, "Video $1 sn, kurgu $2 sn: zamanların tutması için değişiklikleri renderla."],

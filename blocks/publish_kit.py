@@ -484,6 +484,13 @@ def sync_notes(timeline, final, duration):
     return notes
 
 
+def final_is_old(outputs):
+    """True when the draft was rendered after final_4k.mp4: the 4K then shows an earlier edit (the
+    renderer leaves a video it does not have to change untouched)."""
+    final4k, draft = Path(outputs) / "final_4k.mp4", Path(outputs) / "final_draft.mp4"
+    return final4k.is_file() and draft.is_file() and draft.stat().st_mtime > final4k.stat().st_mtime + 1
+
+
 def kit_video(workspace, timeline=None):
     """(video used for timestamps & thumbnails, notes). Prefers the crisp final_4k.mp4 when it
     matches the edit plan's length, else final_draft.mp4, else whichever exists."""
@@ -495,6 +502,8 @@ def kit_video(workspace, timeline=None):
         if d is None and draft.is_file():
             return draft, ["final_4k.mp4 could not be read (half-finished render, or ffprobe "
                            "missing) - used final_draft.mp4 instead"]
+        if final_is_old(out):
+            return draft, ["final_4k.mp4 is older than the last draft - used final_draft.mp4 instead"]
         if plan_end is None or (d and abs(d - plan_end) <= 1.0) or not draft.is_file():
             return final4k, []
         return draft, [f"final_4k.mp4 ({d:.1f}s) does not match edit_plan.json "

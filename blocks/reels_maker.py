@@ -59,7 +59,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from blocks.publish_kit import (LANG_NAMES, _display_upper, ai_failure_note, block_cfg, build_timeline, ffprobe_duration,  # noqa: E402
+from blocks.publish_kit import (LANG_NAMES, _display_upper, ai_failure_note, block_cfg, build_timeline, ffprobe_duration, final_is_old,  # noqa: E402
                                 fmt_ts, gemini_json, load_channel_dna, load_inputs,
                                 load_playbook, load_settings, primary_language, sync_notes,
                                 timed_words, timeline_speech)
@@ -1112,6 +1112,9 @@ def reel_source(workspace_dir, quality="final"):
             if fa is None:
                 notes.append(f"{FINAL_VIDEO} could not be read (half-finished render, or "
                              f"ffprobe missing) - sliced from {DRAFT_VIDEO} instead")
+                return draft, notes
+            if final_is_old(out):  # its scenes and times may be those of an earlier edit
+                notes.append(f"{FINAL_VIDEO} is older than the last draft - sliced from {DRAFT_VIDEO} instead")
                 return draft, notes
             if da and fa and abs(da - fa) > 0.5:
                 notes.append(f"{FINAL_VIDEO} ({fa:.1f}s) and {DRAFT_VIDEO} ({da:.1f}s) differ in "

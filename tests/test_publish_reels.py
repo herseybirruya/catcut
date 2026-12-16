@@ -2,6 +2,7 @@
 atomically and timelines match the render. No Gemini needed, FFmpeg only for one test: the module's
 own probe / encode / AI helpers are stubbed."""
 import json
+import os
 import pathlib
 import shutil
 import subprocess
@@ -800,3 +801,18 @@ def test_the_intro_counts_in_the_chapter_times_whenever_it_is_in_the_video(tmp_p
     plan = _plan({**_scene("i", "intro", 0, 4), "role": "intro"}, _scene("s1", "a", 0, 8))
     tl = publish_kit.build_timeline(plan, {"intro": {"file_path": str(tmp_path / "intro.mp4"), **conf}})
     assert tl[-1]["t0"] == starts
+
+
+def test_a_4k_video_of_an_earlier_edit_is_not_used(tmp_path, monkeypatch):
+    out = tmp_path / "outputs"
+    out.mkdir()
+    for module in (publish_kit, reels_maker):
+        monkeypatch.setattr(module, "ffprobe_duration", lambda p: 60.0)  # same length, other scenes
+    for name, at in (("final_4k.mp4", 1000), ("final_draft.mp4", 2000)):
+        (out / name).write_bytes(b"x")
+        os.utime(out / name, (at, at))
+    for src, notes in (publish_kit.kit_video(tmp_path, [{"t1": 60.0}]), reels_maker.reel_source(tmp_path, "final")):
+        assert src.name == "final_draft.mp4" and "older than the last draft" in notes[0]
+    os.utime(out / "final_4k.mp4", (3000, 3000))
+    for src, notes in (publish_kit.kit_video(tmp_path, [{"t1": 60.0}]), reels_maker.reel_source(tmp_path, "final")):
+        assert src.name == "final_4k.mp4" and notes == []
