@@ -317,6 +317,8 @@ def _pump(proc, mode, look, sound):
         # before the status changes: the UI reads the plan as soon as the job is over
         if code == 0 and not RUN.cancelled:
             _set_state(unseen_plan=None, cut_from=None)
+            if mode == "render_final":
+                _keep_plan(EDIT_PLAN, OUTPUTS_DIR / PLAN_4K)
             # the shown video now is this plan: the draft, or the 4K video when there is no draft
             if mode != "render_final" or not (OUTPUTS_DIR / "final_draft.mp4").is_file():
                 _keep_plan(EDIT_PLAN, WORKSPACE / RENDERED_PLAN)
@@ -440,6 +442,7 @@ def update_settings(patch: dict = Body(...)):
 # unseen_plan    _plan_mark() of a new AI cut whose render did not finish
 # cut_from       _plan_mark() at the start of a new AI cut; left behind when the computer went off
 PROJECT_META = "project.json"
+PLAN_4K = ".final_4k_plan.json"  # the same for final_4k.mp4, next to it in outputs/
 RENDERED_PLAN = "rendered_plan.json"  # copy of the plan the shown draft was rendered from
 
 
@@ -2368,9 +2371,19 @@ def _is_manual(c):
     return c.get("source") == "manual" or str(c.get("id", "")).startswith("reel_custom_")
 
 
+def _shows(plan_file, a, b, wanted):
+    """Does [a, b) of a video made from this plan show the `wanted` footage? True when unknown."""
+    from blocks.publish_kit import same_footage
+    found = _footage(plan_file, a, b)
+    return found is None or wanted is None or same_footage(found, wanted)
+
+
 def _footage(plan_file, a, b):
     from blocks.publish_kit import build_timeline, footage
-    return footage(build_timeline(_read_dict(plan_file), _read_or(SETTINGS_FILE, {})), a, b)
+    try:
+        return footage(build_timeline(_read_dict(plan_file), _read_or(SETTINGS_FILE, {})), a, b)
+    except (KeyError, TypeError, ValueError, AttributeError):  # a plan written by hand
+        return None
 
 
 @app.post("/api/reels/custom")
@@ -2400,6 +2413,10 @@ def add_custom_reel(payload: dict = Body(...)):
         raise HTTPException(400, f"Başlangıç videonun sonunda / Start is past the end of the video ({total:.1f}s)")
     if total and b > total:
         b = total  # marked on the last frame: clamp
+    if not _shows(EDIT_PLAN, a, b, _footage(_shown_plan(), a, b)):  # marked on a video the plan has moved on from
+        raise HTTPException(409, "Bu kesitin yeri, henüz renderlanmamış değişikliklerle kaydı: önce Değişiklikleri Renderla'ya bas, "
+                            "sonra kesiti yeniden seç / Edits that are not rendered yet moved this part: press Render Changes "
+                            "first, then mark the cut again")
     warnings = []
     try:
         win = reels_maker.clean_reel_window(WORKSPACE, a, b, settings, min_sec=MANUAL_MIN_SEC)
@@ -2432,8 +2449,9 @@ def add_custom_reel(payload: dict = Body(...)):
         cand = {
             "id": cid, "title": title or " ".join(first.split()[:8]).rstrip(",;:") or f"{fmt_ts(a)}–{fmt_ts(b)}",
             "hook": first, "reason": "", "score": None, "vibe_tags": ["#manuel"],
-            "start_sec": round(a, 2), "end_sec": round(b, 2), "footage": _footage(EDIT_PLAN, a, b), "duration_sec": round(dur, 2),
+            "start_sec": round(a, 2), "end_sec": round(b, 2), "duration_sec": round(dur, 2),
             "start_ts": fmt_ts(a), "end_ts": fmt_ts(b),
+            "footage": _footage(EDIT_PLAN, round(a, 2), round(b, 2)),
             "recommended_framing": "crop", "framing": "crop",
             "transcript_excerpt": text[:320], "source": "manual",
             "subtitle_cues": cues, "cues_edited": False,
@@ -2536,12 +2554,14 @@ def render_reel_route(payload: dict = Body(...)):
         raise HTTPException(400, "banner_duration must be 'full' or 'intro'")
     old = next((c for c in _read_or(REELS_FILE, {}).get("candidates", []) if c.get("id") == cid), {})
     if old.get("footage"):  # (missing in lists of older versions)
-        from blocks.publish_kit import same_footage
+        from blocks import reels_maker
         a, b = old["start_sec"], old["end_sec"]
-        if not same_footage(_footage(_shown_plan(), a, b), old["footage"]):  # its place in the video now shows something else
+        src, _ = reels_maker.reel_source(WORKSPACE, quality)  # the draft and the 4K may come from different plans
+        plan_file = OUTPUTS_DIR / PLAN_4K if src.name == "final_4k.mp4" else _shown_plan()
+        if not _shows(plan_file, a, b, old["footage"] if plan_file.is_file() else None):  # its place in the video now shows something else
             raise HTTPException(409, "Bu Reel, videonun henüz renderlanmamış yeni haline göre: önce Değişiklikleri Renderla'ya bas / "
                                      "This Reel fits the edit that is not rendered yet: press Render Changes first"
-                                if same_footage(_footage(EDIT_PLAN, a, b), old["footage"]) else
+                                if _shows(EDIT_PLAN, a, b, old["footage"]) else
                                 "Kurgu değişti, bu Reel'in yerinde artık başka görüntü var: yeniden öneri al ya da kesiti yeniden seç / "
                                 "The edit changed and this Reel's place now shows other footage: get new suggestions or mark the cut again")
     cues = payload.get("custom_cues")

@@ -2718,7 +2718,8 @@ function accBadges() {
 const tExtras = () => JSON.stringify([T.overlays, [...T.effects].sort(), T.meme, T.caption]);
 const tDirty = () => Math.abs(T.start - T.ctx.clip_start) > 0.001 || Math.abs(T.end - T.ctx.clip_end) > 0.001 || T.ca != null || T.cb != null || tExtras() !== T.saved;
 function leaveTune() {  // closing by hand: unsaved work goes only on the second press
-  if (T && !T.warned && tDirty()) { T.warned = true; toast(t("t_unsaved"), "info"); return; }
+  const now = T && JSON.stringify([T.start, T.end, T.ca, T.cb, tExtras()]);
+  if (T && T.warned !== now && tDirty()) { T.warned = now; toast(t("t_unsaved"), "info"); return; }
   closeTune();
 }
 function splitState() {

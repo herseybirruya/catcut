@@ -518,10 +518,19 @@ def test_a_reel_whose_place_shows_other_footage_is_not_rendered(proj, monkeypatc
     assert ask() == (500, "stop") and made
     _scenes(b, c)  # edited, not rendered: the video still shows the old edit
     assert ask() == (500, "stop")
+    assert client.post("/api/reels/custom", json={"start_sec": 12, "end_sec": 18}).status_code == 409  # marked on the old video
     shown.write_bytes(ui_server.EDIT_PLAN.read_bytes())
     made.clear()
     code, text = ask()
     assert code == 409 and "Kurgu değişti" in text and not made
+    four_k = ui_server.OUTPUTS_DIR / "final_4k.mp4"  # made from the first edit, as the Reel was
+    four_k.write_bytes(b"4k")
+    monkeypatch.setattr(reels_maker, "ffprobe_duration", lambda p: 30.0)
+    _scenes(a, b, c)
+    (ui_server.OUTPUTS_DIR / ui_server.PLAN_4K).write_bytes(ui_server.EDIT_PLAN.read_bytes())
+    r = client.post("/api/reels/render", json={"candidate_id": cid, "quality": "final"})
+    assert (r.status_code, r.json()["detail"]) == (500, "stop")
+    four_k.unlink()
     _scenes(a, b)  # only what comes after the Reel changed
     shown.write_bytes(ui_server.EDIT_PLAN.read_bytes())
     assert ask() == (500, "stop")
