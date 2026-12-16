@@ -14,9 +14,7 @@
     --accent: var(--coral); --glow: rgba(232, 93, 74, .28);
     --ok: #5cc98f; --err: #ff6b7a; --run: #e85d4a; --idle: #a397ad;
   }
-  html { font-size: 100%; color-scheme: dark; scrollbar-color: #3a2f45 transparent; }
-  :focus-visible { outline: 2px solid var(--coral); outline-offset: 2px; }
-  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; scroll-behavior: auto !important; } }
+  html { font-size: 100%; }
   html[data-fs="1"] { font-size: 118%; }
   html[data-fs="2"] { font-size: 138%; }
   * { box-sizing: border-box; }
@@ -29,7 +27,7 @@
   header { display: flex; align-items: center; gap: 12px; }
   .hctl { margin-left: auto; display: flex; align-items: stretch; gap: 10px; flex-wrap: wrap; justify-content: flex-end; }
   .seg { display: inline-flex; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--field); }
-  .seg button { white-space: nowrap; background: transparent; color: var(--muted); padding: 5px 11px; font-size: .8rem; font-weight: 600; border-radius: 0; justify-content: center; }
+  .seg button { background: transparent; color: var(--muted); padding: 5px 11px; font-size: .8rem; font-weight: 600; border-radius: 0; justify-content: center; }
   .seg button + button { border-left: 1px solid var(--line); }
   .seg button:hover { color: var(--ink); }
   .seg button.on { background: var(--grad); color: #fff; }
@@ -40,27 +38,17 @@
   header .sub { color: var(--muted); font-size: 0.8125rem; display: block; }
   svg.i { width: 18px; height: 18px; stroke: currentColor; fill: none; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; flex: none; }
 
-  /* wide window: controls | progress, then player | scenes side by side, publish below */
-  @media (min-width: 1200px) {
-    main { max-width: 1400px; display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr); grid-template-rows: auto auto auto 1fr; align-items: start; }
-    header, #pub-card { grid-column: 1 / -1; }
-    #run-card { grid-column: 1; grid-row: 2 / span 3; }
-    #progress-card { grid-column: 2; grid-row: 2; } #clips-card { grid-column: 2; grid-row: 3; } #projects-card { grid-column: 2; grid-row: 4; }
-    #preview-card { grid-column: 1; grid-row: 5; } #scenes-card { grid-column: 2; grid-row: 5; }
-    #scenes { max-height: 640px; overflow: hidden auto; padding-right: 6px; }
-    body.first-run #preview-card { grid-column: 1 / -1; }
-  }
   .card { background: var(--card); color: var(--ink); border: 1px solid var(--line); border-radius: 16px; padding: 24px; transition: box-shadow .4s, border-color .4s; }
   .card h2 { margin: 0 0 16px; font-size: 0.75rem; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); }
   .card.pulse, .final4k.pulse { animation: glow 1.8s ease-out; }
   @keyframes glow { 0% { box-shadow: 0 0 0 0 var(--glow); border-color: var(--coral); } 40% { box-shadow: 0 0 32px 4px var(--glow); border-color: var(--coral); } 100% { box-shadow: 0 0 0 0 transparent; } }
 
   label.f { display: block; font-size: 0.8125rem; font-weight: 500; color: var(--muted); margin-bottom: 6px; }
-  input[type=text], input[type=search], input[type=password], select {
+  input[type=text], input[type=password], select {
     width: 100%; padding: 11px 13px; border-radius: 10px; border: 1px solid var(--line);
     background: var(--field); color: var(--ink); font: inherit; outline: none;
   }
-  input[type=text]:focus, input[type=search]:focus, input[type=password]:focus, select:focus { border-color: var(--coral); box-shadow: 0 0 0 3px var(--glow); }
+  input[type=text]:focus, input[type=password]:focus, select:focus { border-color: var(--coral); box-shadow: 0 0 0 3px var(--glow); }
   .field { margin-bottom: 16px; }
   .mode-desc { font-size: 0.8125rem; color: var(--muted); margin-top: 6px; min-height: 20px; }
 
@@ -87,7 +75,6 @@
   #new-proj-btn:hover:not(:disabled) { color: var(--coral); border-color: var(--coral); background: rgba(232, 93, 74, .08); }
   #new-proj-btn:disabled { opacity: .4; cursor: not-allowed; }
 
-  .dlg:focus { outline: none; }
   #smodal { position: fixed; inset: 0; background: rgba(8,5,11,.82); display: none; align-items: center; justify-content: center; z-index: 55; padding: 24px; }
   #smodal.open { display: flex; }
   #smodal .mbox { width: min(640px, 100%); max-height: 90vh; overflow: auto; padding: 22px; }
@@ -113,7 +100,7 @@
   .pctl button svg.i { width: 17px; height: 17px; display: block; }
   details.fold > summary { cursor: pointer; font-size: 0.8125rem; font-weight: 600; color: var(--muted); list-style: none; display: flex; align-items: center; gap: 8px; }
   details.fold > summary::-webkit-details-marker { display: none; }
-  .qs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; margin-top: 14px; align-items: start; }
+  .qs-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px 28px; margin-top: 14px; }
   @media (max-width: 640px) { .qs-grid { grid-template-columns: 1fr; } }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.875rem; }
   .row select { width: auto; padding: 6px 10px; font-size: 0.8125rem; }
@@ -134,16 +121,6 @@
   .pbar { height: 12px; border-radius: 999px; background: var(--field); border: 1px solid var(--line); overflow: hidden; margin-bottom: 14px; }
   .pbar > i { display: block; height: 100%; width: 0; background: var(--grad); border-radius: 999px; transition: width .6s ease; }
   .pbar.error > i { background: var(--err); }
-  /* the house cat walks on the bar while a job runs, sits down when it is done */
-  .pcat { height: 30px; margin: 0 34px -1px 6px; pointer-events: none; display: none; } .pcat.on { display: block; }
-  .pcat svg { display: block; width: 44px; height: 30px; position: relative; left: 0; transform: translateX(-50%); transition: left .6s ease; overflow: visible; }
-  .pcat .fur { fill: #262630; stroke: #b7a3c6; stroke-width: 1; stroke-linejoin: round; } .pcat .eye { fill: #b8da5c; animation: cat-blink 4s infinite; transform-origin: 34px 9px; }
-  .pcat .tail { fill: none; stroke: #b7a3c6; stroke-width: 4.4; stroke-linecap: round; } .pcat .tail + .tail { stroke: #262630; stroke-width: 2.8; }
-  .pcat .tails { transform-origin: 9px 14px; animation: cat-tail 1.6s ease-in-out infinite alternate; }
-  .pcat .leg { transform-box: fill-box; transform-origin: 50% 0; } .pcat.walk .leg { animation: cat-step .5s ease-in-out infinite alternate; } .pcat.walk .leg.b { animation-delay: -.5s; }
-  @keyframes cat-step { from { transform: rotate(-24deg); } to { transform: rotate(24deg); } }
-  @keyframes cat-tail { from { transform: rotate(-10deg); } to { transform: rotate(12deg); } }
-  @keyframes cat-blink { 0%, 94%, 100% { transform: scaleY(1); } 97% { transform: scaleY(.1); } }
   .pstage { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 8px; font-size: 1rem; font-weight: 600; }
   .pstage .pct { color: var(--coral); font-variant-numeric: tabular-nums; }
   .vwrap { position: relative; }
@@ -164,33 +141,10 @@
   .klabel label.f { margin-bottom: 0; }
   .kbadge { background: rgba(92,201,143,.1); border: 1px solid rgba(92,201,143,.4); color: var(--ok); border-radius: 999px; padding: 1px 10px; font-size: .72rem; font-weight: 600; }
   .kbadge:hover { background: rgba(92,201,143,.2); }
-  #kmodal, #hmodal, #swmodal { position: fixed; inset: 0; background: rgba(8,5,11,.82); display: none; align-items: center; justify-content: center; z-index: 65; padding: 24px; }
-  #kmodal.open, #hmodal.open, #swmodal.open { display: flex; }
-  #swmodal { z-index: 55; } #swmodal .mbox { width: min(900px, 100%); max-height: 88vh; display: flex; flex-direction: column; padding: 20px; }
-  #swmodal h3 { margin: 0 0 4px; font-size: 1.05rem; } #swmodal .chips { margin: 12px 0; max-height: 84px; overflow-y: auto; }
-  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-  .chips button { padding: 4px 11px; font-size: .78rem; border-radius: 99px; background: var(--field); border: 1px solid var(--line); color: var(--muted); }
-  .chips button:hover, .chips button.on { color: var(--ink); border-color: var(--coral); }
-  #sw-list { overflow-y: auto; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(190px, 45%), 1fr)); grid-auto-rows: max-content; gap: 10px; min-height: 120px; align-content: start; }
-  .swopt { border: 1px solid var(--line); border-radius: 12px; background: var(--field); overflow: hidden; display: flex; flex-direction: column; }
-  .swopt img { width: 100%; aspect-ratio: 16/9; object-fit: cover; background: #2a2033; cursor: pointer; display: block; }
-  .swopt div { padding: 8px 10px 10px; display: flex; flex-direction: column; gap: 6px; flex: 1; font-size: .75rem; color: var(--muted); }
-  .swopt b { color: var(--ink); font-size: .8rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .swopt button { margin-top: auto; padding: 6px 10px; font-size: .8rem; }
-  #rev { margin: 0 0 14px; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
-  #rev form { display: flex; gap: 8px; } #rev form input { flex: 1; min-width: 0; } #rev form button { flex: none; }
-  #rev .chips { margin-top: 8px; } #rev-out:not(:empty) { margin-top: 12px; }
-  #rev-out ul { list-style: none; margin: 8px 0; padding: 0; max-height: 260px; overflow-y: auto; }
-  #rev-out li label { display: flex; gap: 9px; padding: 6px 2px; font-size: .84rem; cursor: pointer; align-items: flex-start; }
-  #rev-out li input { margin-top: 2px; flex: none; } #rev-out p { margin: 0 0 6px; font-size: .84rem; color: var(--muted); }
-  #rev-out .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  #hmodal dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; align-items: center; margin: 0 0 18px; font-size: .875rem; }
-  #hmodal dt { white-space: nowrap; } #hmodal dd { margin: 0; color: var(--muted); }
-  #hmodal kbd { font: inherit; font-size: .8rem; padding: 2px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--field); }
-  #keys-btn { margin-left: auto; padding: 0; background: transparent; border: 0; color: var(--muted); font: inherit; text-decoration: underline; cursor: pointer; }
-  #keys-btn:hover { color: var(--ink); }
-  #kmodal .mbox, #hmodal .mbox { width: min(520px, 100%); padding: 22px; }
-  #kmodal h3, #hmodal h3 { margin: 0 0 12px; font-size: 1.05rem; }
+  #kmodal { position: fixed; inset: 0; background: rgba(8,5,11,.82); display: none; align-items: center; justify-content: center; z-index: 65; padding: 24px; }
+  #kmodal.open { display: flex; }
+  #kmodal .mbox { width: min(520px, 100%); padding: 22px; }
+  #kmodal h3 { margin: 0 0 12px; font-size: 1.05rem; }
   #kmodal ol { margin: 0 0 16px; padding-left: 20px; display: flex; flex-direction: column; gap: 10px; font-size: .875rem; }
   #kmodal code { background: var(--field); padding: 1px 6px; border-radius: 5px; font-size: .8rem; }
   .moved-note { color: var(--coral); font-size: .75rem; font-weight: 600; }
@@ -225,16 +179,15 @@
   .aiwarn { display: none; gap: 12px; align-items: flex-start; margin-bottom: 12px; padding: 12px 14px; border-radius: 12px; background: rgba(245, 166, 35, .13); border: 1px solid #f5a623; color: #ffe2ad; }
   .aiwarn.on { display: flex; }
   .aiwarn .aw-ic { font-size: 1.25rem; line-height: 1.2; flex: none; }
-  .aiwarn { flex-wrap: wrap; } .aiwarn .aw-body { flex: 1 1 calc(100% - 3.4rem); min-width: 0; }
+  .aiwarn .aw-body { flex: 1; min-width: 0; }
   .aiwarn .aw-title { font-weight: 650; color: #ffd27a; font-size: .9rem; }
   .aiwarn .aw-reason { font-size: .78rem; color: #e8c992; margin-top: 3px; word-break: break-word; }
-  .aiwarn .aw-raw { font-size: .74rem; color: #d9bf8f; margin-top: 5px; } .aiwarn .aw-raw summary { cursor: pointer; width: fit-content; }
-  .aiwarn .aw-raw code { display: block; margin-top: 4px; word-break: break-word; }
   .aiwarn .aw-hint { font-size: .78rem; color: #d9bf8f; margin-top: 3px; }
   .aiwarn button { flex: none; align-self: center; background: #f5a623; color: #1b1205; font-weight: 700; padding: 9px 14px; border-radius: 10px; font-size: .84rem; white-space: nowrap; }
+  .aiwarn button.aw-x { background: none; color: #d9bf8f; padding: 4px 6px; align-self: flex-start; }
   .aiwarn button:hover:not(:disabled) { filter: brightness(1.08); }
   .aiwarn button:disabled { opacity: .45; cursor: not-allowed; filter: grayscale(.4); }
-  @media (max-width: 640px) { .aiwarn { flex-wrap: wrap; } .aiwarn button { width: 100%; justify-content: center; } }
+  @media (max-width: 640px) { .aiwarn { flex-wrap: wrap; } .aiwarn button:not(.aw-x) { width: 100%; justify-content: center; order: 1; } }
   .pills { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; align-items: center; }
   .pill { background: #221b2b; color: var(--ink); padding: 7px 14px; border-radius: 999px; font-size: 0.8125rem; border: 1px solid var(--line); }
   .pill small { color: var(--muted); margin-left: 6px; font-size: 0.6875rem; }
@@ -290,10 +243,7 @@
   .chap h3 span { color: var(--muted); font-weight: 400; font-size: 0.75rem; margin-left: 6px; }
   .scenes { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; }
   .scene { background: var(--field); border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; transition: opacity .15s; }
-  .scene .sthumb { display: block; width: calc(100% + 24px); margin: -10px -12px 4px; aspect-ratio: 16/9; object-fit: cover; border-radius: 11px 11px 0 0; background: #0d0910; cursor: pointer; }
   .scene.off { opacity: .35; }
-  .scene[hidden], .chap[hidden] { display: none; }
-  .find { display: flex; align-items: center; gap: 10px; margin-bottom: 10px; } .find input { flex: 1; min-width: 0; } .find .hint:empty { display: none; }
   .scene.off .txt { text-decoration: line-through; }
   .scene .top { display: flex; align-items: center; gap: 6px; font-size: 0.75rem; color: var(--muted); }
   .tag-type { padding: 1px 8px; border-radius: 999px; font-weight: 600; font-size: 0.6875rem; background: #2b2233; color: var(--ink); }
@@ -304,29 +254,6 @@
   .scene button.rm:hover { border-color: var(--coral); color: var(--ink); }
   .nowbar { display: none; margin-top: 12px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); flex-direction: column; gap: 8px; }
   .nowbar.on { display: flex; }
-  .first { list-style: none; counter-reset: s; display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin: 0; padding: 0; }
-  .first li { counter-increment: s; padding: 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
-  .first li::before { content: counter(s); display: grid; place-items: center; width: 26px; height: 26px; margin-bottom: 10px; border-radius: 50%; background: var(--grad); color: #fff; font-weight: 700; font-size: .8125rem; }
-  .first b { display: block; margin-bottom: 4px; } .first span { color: var(--muted); font-size: .8125rem; line-height: 1.5; }
-  @media (max-width: 640px) { .first { grid-template-columns: 1fr; } }
-  body.first-run #scenes-card, body.first-run #pub-card, body.first-run #preview-card .pills, body.first-run #video-meta { display: none; }
-  @media (max-width: 640px) {
-    header { flex-wrap: wrap; } .hctl { width: 100%; margin: 0; justify-content: space-between; flex-wrap: nowrap; }
-    .frow { flex-wrap: wrap; } .frow input { flex-basis: 100%; } .frow button { flex: 1; justify-content: center; }
-    .scenes { grid-template-columns: repeat(2, minmax(0, 1fr)); } .scene .top { flex-wrap: wrap; } .nowbar .nb-ctl .ghost { flex: 1 1 auto; justify-content: center; }
-    #scenes-drawer .dhint { display: none; }
-  }
-  #scenes-drawer[open] .dhint { display: none; }
-  .strip { display: flex; height: 22px; }
-  .strip i { flex: 1 1 0; min-width: 0; border-radius: 3px; box-shadow: inset -1px 0 var(--field); cursor: pointer; background: #4b3d58; opacity: .75; transition: opacity .12s, transform .12s; }
-  .strip i.a_roll { background: var(--cherry); } .strip i.b_roll { background: #e9a15f; }
-  .strip i.newch { margin-left: 8px; }
-  .strip i:hover { opacity: 1; transform: scaleY(1.15); }
-  .strip i.on { opacity: 1; box-shadow: 0 0 0 2px var(--field), 0 0 0 4px var(--ink); position: relative; z-index: 1; }
-  .strip i.off { background: repeating-linear-gradient(45deg, #4b3d58 0 4px, transparent 4px 8px); }
-  .strip-key { display: flex; gap: 14px; flex-wrap: wrap; font-size: .6875rem; color: var(--muted); }
-  .strip-key span::before { content: ""; display: inline-block; width: 9px; height: 9px; border-radius: 2px; margin-right: 5px; background: #4b3d58; }
-  .strip-key .k-a::before { background: var(--cherry); } .strip-key .k-b::before { background: #e9a15f; }
   .nowbar .nb-info { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 0.8125rem; min-width: 0; }
   .nowbar .nb-lbl { font-size: 0.6875rem; font-weight: 600; letter-spacing: .08em; text-transform: uppercase; color: var(--coral); }
   .nowbar .nb-time { color: var(--muted); font-variant-numeric: tabular-nums; font-size: 0.78125rem; }
@@ -416,15 +343,6 @@
   .trow b { min-width: 64px; font-weight: 600; }
   .trow input[type=number] { width: 84px; padding: 5px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--field); color: var(--ink); font: inherit; }
   .tvwrap { overflow: hidden; border-radius: 10px; background: #000; line-height: 0; }
-  .tvwrap { position: relative; }
-  .tcap { position: absolute; pointer-events: none; line-height: 1.2; font-weight: 800; color: #fff; overflow-wrap: anywhere; }
-  .tcap.title { left: 8%; right: 8%; top: 12%; text-align: center; font-size: clamp(1rem, 4cqw, 2.2rem); text-shadow: 0 2px 8px #000, 0 0 2px #000; }
-  .tcap.price { right: 3%; top: 5%; max-width: 60%; padding: .3em .7em; border-radius: .5em; background: #ffcd28; color: #141414; font-size: clamp(.8rem, 2.6cqw, 1.4rem); }
-  .tcat { position: absolute; margin: 0; bottom: 0; left: 0; width: 16%; height: auto; animation: cat-cross 5s linear infinite; } .fx-cat .tcat { display: block; }
-  .tcat.pcat svg { width: 100%; height: auto; transform: none; }
-  .tpaw { position: absolute; right: 0; bottom: 0; width: 20%; display: none; pointer-events: none; } .fx-like .tpaw { display: block; }
-  @keyframes cat-cross { from { left: -17%; } to { left: 101%; } }
-  .tvwrap { container-type: inline-size; }
   .tvwrap #tvideo { transition: transform .15s ease, filter .15s ease; transform-origin: center center; border-radius: 0; }
   .tvwrap.fx-punch #tvideo { transform: scale(1.2); }
   .tvwrap.fx-bw #tvideo { filter: grayscale(1) contrast(1.18) brightness(0.96); }
@@ -464,19 +382,6 @@
   .actions { display: flex; gap: 10px; flex-wrap: wrap; margin-top: 18px; align-items: center; }
   .hint { font-size: 0.75rem; color: var(--muted); }
 
-  .projs { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; margin: 12px 0 6px; }
-  #look-fold { margin-top: 14px; }
-  .looks { display: grid; grid-template-columns: repeat(auto-fit, minmax(96px, 1fr)); gap: 8px; margin: 12px 0 4px; }
-  .looks button { padding: 0 0 7px; border: 2px solid var(--line); border-radius: 10px; background: var(--field); color: var(--muted); font-size: .75rem; font-weight: 500; overflow: hidden; display: block; text-align: center; }
-  .looks button.on { border-color: var(--coral); color: var(--ink); } .looks button:disabled { opacity: .5; }
-  .looks img { width: 100%; aspect-ratio: 16/9; object-fit: cover; display: block; margin-bottom: 6px; background: #2a2033; }
-  .proj { display: flex; align-items: center; gap: 12px; padding: 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); }
-  .proj img, .proj .noimg { width: 92px; aspect-ratio: 16/9; object-fit: cover; border-radius: 7px; flex: none; background: #2a2033; }
-  .proj .noimg { display: grid; place-items: center; font-size: 1.3rem; }
-  .proj .pinfo { flex: 1; min-width: 0; }
-  .proj b { display: block; font-size: .875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .proj small { color: var(--muted); font-size: .75rem; }
-  .proj button { padding: 6px 11px; font-size: .8rem; flex: none; }
   .card.slim { padding-top: 10px; padding-bottom: 10px; }
   .card.slim details.fold > summary { font-size: .85rem; color: var(--ink); }
   .ks-bar { margin-top: 10px; display: flex; gap: 8px; }
@@ -495,19 +400,19 @@
   .dsg .dmode { display: flex; gap: 6px; flex-wrap: wrap; }
   .dsg .dres { margin-top: 12px; display: flex; gap: 12px; align-items: flex-start; flex-wrap: wrap; }
   .dsg .dres img { width: min(100%, 340px); aspect-ratio: 16/9; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); cursor: zoom-in; }
-  .rhookrow { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .rhookrow .pin { flex: 1 1 220px; min-width: 0; }
+  .rhookrow { display: flex; gap: 8px; align-items: center; }
+  .rhookrow .pin { flex: 1; min-width: 0; }
   /* ===== Publish & Reels ===== */
   details.fold > summary svg.i { transition: transform .15s; transform: rotate(-90deg); }
   details.fold[open] > summary svg.i { transform: none; }
   #pub-card .phead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 14px 0 4px; }
-  #pub-card .phead .sp { flex: 1; } #pub-tabs { flex-wrap: wrap; }
+  #pub-card .phead .sp { flex: 1; }
   #pub-card .secondary.sm, #pub-card .primary.sm { white-space: nowrap; }
   .pbadge { display: inline-flex; align-items: center; gap: 6px; padding: 3px 11px; border-radius: 999px; font-size: .72rem; font-weight: 600; background: #261c2e; color: var(--muted); border: 1px solid var(--line); }
   .pbadge.ok { color: var(--ok); border-color: rgba(92,201,143,.4); }
   .pbadge.warn { color: #f0b04a; border-color: rgba(240,176,74,.4); }
   .psec { border-top: 1px solid var(--line); margin-top: 16px; padding-top: 14px; }
-  .psec h4 { margin: 0 0 10px; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+  .psec h4 { margin: 0 0 10px; font-size: .75rem; letter-spacing: .08em; text-transform: uppercase; color: var(--muted); font-weight: 600; display: flex; align-items: center; gap: 10px; }
   .psec h4 .sp { flex: 1; }
   .ptitles { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
   @media (max-width: 700px) { .ptitles { grid-template-columns: 1fr; } }
@@ -521,7 +426,7 @@
   .langpill button.on { background: var(--coral); color: #fff; }
   .pcopy { background: transparent; border: 1px solid var(--line); color: var(--coral); padding: 5px 12px; border-radius: 8px; font-size: .78rem; font-weight: 600; white-space: nowrap; }
   .pcopy:hover { border-color: var(--coral); background: rgba(232,93,74,.12); }
-  .tagbar { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; margin-top: 8px; padding: 5px 8px 5px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: .8rem; }
+  .tagbar { display: flex; align-items: center; gap: 10px; margin-top: 8px; padding: 5px 8px 5px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--field); font-size: .8rem; }
   .tagbar .sp { flex: 1; }
   .tagbar .pcopy { padding: 3px 10px; font-size: .74rem; }
   .tagbar .tgl { background: transparent; border: 0; color: var(--muted); font-size: .72rem; cursor: pointer; text-decoration: underline; }
@@ -544,12 +449,12 @@
   .pempty { padding: 18px; border: 1px dashed var(--line); border-radius: 12px; color: var(--muted); text-align: center; font-size: .85rem; }
   .pwarn { margin-top: 10px; padding: 8px 12px; border-radius: 10px; border: 1px solid rgba(240,176,74,.45); background: rgba(240,176,74,.08); color: #f0b04a; font-size: .78rem; }
   .rcands { display: flex; flex-wrap: nowrap; gap: 10px; margin-top: 12px; overflow-x: auto; overflow-y: hidden; padding: 4px 2px 10px; scroll-snap-type: x proximity; scrollbar-width: thin; scrollbar-color: #3a2f45 transparent; }
-  .rcands .rcand { flex: 0 0 250px; width: 250px; scroll-snap-align: start; padding: 10px; gap: 4px; }
+  .rcands .rcand { flex: 0 0 220px; width: 220px; scroll-snap-align: start; padding: 10px; gap: 4px; }
   .rcand { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; text-align: left; padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--field); width: 100%; }
   .rcand:hover { border-color: var(--muted); }
   .rcand.sel { border-color: var(--coral); box-shadow: 0 0 0 2px var(--glow); }
   .rcand .rt { display: flex; align-items: center; gap: 8px; width: 100%; font-weight: 600; font-size: .85rem; }
-  .rcand .rt span:first-child { flex: 1; min-width: 0; }
+  .rcand .rt span { flex: 1; min-width: 0; }
   .score { padding: 1px 9px; border-radius: 999px; background: var(--grad); color: #fff; font-size: .72rem; font-weight: 700; flex: none; }
   .rcand .rm { font-size: .72rem; color: var(--muted); }
   .rcand { position: relative; }
@@ -628,7 +533,7 @@
     <div class="field">
       <label class="f" for="folder" data-i="folder_lbl"></label>
       <div class="frow">
-        <input type="text" id="folder" spellcheck="false" data-i-ph="folder_ph">
+        <input type="text" id="folder" spellcheck="false" placeholder="/path/to/your/footage">
         <button type="button" class="ghost" id="pick-folder-btn" data-i-title="pick_t"><span data-i="pick_btn"></span></button>
         <button type="button" class="ghost" id="new-proj-btn"><span data-i="np_btn"></span></button>
       </div>
@@ -647,14 +552,6 @@
 
   </section>
 
-  <!-- 1a. Archived projects (slim, collapsed by default) -->
-  <section class="card slim" id="projects-card" style="display:none">
-    <details class="fold">
-      <summary><svg class="i"><use href="#i-chev"/></svg><span id="projs-sum"></span></summary>
-      <div class="projs" id="projs"></div>
-    </details>
-  </section>
-
   <!-- 1b. Key Shots (slim, collapsed by default) -->
   <section class="card slim" id="clips-card" style="display:none">
     <details class="fold" id="clips-fold">
@@ -669,16 +566,13 @@
   <section class="card dark" id="progress-card">
     <h2 data-i="progress_h"></h2>
     <div class="pstage"><span id="pstage"></span><span class="pct" id="ppct"></span></div>
-    <div class="pcat" id="pcat" aria-hidden="true"><svg viewBox="0 0 44 30"><g class="tails"><path class="tail" d="M9 15C3 14 2 8 5 4"/><path class="tail" d="M9 15C3 14 2 8 5 4"/></g>
-      <rect class="fur leg" x="10" y="18" width="4" height="11" rx="2"/><rect class="fur leg b" x="15" y="18" width="4" height="11" rx="2"/><rect class="fur leg" x="25" y="18" width="4" height="11" rx="2"/><rect class="fur leg b" x="30" y="18" width="4" height="11" rx="2"/>
-      <rect class="fur" x="7" y="11" width="28" height="11" rx="5.5"/><path class="fur" d="M28 5l1-5 4 3h4l4-3 1 5c1 6-2 10-7 10s-8-4-7-10z"/><g class="eye"><circle cx="32.5" cy="8" r="1.5"/><circle cx="37.5" cy="8" r="1.5"/></g></svg></div>
     <div class="pbar" id="pbar" role="progressbar" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><i id="pfill"></i></div>
     <div class="status-bar">
       <span class="badge" id="badge"></span>
       <span class="elapsed" id="elapsed"></span>
       <button class="ghost cancel-job" id="cancel-job" data-i="job_cancel" data-i-title="job_cancel_t"></button>
       <span class="last-line" id="last-line"></span>
-      <button class="ghost toggle-log" id="toggle-log"><svg class="i"><use href="#i-term"/></svg><span data-i="log_btn"></span><svg class="i"><use href="#i-chev"/></svg></button>
+      <button class="ghost toggle-log" id="toggle-log"><svg class="i"><use href="#i-term"/></svg>Log<svg class="i"><use href="#i-chev"/></svg></button>
     </div>
     <div class="done-sum" id="done-sum"><span id="done-txt"></span><button class="ghost" id="done-open"><svg class="i"><use href="#i-folder"/></svg><span data-i="open_finder"></span></button></div>
     <div id="log"></div>
@@ -691,18 +585,15 @@
     <div class="aiwarn" id="ai-warn" role="alert">
       <span class="aw-ic">⚠️</span>
       <div class="aw-body">
-        <div class="aw-title" data-i="aw_title"></div>
+        <div class="aw-title" id="ai-warn-title"></div>
         <div class="aw-reason" id="ai-warn-reason"></div>
-        <div class="aw-hint" data-i="aw_hint"></div>
-        <details class="aw-raw" id="ai-warn-raw"><summary data-i="aw_detail"></summary><code></code></details>
+        <div class="aw-hint" data-i="aw_later"></div>
       </div>
-      <button id="ai-key-btn" data-i="aw_key_btn" style="display:none"></button>
       <button id="retry-ai-btn" data-i="aw_retry"></button>
+      <button class="aw-x" id="ai-warn-x" data-i-title="aw_hide" data-i-aria="aw_hide">✕</button>
     </div>
     <div id="player-wrap"></div>
     <div class="nowbar" id="nowbar">
-      <div class="strip" id="strip" aria-hidden="true"></div>
-      <div class="strip-key"><span class="k-a" data-i="sk_a" aria-hidden="true"></span><span class="k-b" data-i="sk_b" aria-hidden="true"></span><span data-i="sk_x" aria-hidden="true"></span><button type="button" id="keys-btn" data-i="keys_btn"></button></div>
       <div class="nb-info"><span class="nb-lbl" data-i="nb_lbl"></span><span id="nb-chap"></span><span id="nb-type"></span><span class="nb-time" id="nb-time"></span><span id="nb-fx"></span><span class="moved-note" id="nb-moved" style="display:none" data-i="mv_pending"></span><span class="nb-snip" id="nb-snip"></span></div>
       <div class="nb-ctl">
         <div class="nb-grp left">
@@ -737,11 +628,6 @@
       <button class="secondary" id="cap-btn" data-i="cap_btn"></button>
       <span class="markgrp"><button class="secondary" id="mark-btn"></button><button class="ghost" id="mark-x" style="display:none" data-i-title="mk_cancel_t">✕</button></span>
     </div>
-    <details class="fold" id="look-fold" style="display:none">
-      <summary><svg class="i"><use href="#i-chev"/></svg><span id="look-sum"></span></summary>
-      <div class="looks" id="looks" role="group" data-i-aria="look_h"></div>
-      <div class="hint" data-i="look_hint"></div>
-    </details>
     <div class="final4k" id="final4k" style="display:none">
       <div class="f4txt"><b data-i="f4_title"></b><small id="f4-meta"></small></div>
       <button class="secondary" id="f4-reveal" data-i="f4_reveal" data-i-title="f4_reveal_t"></button>
@@ -752,20 +638,13 @@
   <!-- 4. Scene cards -->
   <section class="card" id="scenes-card">
     <h2 data-i="scenes_h"></h2>
-    <div id="rev" style="display:none">
-      <form id="rev-form"><input type="text" id="rev-in" maxlength="500" autocomplete="off" data-i-ph="rv_ph" data-i-aria="rv_ph"><button class="secondary" id="rev-btn"></button></form>
-      <div class="chips" id="rev-ex"></div>
-      <div id="rev-out" aria-live="polite"></div>
-    </div>
     <details class="drawer" id="scenes-drawer">
       <summary><span class="arr">▸</span><span id="scenes-sum"></span><span class="dhint" data-i="open_edit"></span></summary>
-      <div class="find" id="find" style="display:none"><input type="search" id="find-in" maxlength="80" autocomplete="off" data-i-ph="find_ph" data-i-aria="find_ph"><span class="hint" id="find-n" aria-live="polite"></span></div>
       <div id="scenes"></div>
     </details>
     <div class="actions">
       <button class="primary sm" id="apply-btn" disabled><svg class="i" id="apply-icon"><use href="#i-film"/></svg><span id="apply-label"></span></button>
       <button class="ghost" id="cancel-btn" style="display:none" data-i="cancel"></button>
-      <button class="ghost" id="step-btn" style="display:none" data-i="step_back" title="Ctrl/⌘ Z"></button>
       <button class="ghost" id="undo-btn" style="display:none" data-i="undo_long"></button>
       <span class="hint" id="apply-hint"></span>
     </div>
@@ -785,13 +664,13 @@
   </section>
 
 </main>
-<div id="toasts" role="status" aria-live="polite"></div>
-<div id="imodal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="pc_ph"><img id="imodal-img" alt=""></div>
-<div id="tune" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="t_title">
+<div id="toasts"></div>
+<div id="imodal" aria-hidden="true"><img id="imodal-img" alt=""></div>
+<div id="tune" aria-hidden="true">
   <div class="mbox">
     <div class="mhead"><b id="ttitle"></b><button class="star-btn" id="t-star"></button><button class="ghost" id="tclose" data-i="close"></button></div>
     <div class="ttop">
-    <div class="tvwrap" id="tvwrap"><video id="tvideo" playsinline preload="metadata"></video><div class="tcap" id="t-cap-prev" aria-hidden="true"></div><div class="pcat walk tcat" aria-hidden="true"></div><img class="tpaw" id="tpaw" alt="" aria-hidden="true"></div>
+    <div class="tvwrap" id="tvwrap"><video id="tvideo" playsinline preload="metadata"></video></div>
     <div id="tbarwrap">
       <div id="tbar" data-i-title="t_bar_t">
         <div class="z z1"><span></span></div><div class="z z2"><span id="t-zmain"></span><i class="cutband"></i></div><div class="z z3"><span></span></div>
@@ -799,7 +678,7 @@
       </div>
     </div>
     <div class="tctl">
-      <button class="ghost" id="t-pp" data-i-aria="keys_play">▶</button>
+      <button class="ghost" id="t-pp">▶</button>
       <button class="ghost" id="t-main" data-i="t_main"></button>
       <span class="zpill" id="t-zone"></span><span class="hint" id="t-time"></span>
       <span class="tkeys" style="margin-left:auto"><kbd>Space</kbd> <span data-i="t_keys1"></span> · <kbd>←</kbd><kbd>→</kbd> ±1s</span>
@@ -838,13 +717,6 @@
       <div class="accb"><div class="accin"><div id="t-sugg"></div><div class="fxrow" id="t-fx"></div></div></div></div>
     <div class="acc" data-acc="e" id="t-meme-sec"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="meme_h"></span><span class="accbd" id="acc-bd-e"></span></button>
       <div class="accb"><div class="accin"><div id="t-meme"></div></div></div></div>
-    <div class="acc" data-acc="f"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="cap_h"></span><span class="accbd" id="acc-bd-f"></span></button>
-      <div class="accb"><div class="accin">
-      <div class="trow"><input type="text" id="t-cap" maxlength="80" style="flex:1;min-width:160px" data-i-ph="cap_ph" data-i-aria="cap_h"><select id="t-cap-style" data-i-aria="cap_style"><option value="title" data-i="cap_title"></option><option value="price" data-i="cap_price"></option></select></div>
-      <div id="t-price"></div>
-      <div class="hint" data-i="cap_hint"></div></div></div></div>
-    <div class="acc" data-acc="g" id="t-said-sec"><button type="button" class="acch" aria-expanded="false"><span class="accar">▸</span><span class="acct" data-i="said_h"></span></button>
-      <div class="accb"><div class="accin"><div id="t-said"></div><div class="hint" data-i="said_hint"></div></div></div></div>
     </div>
     <div class="tfoot">
       <button class="primary sm" id="t-save" data-i="t_save"></button>
@@ -855,7 +727,7 @@
     </div>
   </div>
 </div>
-<div id="smodal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="settings_t">
+<div id="smodal" aria-hidden="true">
   <div class="mbox">
     <div class="shead"><h3><span data-i="settings_btn"></span> <span class="saved" id="saved" data-i="saved"></span></h3><button class="ghost" id="sclose" data-i="close"></button></div>
     <div class="qs-grid" id="qs"></div>
@@ -867,14 +739,6 @@
         </div>
         <div class="kstat" id="key-stat"></div>
       </div>
-      <div class="keybox" id="mkeybox" style="display:none">
-        <div class="klabel"><label class="f" for="mapikey" data-i="mkey_lbl"></label><button type="button" class="kbadge" id="mkey-info" data-i="key_badge" data-i-title="key_badge_t"></button></div>
-        <div class="krow">
-          <input type="password" id="mapikey" autocomplete="off" spellcheck="false" data-i-ph="mkey_ph">
-          <button class="secondary" id="mkey-save" data-i="key_save"></button>
-        </div>
-        <div class="kstat" id="mkey-stat"></div>
-      </div>
       <div class="keybox">
         <div class="klabel"><label class="f" data-i="cache_lbl"></label></div>
         <div class="krow">
@@ -883,34 +747,17 @@
         </div>
         <div class="kstat" data-i="cache_hint"></div>
       </div>
+      <div class="keybox" id="mkeybox" style="display:none">
+        <div class="klabel"><label class="f" for="mapikey" data-i="mkey_lbl"></label><button type="button" class="kbadge" id="mkey-info" data-i="key_badge" data-i-title="key_badge_t"></button></div>
+        <div class="krow">
+          <input type="password" id="mapikey" autocomplete="off" spellcheck="false" data-i-ph="mkey_ph">
+          <button class="secondary" id="mkey-save" data-i="key_save"></button>
+        </div>
+        <div class="kstat" id="mkey-stat"></div>
+      </div>
   </div>
 </div>
-<div id="swmodal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="sw_title">
-  <div class="mbox">
-    <div class="mhead"><h3 id="sw-title"></h3><button class="ghost" id="sw-close" data-i="close"></button></div>
-    <div class="hint" id="sw-hint"></div>
-    <div class="chips" id="sw-ov"></div>
-    <div class="chips" id="sw-tags"></div>
-    <div id="sw-list"></div>
-  </div>
-</div>
-<div id="hmodal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="keys_title">
-  <div class="mbox">
-    <h3 data-i="keys_title"></h3>
-    <dl>
-      <dt><kbd>Space</kbd></dt><dd data-i="keys_play"></dd>
-      <dt><kbd>←</kbd> <kbd>→</kbd></dt><dd data-i="keys_5"></dd>
-      <dt><kbd>Shift</kbd> + <kbd>←</kbd> <kbd>→</kbd></dt><dd data-i="keys_1"></dd>
-      <dt><kbd>N</kbd> <kbd>P</kbd></dt><dd data-i="keys_np"></dd>
-      <dt><kbd>X</kbd></dt><dd data-i="keys_x"></dd>
-      <dt><kbd>Ctrl</kbd>/<kbd>⌘</kbd> + <kbd>Z</kbd></dt><dd data-i="keys_z"></dd>
-      <dt><kbd>?</kbd></dt><dd data-i="keys_help"></dd>
-      <dt><kbd>Esc</kbd></dt><dd data-i="keys_esc"></dd>
-    </dl>
-    <button class="primary sm" id="hclose" data-i="ki_ok"></button>
-  </div>
-</div>
-<div id="kmodal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="ki_title">
+<div id="kmodal" aria-hidden="true">
   <div class="mbox">
     <h3 data-i="ki_title"></h3>
     <ol>
@@ -921,7 +768,7 @@
     <button class="primary sm" id="kclose" data-i="ki_ok"></button>
   </div>
 </div>
-<div id="modal" class="dlg" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1" data-i-aria="preview_t">
+<div id="modal" aria-hidden="true">
   <div class="mbox">
     <div class="mhead"><b id="mtitle"></b><label><input type="checkbox" id="mloop" checked><span data-i="loop"></span></label><button class="ghost" id="mclose" data-i="close"></button></div>
     <video id="mvideo" controls playsinline preload="metadata"></video>
@@ -937,8 +784,7 @@ const PREFERRED = ["final_draft.mp4"];  // always matches edit_plan.json
 const L = {
   lang_title: ["Dil", "Language"], fs_title: ["Yazı boyutu", "Text size"],
   subtitle: ["Yerel AI Video Stüdyosu", "Local AI Video Studio"],
-  run_h: ["Çalıştır", "Run"], folder_lbl: ["Girdi klasörü", "Input folder"], folder_ph: ["Ham videolarının klasörü", "The folder with your raw videos"],
-  bump_intro: ["Açılış videosu", "Opening clip"], bump_outro: ["Kapanış videosu", "Closing clip"], mode_lbl: ["Mod", "Mode"],
+  run_h: ["Çalıştır", "Run"], folder_lbl: ["Girdi klasörü", "Input folder"], mode_lbl: ["Mod", "Mode"],
   tlen_lbl: ["Hedef Süre", "Target Length"],
   tlen_short: ["Kısa (~8–12 dk)", "Short (~8–12 min)"],
   tlen_medium: ["Orta (~15–25 dk)", "Medium (~15–25 min)"],
@@ -947,7 +793,7 @@ const L = {
   tlen_short_d: ["Sıkı, hızlı tempo; 3–6 dk bölümler. Sadece en iyi anlar kalır.", "Tight, fast pacing; 3–6 min chapters. Only the best moments stay."],
   tlen_medium_d: ["Dengeli tempo; ~6–8 dk bölümler, hikâyeler bütün kalır.", "Balanced pacing; ~6–8 min chapters, stories stay complete."],
   tlen_long_d: ["Rahat, sohbet tadında; ~10–15 dk bölümler. Konuşmalar aşırı kırpılmaz.", "Relaxed, conversational; ~10–15 min chapters. Conversations are not over-trimmed."],
-  tlen_series_d: ["Her biri ~15–25 dk olan 2–3 ayrı YouTube bölümü; her bölüm ayrı bir video dosyası olur.", "2–3 separate YouTube episodes of ~15–25 min each; every episode is its own video file."],
+  tlen_series_d: ["Her biri ~15–25 dk olan 2–3 ayrı YouTube bölümü; her bölüm kendi chapter_XX.mp4 dosyası.", "2–3 separate YouTube episodes of ~15–25 min each; every episode is its own chapter_XX.mp4."],
   tlen_saved: ["Hedef süre: {0}", "Target length: {0}"],
   pick_btn: ["📁 Seç", "📁 Browse"], pick_t: ["Klasörü sistem penceresinden seç", "Choose the folder from a system dialog"],
   pick_busy: ["Seçim penceresi açık…", "Picker open…"], pick_ok: ["📁 Klasör seçildi: {0}", "📁 Folder selected: {0}"],
@@ -958,7 +804,7 @@ const L = {
   np_confirm: ["Yeni projeye geçilsin mi?\n\nHiçbir şey silinmez.\nArşive taşınacak: taslak/final videolar, kapaklar, Reels ve plan dosyaları (workspace/archive/).\nYerinde kalacak: proxy'ler, AI etiketleri ve transkriptler (aynı klasöre dönersen yeniden üretilmez), ham videoların, ayarların.",
     "Start a new project?\n\nNothing is deleted.\nMoved to the archive: draft/final videos, thumbnails, Reels and plan files (workspace/archive/).\nKept in place: proxies, AI tags and transcripts (not rebuilt if you return to the same folder), your raw videos, your settings."],
   np_working: ["Arşivleniyor…", "Archiving…"], np_cancel: ["Yeni proje iptal edildi — hiçbir şey silinmedi", "New project cancelled — nothing was deleted"],
-  np_done: ["🧹 Eski proje “Önceki projeler”e taşındı ({0} dosya, {1}); oradan geri açabilirsin. Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 The previous project moved to “Earlier projects” ({0} files, {1}); reopen it from there. Pick the new folder and hit Generate Draft."],
+  np_done: ["🧹 Eski proje arşive taşındı ({0} dosya, {1}): {2}. Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Previous project archived ({0} files, {1}): {2}. Pick the new folder and hit Generate Draft."],
   np_done_empty: ["🧹 Temiz sayfa hazır (arşivlenecek bir şey yoktu). Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Clean slate ready (nothing to archive). Pick the new folder and hit Generate Draft."],
   np_fail: ["Yeni proje başlatılamadı: ", "Could not start a new project: "],
   folder_needed: ["Önce ham videoların olduğu klasörü seç.", "Pick the folder with your raw videos first."],
@@ -982,57 +828,17 @@ const L = {
   key_saved_toast: ["API anahtarı kaydedildi", "API key saved"], key_empty: ["Önce anahtarı yapıştır", "Paste the key first"], key_fail: ["Anahtar kaydedilemedi: ", "Could not save key: "],
   key_badge: ["🔒 Yerel & Güvenli", "🔒 Local & Private"], key_badge_t: ["Anahtarın nasıl saklandığını göster", "Show how your key is stored"],
   mkey_lbl: ["Müzik API Key (Jamendo Client ID)", "Music API Key (Jamendo Client ID)"], mkey_ph: ["Client ID (yapıştır)", "Client ID (paste here)"],
-  mkey_none: ["Müzik anahtarı yok: kendi müzik klasörün kullanılır.", "No music key: your own music folder is used."],
+  mkey_none: ["Müzik kaynağı api/hybrid: anahtar yoksa yerel müzik kullanılır.", "Music source is api/hybrid: without a key, local music is used."],
   ki_title: ["🔒 API anahtarın güvende", "🔒 Your API key stays private"],
   ki_1: ["Anahtarın <b>yalnızca kendi bilgisayarındaki</b> yerel <code>.env</code> dosyasında saklanır (macOS ve Linux'ta <code>chmod 600</code>: sadece sen okuyabilirsin; Windows'ta kullanıcı klasörünün izinleri geçerlidir).", "Your key is stored <b>only on your own machine</b> in the local <code>.env</code> file (<code>chmod 600</code> on macOS and Linux: owner-only access; on Windows the permissions of your user folder apply)."],
   ki_2: ["<code>.env</code>, <code>.gitignore</code> ile hariç tutulur; hiçbir üçüncü taraf sunucuya yüklenmez veya gönderilmez.", "<code>.env</code> is excluded via <code>.gitignore</code> and is never uploaded or sent to any third-party server."],
   ki_3: ["Anahtar, bir iş çalıştırdığında doğrudan bilgisayarından yalnızca resmi API sağlayıcısına gönderilir. Açık kaynak kodu istediğin zaman inceleyebilirsin.", "The key is sent directly from your machine only to the official API provider when you run a job. You can inspect the open-source code anytime."],
-  t_scene_n: ["Sahne {0}", "Scene {0}"], log_btn: ["Kayıtlar", "Log"],
-  pub_srt: ["⬇ Altyazı dosyası (.srt)", "⬇ Subtitles (.srt)"], pub_srt_t: ["YouTube'a yüklenecek altyazı; konuşmalardan hazırlanır", "Subtitles to upload to YouTube, made from the speech"],
-  pub_srt_ok: ["{0} indirildi. YouTube Studio'da Altyazılar bölümünden yükle.", "{0} downloaded. Upload it under Subtitles in YouTube Studio."],
-  pub_srt_stale: ["{0} indirildi ama son taslak ya da 4K video bu kurgudan eski: yükleyeceğin videoyu yeniden renderla, sonra altyazıyı yeniden indir.", "{0} downloaded, but the last draft or 4K video is older than this edit: render the video you will upload again, then download the subtitles again."],
-  pub_srt_en: ["🌍 İngilizce altyazı", "🌍 English subtitles"],
-  pub_srt_en_t: ["Konuşmaları Gemini ile İngilizceye çevirir (yalnız metin gider). YouTube'da ikinci dil olarak yükle; sonradan yalnız değişen cümleler çevrilir.", "Translates the speech into English with Gemini (only the text is sent). Upload it as a second language on YouTube; later only changed sentences are translated."],
-  pub_srt_en_busy: ["Çevriliyor…", "Translating…"],
-  pub_srt_en_miss: [" {0} cümle çevrilemedi, Türkçe kaldı.", " {0} sentences could not be translated and kept their language."],
-  pub_srt_none: ["Videoda konuşma yok, altyazı çıkmadı.", "Nobody speaks in this video, so there are no subtitles."],
-  step_prep: ["ışık ve müzik ölçülüyor", "measuring light and music"],
-  step_left: ["bu adım yaklaşık {0} dk daha sürer", "about {0} min left in this step"], step_left1: ["bu adım birazdan biter", "this step is nearly done"],
-  dl_model: ["Konuşma tanıma modeli indiriliyor (yalnız ilk seferde, yaklaşık 1,6 GB). İnternet hızına göre dakikalar sürebilir.", "Downloading the speech model (first time only, about 1.6 GB). This can take minutes, depending on your internet."],
-  step_scene: ["sahne {0} / {1}", "scene {0} of {1}"], step_file: ["dosya {0} / {1}", "file {0} of {1}"],
-  look_h: ["Renk görünümü", "Colour look"], look_hint: ["Örnekler kendi görüntündendir. Açılış/kapanış ve meme'lere uygulanmaz.", "Samples are your own footage. Not applied to the intro, outro or memes."],
-  look_done: ["Görünüm seçildi: {0}. Videoda görmek için değişiklikleri renderla.", "Look picked: {0}. Render the changes to see it."],
-  rv_ph: ["Ne değişsin? Örnek: 3. sahneyi sil", "What should change? Example: delete scene 3"], rv_btn: ["Öneri al", "Suggest"], rv_busy: ["Düşünüyor…", "Thinking…"],
-  rv_ex: ["3. sahneyi sil|Videoyu 2 dakikaya indir|Gün batımı sahnelerini öne al|İlk sahneyi kısalt|2. sahneye başlık ekle: Gece Pazarı|3. sahneyi siyah beyaz yap", "Delete scene 3|Make the video 2 minutes|Move the sunset scenes to the front|Shorten the first scene|Add title to scene 2: Night Market|Make scene 3 black and white"],
-  rv_sum: ["Şunlar değişecek. İstemediğinin işaretini kaldır. Süre: {0} → {1}", "These will change. Untick what you don't want. Length: {0} → {1}"],
-  rv_apply: ["Uygula ({0})", "Apply ({0})"], rv_drop: ["Vazgeç", "Dismiss"], rv_none: ["Bu istekten bir değişiklik çıkmadı.", "Nothing to change for this request."],
-  rv_done: ["{0} değişiklik kurguya işlendi. Videoda görmek için değişiklikleri renderla.", "{0} change(s) saved to the edit. Render the changes to see them."],
-  rv_skip: ["Yapılamayan: {0}", "Not possible: {0}"],
-  sw_btn: ["Başka görüntüyle değiştir", "Swap for other footage"], sw_title: ["Başka görüntü seç", "Pick other footage"],
-  sw_hint_scene: ["Sahnenin süresi aynı kalır, yalnız görüntü değişir. Önizlemek için resme bas.", "The scene keeps its length, only the footage changes. Click a picture to preview it."],
-  sw_hint_overlay: ["Konuşma aynen kalır; yalnız üstünde görünen ara görüntü değişir. Önizlemek için resme bas.", "The speech stays; only the footage shown over it changes. Click a picture to preview it."],
-  sw_all: ["Hepsi", "All"], sw_ov: ["Ara görüntü {0}", "Cutaway {0}"], sw_use: ["Bunu kullan", "Use this"], sw_none: ["Bu süreye uyan, kullanılmamış başka görüntü yok.", "No unused footage is long enough for this scene."],
-  sw_done: ["Görüntü değişti. Videoda görmek için değişiklikleri renderla.", "Footage swapped. Render the changes to see it."],
-  pj_sum: ["📁 Önceki projeler ({0})", "📁 Earlier projects ({0})"], pj_open: ["Aç", "Open"], pj_name: ["Adını değiştir", "Rename"],
-  pj_name_q: ["Projenin yeni adı:", "New name of the project:"], pj_meta: ["{0} sahne", "{0} scenes"], pj_4k: ["4K hazır", "4K ready"],
-  marks_lost: ["Çıkarmak için işaretlediğin {0} sahnenin işareti kaybolur.", "Your “remove” marks on {0} scene(s) will be lost."],
-  pj_confirm: ["“{0}” açılsın mı?\n\nEkrandaki proje silinmez, önceki projeler arasına taşınır.", "Open “{0}”?\n\nThe project on screen is not deleted, it moves to the earlier projects."],
-  pj_opened: ["“{0}” açıldı, kaldığın yerden devam edebilirsin.", "“{0}” is open, carry on where you left off."],
-  pj_render: ["Video kurgudan eski olabilir; gerekirse yeniden render al.", "The video may be older than the edit; render again if needed."],
-  pj_switched: ["Yeni klasör, yeni proje: öncekini “Önceki projeler”e taşıdım, oradan geri açabilirsin.", "New folder, new project: the previous one is under “Earlier projects”, reopen it any time."],
-  pj_miss_src: ["Ham dosyası bulunamayan {0} klip var; taslak çalışır, 4K için dosyaları eski yerine koy: {1}", "{0} clip(s) have no original file; drafts work, for 4K put the files back: {1}"],
-  pj_miss_all: ["Dosyası bulunamayan {0} klip var, sahneleri render edilemez: {1}", "{0} clip(s) have no file at all, their scenes cannot be rendered: {1}"],
-  keys_btn: ["Klavye kısayolları", "Keyboard shortcuts"], keys_title: ["Klavye kısayolları", "Keyboard shortcuts"],
-  keys_play: ["Oynat / durdur", "Play / pause"], keys_5: ["5 saniye geri / ileri", "Back / forward 5 seconds"], keys_1: ["1 saniye geri / ileri", "Back / forward 1 second"],
-  keys_np: ["Sonraki / önceki sahneye git", "Go to the next / previous scene"], keys_z: ["Son değişikliği geri al", "Undo the last change"], keys_x: ["İzlediğin sahneyi çıkar ya da geri al", "Remove the scene you are watching, or bring it back"],
-  keys_help: ["Bu listeyi aç", "Open this list"], keys_esc: ["Açık pencereyi kapat", "Close the open window"],
   ki_ok: ["Anladım", "Got it"],
   p_play: ["Oynat / Duraklat", "Play / Pause"], p_speed: ["Oynatma hızı", "Playback speed"], p_mute: ["Sesi aç / kapat", "Mute / unmute"], p_vol: ["Ses seviyesi", "Volume"], p_seek: ["Tıkla / sürükle: konuma git", "Click / drag to seek"],
-  mv_early: ["Sahne öne alındı (yeni sırası {0}) • Değişiklikleri Renderla'ya bas", "Scene moved earlier (now #{0}) • Click Render Changes to preview"],
-  mv_late: ["Sahne geriye alındı (yeni sırası {0}) • Değişiklikleri Renderla'ya bas", "Scene moved later (now #{0}) • Click Render Changes to preview"],
+  mv_early: ["Sahne {0} sıra öne taşındı • Değişiklikleri Renderla'ya bas", "Scene moved earlier (now #{0}) • Click Render Changes to preview"],
+  mv_late: ["Sahne {0} sıra geriye taşındı • Değişiklikleri Renderla'ya bas", "Scene moved later (now #{0}) • Click Render Changes to preview"],
   mv_pending: ["• sıra değişti, render bekliyor", "• reordered, render pending"],
   mv_no_fixed: ["Intro/Outro kilitli: taşınamaz ve onların önüne/arkasına geçilemez", "Intro/Outro are locked: they can't move and scenes can't pass them"],
-  tune_locked: ["Giriş ve kapanış videosu hazır dosyadır, ince ayarı yapılmaz", "The intro and outro are ready-made files and cannot be fine-tuned"],
   mv_locked_me: ["Intro/Outro sahneleri kilitli, taşınamaz", "Intro/Outro scenes are locked and cannot be moved"],
   mv_edge: ["Bu videonun en başı/sonu, daha öteye taşınamaz", "This is the very start/end of the video, can't go further"],
   mv_only: ["Bölümdeki tek sahne, taşınamaz", "Only scene in its chapter, can't be moved"],
@@ -1045,36 +851,25 @@ const L = {
   t_ov_min: ["Overlay zaten sahnenin başında", "Overlay is already at the scene start"], t_ov_max: ["Overlay zaten sahnenin sonunda", "Overlay is already at the scene end"],
   mv_busy: ["Render sürerken sahne taşınamaz", "Can't move scenes while a job is running"],
   mv_nosc: ["Şu an oynayan sahne bulunamadı", "No current scene found"],
-  q_draft: ["Hızlı taslak (düşük çözünürlük)", "Fast draft (low resolution)"], q_master: ["Ses seviyesini dengele", "Balance loudness"],
-  q_rates: ["Fiyatların TL karşılığı", "Prices in Turkish lira"], q_rates_bad: ["Kuru şöyle yaz: baht 1,3", "Write a rate like this: baht 1,3"],
-  q_rates_n: ["Para biriminin adını ve 1 biriminin kaç TL ettiğini yaz. Konuşmada geçen fiyatın etiketi “250 baht (325 TL)” olur. Boşsa TL yazılmaz.", "Write the currency (baht, dolar, euro, sterlin) and how many lira one unit is. A spoken price then gets the tag “250 baht (325 TL)”. Leave empty to skip."],
+  q_draft: ["Draft modu", "Draft mode"], q_master: ["Ses mastering", "Audio mastering"],
   q_mds: ["Konuşmada müzik", "Music during speech"], q_msrc: ["Müzik kaynağı", "Music source"],
-  q_mvol: ["Müzik seviyesi", "Music volume"], qo_mv_off: ["Kapalı", "Off"], qo_mv_low: ["Kısık", "Low"], qo_mv_mid: ["Normal", "Normal"], qo_mv_high: ["Yüksek", "High"],
-  q_sound_done: ["Ses ayarı değişti. Videoda duymak için değişiklikleri renderla.", "Sound setting changed. Render the changes to hear it."],
-  qo_mds_off: ["Kapalı, yalnız manzarada", "Off, B-roll only"], qo_mds_duck: ["Kısık çalsın", "Lowered"],
-  qo_src_hybrid: ["İnternet + kendi klasörüm", "Online + my folder"], qo_src_api: ["İnternet (Jamendo)", "Online (Jamendo)"], qo_src_local: ["Yalnız kendi klasörüm", "My folder only"],
   set_fail: ["Ayar kaydedilemedi: ", "Could not save setting: "],
   progress_h: ["İlerleme", "Progress"],
   st_idle: ["Hazır", "Ready"], st_running: ["Çalışıyor", "Running"], st_done: ["Tamamlandı", "Done"], st_error: ["Hata", "Error"],
   stage_starting: ["Başlatılıyor", "Starting"], stage_analysis: ["Analiz & Transkripsiyon", "Analysis & Transcription"],
-  stage_director: ["AI Yönetmen", "AI Director"], stage_render: ["Render", "Render"], stage_join: ["Sahneler birleştiriliyor, müzik ve ses ayarlanıyor", "Joining the scenes, setting music and sound"], stage_done: ["Tamamlandı", "Done"],
-  stage_idle: ["Hazır — taslak oluşturmak için başla", "Ready — start by generating a draft"], stage_kept: ["Taslağın duruyor, kaldığın yerden sürdür", "Your draft is here, carry on where you left off"], stage_error: ["Hata oluştu — Kayıtlar'a bak", "Something went wrong — check the log"],
+  stage_director: ["AI Yönetmen", "AI Director"], stage_render: ["Render", "Render"], stage_done: ["Tamamlandı", "Done"],
+  stage_idle: ["Hazır — taslak oluşturmak için başla", "Ready — start by generating a draft"], stage_error: ["Hata oluştu — Log'a bak", "Something went wrong — check the Log"],
   preview_h: ["Taslak Önizleme", "Draft Preview"], fresh: ["Yeni taslak hazır • Az önce güncellendi", "New draft ready • Just updated"],
-  sk_a: ["Konuşma", "Talking"], sk_b: ["Manzara", "B-roll"], sk_x: ["Açılış / kapanış", "Opening / closing"],
-  nb_lbl: ["Şu An İzlediğin Sahne", "Scene Now Playing"], nb_prev: ["← Önceki", "← Previous"], nb_next: ["Sonraki →", "Next →"], nb_first_t: ["Bu ilk sahne", "This is the first scene"], nb_last_t: ["Bu son sahne", "This is the last scene"],
+  nb_lbl: ["Şu An İzlediğin Sahne", "Scene Now Playing"], nb_prev: ["← Önceki", "← Previous"], nb_next: ["Sonraki →", "Next →"],
   nb_front: ["← Öne Taşı", "← Move Earlier"], nb_back: ["Sonraya Taşı →", "Move Later →"],
   nb_front_t: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"], nb_front_t0: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"],
   nb_back_t: ["Bu sahneyi bir sonraki sahnenin arkasına al", "Place this scene after the next scene"],
   nb_rm: ["✂️ Bu Sahneyi Çıkar", "✂️ Remove This Scene"], nb_tune: ["🔧 İnce Ayar", "🔧 Fine-Tune"], undo_back: ["Geri Al", "Undo"],
-  moved: ["Sahne taşındı • Toplu render için hazır", "Scene moved • Ready for batch render"], rm_gone: ["Bu sahne kurgudan zaten çıkmış; video henüz eski hali gösteriyor. Değişiklikleri renderlayınca görünmez olur.", "This scene is already out of the edit; the video still shows the old version. Render the changes to see it gone."],
-  move_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
-  step_back: ["↩ Son Değişikliği Geri Al", "↩ Undo Last Change"], step_done: ["Son değişiklik geri alındı.", "The last change was taken back."],
+  moved: ["Sahne taşındı • Toplu render için hazır", "Scene moved • Ready for batch render"], move_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
   undo: ["↶ Önceki Plana Dön", "↶ Restore Previous Plan"], undo_long: ["↶ Önceki Plana Dön (Geri Al)", "↶ Restore Previous Plan (Undo)"], cancel: ["Vazgeç", "Cancel"],
-  pill_all: ["Videonun tamamı", "Whole video"], pill_ch: ["Bölüm {0}", "Chapter {0}"],
   dl_btn: ["⬇️ İndir", "⬇️ Download"], dl_t: ["{0} dosyasını indir", "Download {0}"],
   open_finder: ["Çıktı Klasörünü Aç", "Open Output Folder"], done_sum: ["Tamamlandı · {0} · {1} ({2})", "Finished · {0} · {1} ({2})"], final_btn: ["4K Final Render Al", "Render 4K Final"],
-  scenes_h: ["Sahneler", "Scenes"], open_edit: ["Aç / Düzenle", "Open / Edit"],
-  find_ph: ["Sahne ara: söylenen söz, etiket, ekran yazısı", "Find a scene: spoken words, tag, on-screen text"], find_n: ["{0} sahne", "{0} scene(s)"],
+  scenes_h: ["Sahneler • Tembel Revize", "Scenes • Lazy Revision"], open_edit: ["Aç / Düzenle", "Open / Edit"],
   all_scenes: ["Tüm Sahneler ({0} sahne)", "All Scenes ({0} scenes)"], to_remove: ["· {0} çıkarılacak", "· {0} to remove"],
   no_plan: ["Henüz plan yok — önce taslak oluştur.", "No plan yet — generate a draft first."],
   chapter: ["Bölüm", "Chapter"], scenes_n: ["{0} sahne", "{0} scenes"], remove: ["Çıkar", "Remove"], preview_t: ["Önizle", "Preview"],
@@ -1089,11 +884,7 @@ const L = {
   pl_auto: ["Veda Konuşması Öncesi", "Before Closing Beat"], pl_auto_t: ["Son konuşma sahnenden hemen önce vurucu görüntü olarak girer", "Comes in as a punchy shot right before your final talking scene"],
   pl_outro: ["En Sonda (Kapanış)", "At End (Closing)"], pl_outro_t: ["Tüm konuşmalar bittikten sonra, varsa outro'dan hemen önce oynar", "Plays after all speech is finished, right before the outro if there is one"],
   no_clips: ["Henüz klip yok", "No clips yet"], key_shot_t: ["Key shot", "Key shot"],
-  no_output: ["Henüz çıktı yok", "No output yet"],
-  fs_1: ["Klasörünü seç", "Pick your folder"], fs_1_d: ["Ham videolarının olduğu klasörü yukarıdan seç. Dosyaların yerinde kalır, değiştirilmez.", "Choose the folder with your raw videos above. Your files stay where they are, unchanged."],
-  fs_2: ["Taslak Oluştur'a bas", "Press Generate Draft"], fs_2_d: ["CatCut videoları izler, konuşmaları yazıya döker ve kurguyu yapar. İlerlemeyi yukarıda görürsün.", "CatCut watches the clips, transcribes the speech and cuts the edit. Follow the progress above."],
-  fs_2_nokey: ["Yapay zekâ kurgusu için Ayarlar'dan Gemini anahtarını gir. Anahtarsız da sade bir kurgu çıkar.", "For the AI edit, add your Gemini key in Settings. Without a key you still get a simple cut."],
-  fs_3: ["Düzelt, yayınla", "Refine and publish"], fs_3_d: ["Sahneleri çıkar, sırala, ince ayar yap. Sonra 4K al, kapak ve Reels hazırla.", "Remove, reorder and fine-tune scenes. Then export 4K and make thumbnails and Reels."], close: ["Kapat ✕", "Close ✕"], loop: ["Döngü", "Loop"],
+  no_output: ["Henüz çıktı yok", "No output yet"], close: ["Kapat ✕", "Close ✕"], loop: ["Döngü", "Loop"],
   t_title: ["🔧 İnce Ayar", "🔧 Fine-Tune"], t_bar_t: ["Tıkla / sürükle: konuma git", "Click / drag to seek"],
   t_before: ["-{0}s Öncesi", "-{0}s Before"], t_after: ["+{0}s Sonrası", "+{0}s After"], t_main_zone: ["Ana Sahne", "Main Scene"], z_before: ["Öncesi", "Before"], z_after: ["Sonrası", "After"],
   t_main: ["▶ Ana Sahneyi Oynat", "▶ Play Main Scene"], t_keys1: ["oynat/duraklat", "play/pause"],
@@ -1107,12 +898,10 @@ const L = {
   t_b: ["B) ✂️ Kes & Böl", "B) ✂️ Cut & Split"], t_cut_start: ["Kes Başlangıç", "Cut Start"], t_cut_end: ["Kes Bitiş", "Cut End"], t_now: ["▶ Şu an", "▶ Now"], t_clear: ["Temizle", "Clear"],
   t_cut_hint: ["Aralık sahneden çıkarılır; sahne iki temiz sahneye bölünür.", "The range is removed; the scene is split into two clean scenes."],
   t_c: ["C) 🎞️ B-Roll Overlay", "C) 🎞️ B-Roll Overlay"], t_watch: ["▶ İzle", "▶ Watch"], t_watch_t: ["Bu overlay'in 360p önizlemesini oynat", "Play this overlay's 360p preview"],
-  t_rm: ["Kaldır", "Remove"], t_rm_all: ["Tüm B-Roll'leri Kaldır", "Remove All B-Rolls"], t_ov_no: ["Bu sahnenin üstünde başka görüntü yok.", "This scene has no B-roll on top."], t_ov_none: ["Tüm B-Roll'ler kaldırılacak.", "All B-rolls will be removed."],
+  t_rm: ["Kaldır", "Remove"], t_rm_all: ["Tüm B-Roll'leri Kaldır", "Remove All B-Rolls"], t_ov_none: ["Tüm B-Roll'ler kaldırılacak.", "All B-rolls will be removed."],
   ov_title: ["B-Roll Önizleme", "B-Roll Preview"],
   fx_h: ["D) 🎭 Komedi Efektleri", "D) 🎭 Comedy Effects"],
-  fx_punch_in: ["🔍 1.2× Punch-in", "🔍 1.2× Punch-in"], fx_bw_dramatic: ["🎬 Siyah-Beyaz", "🎬 Black & White"], fx_voice_distort: ["🎙️ Komik Ses", "🎙️ Funny Voice"], fx_cat_walk: ["🐈‍⬛ Kedi Geçişi", "🐈‍⬛ Cat Walks By"], fx_cat_like: ["🐾 Beğen Patisi", "🐾 Paw on Like"],
-  fx_cat_like_t: ["Sağ altta beğen düğmesi çıkar, kara kedi ona patisiyle basar", "A like button pops up bottom right and the black cat presses it with her paw"],
-  fx_cat_walk_t: ["CatCut'ın kara kedisi ekranın altından yürüyüp geçer", "CatCut's black cat walks across the bottom of the picture"],
+  fx_punch_in: ["🔍 1.2× Punch-in", "🔍 1.2× Punch-in"], fx_bw_dramatic: ["🎬 Siyah-Beyaz", "🎬 Black & White"], fx_voice_distort: ["🎙️ Komik Ses", "🎙️ Funny Voice"],
   fx_punch_in_t: ["Sahneyi ortadan %20 yakınlaştırır", "Zooms the scene 20% into the centre"], fx_bw_dramatic_t: ["Siyah-beyaz, yüksek kontrast", "High-contrast black & white"], fx_voice_distort_t: ["Sesi komik şekilde bozar", "Distorts the voice comically"],
   priv_badge: ["🛡️ Gizlilik", "🛡️ Privacy"],
   priv_t: ["Etiket: {0}. Yayınlamadan önce YouTube Studio'nun yerleşik bulanıklaştırma aracıyla (Düzenleyici → Bulanıklaştır) yüzü/plakayı gizlemeyi düşün.", "Tag: {0}. Before publishing, consider hiding the face/plate with YouTube Studio's built-in blur tool (Editor → Blur)."],
@@ -1128,24 +917,13 @@ const L = {
   meme_playing: ["🔊 Çalıyor: {0}", "🔊 Playing: {0}"], meme_stopped: ["Önizleme durduruldu", "Preview stopped"], meme_play_fail: ["Ses çalınamadı: ", "Could not play sound: "],
   meme_audio_t: ["Ses efekti: video kesilmez, konuşmanın üzerine sahne sonunda bindirilir", "Sound effect: the video is not cut, it is mixed over the speech at the end of the scene"],
   sg_sfx: ["Ses efekti: {0}", "Sound effect: {0}"], meme_badge_sfx_t: ["Sahne sonu ses efekti: {0}", "Sound effect at scene end: {0}"],
-  said_h: ["G) 💬 Konuşma Metnini Düzelt", "G) 💬 Correct the Spoken Text"], said_ok: ["Cümle düzeltildi.", "Sentence corrected."], said_play: ["Bu cümleyi dinle", "Listen to this sentence"],
-  said_hint: ["Yanlış duyulan kelimeyi düzelt, Enter'a bas; hemen kaydedilir. Altyazı dosyası ve sahne kartları düzelir. Yayın paketi ve Reels önerilerini yeniden oluşturunca onlar da yeni metni kullanır.",
-    "Correct a misheard word and press Enter; it is saved at once. The subtitle file and scene cards follow. Regenerate the publish kit and the Reels suggestions to use the new text there too."],
-  cap_h: ["F) 🔤 Ekrana Yazı", "F) 🔤 On-Screen Text"], cap_ph: ["Örn: Phuket'e varış", "E.g. Arriving in Phuket"], cap_style: ["Yazının biçimi", "Text style"],
-  cap_title: ["Başlık (üstte, büyük)", "Title (top, large)"], cap_price: ["Fiyat etiketi (köşede)", "Price tag (corner)"],
-  cap_hint: ["Sahnenin ilk 4 saniyesinde görünür (1 saniyelik çok kısa sahnede görünmez). Başlıklar YouTube açıklamasında bölüm adı da olur. Silmek için kutuyu boşalt.", "Shown for the first 4 seconds of the scene (not in a very short, 1 second one). Titles also become chapter names in the YouTube description. Empty the box to remove it."],
-  cap_said: ["Bu sahnede fiyat geçiyor: {0}", "A price is spoken here: {0}"], cap_add: ["Etiket olarak ekle", "Add as a tag"],
-  cap_badge_t: ["Ekran yazısı: {0}", "On-screen text: {0}"], cap_price_t: ["Konuşmada fiyat geçiyor. Tek tıkla köşeye “{0}” etiketi ekler; istemezsen görmezden gel.", "A price is spoken. One click adds a “{0}” tag in the corner; ignore it if you don't want it."],
-  cap_added: ["Fiyat etiketi eklendi: {0}. Videoda görmek için değişiklikleri renderla.", "Price tag added: {0}. Render the changes to see it."],
   sg_badge: ["💡 Öneri", "💡 Suggestion"], sg_t: ["Öneri ({0}): {1}\nTek tıkla İnce Ayar efektlerine ekler; istemezsen görmezden gel.", "Suggestion ({0}): {1}\nOne click adds it to the Fine-Tune effects; or just ignore it."],
   sg_busy_t: ["Bir render sürüyor; bitince uygulayabilirsin", "A render is running; apply it when it finishes"],
   sg_applied: ["Öneri uygulandı: {0} • Değişiklikleri renderlamayı unutma", "Suggestion applied: {0} • Remember to render the changes"],
-  sg_kind_like: ["beğeni isteği", "like request"], sg_kind_laugh: ["kahkaha", "laugh"], sg_kind_wow: ["tepki", "reaction"], sg_kind_mishap: ["aksilik", "mishap"], sg_kind_emphasis: ["vurgu", "emphasis"],
+  sg_kind_laugh: ["kahkaha", "laugh"], sg_kind_wow: ["tepki", "reaction"], sg_kind_mishap: ["aksilik", "mishap"], sg_kind_emphasis: ["vurgu", "emphasis"],
   sg_meme: ["Meme: {0}", "Meme: {0}"], sg_tune: ["💡 Öneri: {0}", "💡 Suggestion: {0}"], sg_tune_btn: ["Uygula", "Apply"],
   sg_tune_ok: ["Öneri efektlere eklendi • Kaydetmeyi unutma", "Suggestion added to the effects • Remember to save"],
   f4_title: ["🎬 4K Final Hazır", "🎬 4K Final Ready"], f4_meta: ["{0} · {1} · İndirme adı: {2} · Oynatıcı hızlı 360p taslakta kalır", "{0} · {1} · Download name: {2} · The player stays on the fast 360p draft"],
-  f4_old: ["⚠ Bu 4K son taslaktan eski: sonradan yaptığın değişiklikler içinde olmayabilir. ", "⚠ This 4K is older than the last draft: later edits may be missing from it. "],
-  kit_old: ["Kurgu bu paketten sonra değişti: açıklamadaki bölüm saatleri videoya uymuyor. Videoyu renderladıktan sonra paketi yeniden oluştur.", "The edit changed after this kit was made: the chapter times in the description do not fit the video. Render the video, then generate the kit again."],
   f4_reveal: ["📂 Klasörde Göster", "📂 Show in Folder"], f4_reveal_t: ["Dosyayı kopyalamadan kendi çıktı klasöründe seçili olarak açar", "Opens the output folder with the file selected (nothing is copied)"],
   f4_revealed: ["Klasör açıldı, dosya seçili: {0}", "Folder opened with the file selected: {0}"], f4_see: ["4K Kartına Git", "Go to 4K Card"],
   meme_open: ["📂 Meme Klasörünü Aç", "📂 Open Meme Folder"], meme_scan: ["✨ Memeleri Tara", "✨ Scan Memes"], meme_scanning: ["Taranıyor…", "Scanning…"],
@@ -1155,12 +933,11 @@ const L = {
   split_btn: ["✂️ Buradan Böl ({0})", "✂️ Split Here ({0})"],
   split_hint: ["Görüntü silmeden sahneyi bu saniyeden ikiye böler (kısa bir ana efekt/meme eklemek için).", "Splits the scene in two at this second without deleting footage (to add a short punch-in effect/meme)."],
   split_bad: ["Bölmek için kafayı sahnenin içine getir (her iki yanda en az 0.5s)", "Move the playhead inside the scene (at least 0.5s on each side)"],
-  split_unsaved: ["Önce bu sahnedeki değişiklikleri kaydet", "Save your changes to this scene first"],
-  t_unsaved: ["Kaydedilmemiş değişiklik var. Kaydet'e bas ya da vazgeçmek için bir kez daha kapat.", "There are unsaved changes. Press Save, or close once more to drop them."],
+  split_unsaved: ["Önce kaydedilmemiş sınır/kesim değişikliklerini kaydet veya sıfırla", "Save or reset your unsaved boundary/cut changes first"],
   split_ok: ["Sahne {0}s noktasında ikiye bölündü • Değişiklikleri Renderla'ya bas", "Scene split at {0}s • Click Render Changes to preview"],
   acc_active: ["{0} aktif", "{0} active"], acc_none: ["Yok", "None"],
   apply_draft: ["Değişiklikleri Renderla (360p · {0})", "Render Changes (360p · {0})"], apply_4k: ["Değişiklikleri Renderla (4K · {0})", "Render Changes (4K · {0})"],
-  apply_draft_t: ["Hızlı 360p taslak üretir; final_4k.mp4 dosyan korunur.", "Makes a fast 360p draft; your final_4k.mp4 is kept."],
+  apply_draft_t: ["Hızlı 360p taslak üretir; `final_4k.mp4` dosyan korunur.", "Makes a fast 360p draft; your `final_4k.mp4` is kept."],
   apply_4k_t: ["Draft modu kapalı: tam kalitede (4K) render eder, daha uzun sürer.", "Draft mode is off: renders at full quality (4K), takes longer."],
   t_hint: ["Önceki plan yedeklenir; “Önceki Plana Dön” ile geri alabilirsin.", "The previous plan is backed up; use “Restore Previous Plan” to undo."],
   star_make: ["⭐ Key Shot Yap", "⭐ Make Key Shot"], star_on: ["★ Key Shot (Kaldır)", "★ Key Shot (Remove)"],
@@ -1170,15 +947,15 @@ const L = {
   t_saved: ["Plana kaydedildi • Hazır olduğunda toplu render alabilirsin", "Saved to plan • Render everything together when ready"],
   t_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
   clip_fail: ["Klip oynatılamadı", "Could not play the clip"],
-  net_fail: ["Sunucuya ulaşılamadı: ", "Cannot reach the server: "], open_log: ["Kayıtları Aç", "Open Log"],
+  net_fail: ["Sunucuya ulaşılamadı: ", "Cannot reach the server: "], open_log: ["Log'u Aç", "Open Log"],
   job_cancel: ["✕ İptal Et", "✕ Cancel"], job_cancel_t: ["Çalışan işlemi durdur", "Stop the running job"],
-  job_cancelled: ["İşlem iptal edildi", "Job cancelled"],
+  job_cancelled: ["İşlem iptal edildi / Job cancelled", "Job cancelled / İşlem iptal edildi"],
   job_cancel_none: ["Çalışan işlem yok / No job running", "No job running / Çalışan işlem yok"],
-  job_err: ["İşlem hata ile bitti — Kayıtlar'a bak", "The job failed — check the log"],
+  job_err: ["İşlem hata ile bitti — log'a bak", "The job failed — check the log"],
   toast_undo: ["Önceki plan geri yükleniyor, render başlatıldı...", "Restoring previous plan, render started..."], toast_4k: ["4K final render başlatıldı...", "4K final render started..."],
-  toast_run: ["Taslak hazırlanıyor...", "Making the draft..."], toast_fast: ["Hızlı render başlatıldı...", "Fast render started..."], toast_render: ["Render başlatıldı...", "Render started..."],
+  toast_fast: ["Hızlı render başlatıldı...", "Fast render started..."], toast_render: ["Render başlatıldı...", "Render started..."],
   done_4k: ["4K final render tamamlandı", "4K final render complete"], done_render: ["Render tamamlandı", "Render complete"], watch: ["Videoyu İzle ↑", "Watch Video ↑"],
-  confirm_4k: ["4K Final Render orijinal 4K dosyaları kullanır ve taslaktan çok daha uzun sürer (videonun uzunluğuna göre dakikalar ya da saatler). Devam edilsin mi?\n\nAyarların değişmez.", "4K Final Render uses the original 4K files and takes much longer than a draft (minutes to hours, depending on the length). Continue?\n\nYour settings are not changed."],
+  confirm_4k: ["4K Final Render orijinal 4K dosyaları kullanır ve taslaktan çok daha uzun sürer (MacBook Air'de dakikalar-saatler). Devam edilsin mi?\n\nAyarların (settings.json) değişmez.", "4K Final Render uses the original 4K files and takes much longer than a draft (minutes to hours on a MacBook Air). Continue?\n\nYour settings (settings.json) are not changed."],
   pub_h: ["Yayınla & Reels", "Publish & Reels"],
   pub_tab_kit: ["YouTube Yayın Paketi", "YouTube Publish Kit"],
   pub_tab_reels: ["Reels / Shorts", "Reels / Shorts"],
@@ -1190,7 +967,7 @@ const L = {
   pub_none: ["Henüz yayın paketi yok. Taslağı oluşturduktan sonra yukarıdaki butona bas: başlık, açıklama, bölümler, etiketler ve kapak kareleri hazırlanır.", "No publish kit yet. After a draft exists, press the button above: titles, description, chapters, tags and thumbnails are prepared."],
   pub_st_ok: ["Hazır · {0}", "Ready · {0}"],
   pub_st_part: ["Kısmen hazır (AI yok) · {0}", "Partial (no AI) · {0}"],
-  pub_titles: ["Başlık Önerileri", "Title Suggestions"],
+  pub_titles: ["Başlık Önerileri (5 Başlık)", "Title Suggestions (5 Titles)"],
   pub_copy: ["Kopyala", "Copy"],
   pub_copied: ["Kopyalandı", "Copied"],
   pub_copy_fail: ["Kopyalanamadı — elle seç ve kopyala", "Copy failed — select and copy manually"],
@@ -1198,7 +975,7 @@ const L = {
   pub_copy_all: ["Tümünü Kopyala", "Copy All"],
   pub_tags: ["Etiketler", "Tags"],
   pub_copy_tags: ["Etiketleri Kopyala", "Copy Tags"],
-  pub_thumbs: ["Kapak Kareleri", "Thumbnails"],
+  pub_thumbs: ["Kapak Kareleri (Thumbnails)", "Thumbnails"],
   pub_title_copy_t: ["Kopyalamak için tıkla", "Click to copy"],
   pub_tags_n: ["Etiketler ({0})", "Tags ({0})"],
   pub_tags_show: ["Göster", "Show"], pub_tags_hide: ["Gizle", "Hide"],
@@ -1281,14 +1058,7 @@ const L = {
   rl_saved: ["Düzenlemeler kaydedildi", "Edits saved"],
   rl_save_fail: ["Kaydedilemedi: ", "Could not save: "],
   rl_prev: ["⚡ 360p Hızlı Önizle", "⚡ 360p Quick Preview"],
-  rl_copy: ["Paylaşım Metnini Kopyala", "Copy Caption"],
-  rl_copy_t: ["Başlığı ve etiketleri Instagram ya da Shorts'a yapıştırmak için kopyalar.", "Copies the title and hashtags, ready to paste into Instagram or Shorts."],
   rl_final: ["🎬 1080p Final Render", "🎬 1080p Final Render"],
-  rl_all: ["🎬 Hepsini 1080p Hazırla ({0})", "🎬 Render All in 1080p ({0})"],
-  rl_all_t: ["1080p'si olmayan bütün adayları sırayla hazırlar; başlık, kadraj ve altyazı düzenlemelerin kullanılır.", "Renders every candidate that has no 1080p file yet, one after another, with your title, framing and subtitle edits."],
-  rl_all_busy: ["{0}/{1} hazırlanıyor · Durdur", "Rendering {0}/{1} · Stop"],
-  rl_all_stop: ["Bu reel bitince duracak", "Stops after this reel"],
-  rl_all_done: ["{0} reel hazır", "{0} reels ready"], rl_all_bad: [" · {0} tanesi hazırlanamadı: ", " · {0} could not be rendered: "],
   rl_rendering: ["Render ediliyor…", "Rendering…"],
   rl_no_sel_t: ["Önce bir aday seç", "Select a candidate first"],
   rl_busy_t: ["Bir reels işi sürüyor", "A reel job is in progress"],
@@ -1311,9 +1081,13 @@ const L = {
   aw_r_net: ["Gemini'ye bağlanılamadı. İnternet bağlantını kontrol edip tekrar dene.", "Could not reach Gemini. Check your internet connection and retry."],
   aw_r_answer: ["Gemini yarım ya da kullanılamaz bir yanıt verdi. Tekrar denemek çoğu zaman yeterlidir.", "Gemini returned a partial or unusable answer. Retrying usually helps."],
   aw_r_other: ["Beklenmeyen bir hata oldu. Ayrıntı aşağıda; tekrar deneyebilirsin.", "Something unexpected happened. See the details below; you can retry."],
-  aw_detail: ["Teknik ayrıntı", "Technical details"], aw_key_btn: ["🔑 Anahtarı Gir", "🔑 Add Key"],
+  aw_b_title: ["Kurguyu yedek Gemini modeli yaptı", "The backup Gemini model made this edit"],
+  aw_b_reason: ["Asıl model o sırada yanıt vermedi. Kurgu daha zayıf olabilir ya da bazı konuşmalar atlanmış olabilir.", "The main model did not answer at the time. The edit may be weaker or some conversations may be missing."],
+  aw_u_title: ["Bazı videolar etiketlenemedi", "Some videos could not be tagged"],
+  aw_u_reason: ["{0} videonun etiketi eksik; kurguda gerektiği gibi kullanılmamış olabilir.", "{0} video(s) have no tags and may not be used well in the edit."],
+  aw_later: ["İstediğin zaman tekrar deneyebilirsin: yalnızca eksikler, kurgu ve render yapılır, videolar yeniden işlenmez. Beğenmezsen Geri Al eski kurguyu getirir.", "You can retry any time: only what is missing, the edit and the render run again, the videos are not processed again. If you do not like it, Undo brings the old edit back."],
+  aw_hide: ["Bu uyarıyı gizle", "Hide this warning"], aw_hidden: ["Uyarı gizlendi", "Warning hidden"],
   aw_reason_none: ["Sebep kaydedilmemiş (eski plan).", "No reason recorded (older plan)."],
-  aw_hint: ["Hazır olan hiçbir şey yeniden yapılmaz: etiketi eksik klipler etiketlenir, sonra AI kurgu ve render çalışır.", "Nothing that is ready is redone: clips without tags are tagged, then the AI edit and the render run."],
   aw_retry: ["🔄 AI Kurguyu Tekrar Dene", "🔄 Retry AI Edit"], aw_retry_t: ["Eksik etiketler, AI kurgu ve render çalışır; hazır olanlar yeniden yapılmaz", "Runs the missing tags, the AI edit and the render; nothing ready is redone"],
   aw_retry_busy_t: ["Bir iş zaten çalışıyor — bitmesini veya iptal edilmesini bekle", "A job is already running — wait for it to finish or cancel it"],
   aw_retry_pending: ["Kaydedilmemiş {0} sahne düzenlemesi kaybolacak. AI kurgu yine de yeniden üretilsin mi?", "{0} unsaved scene edit(s) will be lost. Regenerate the AI edit anyway?"],
@@ -1329,7 +1103,7 @@ const locale = () => (LANG === "en" ? "en-US" : "tr-TR");
 function applyStatic() {
   document.documentElement.lang = LANG;
   document.documentElement.dataset.fs = String(FS);
-  document.querySelectorAll("[data-i]").forEach(el => { if (el.dataset.i in L) el.textContent = t(el.dataset.i); });   // (lists use data-i for a row number)
+  document.querySelectorAll("[data-i]").forEach(el => { el.textContent = t(el.dataset.i); });
   document.querySelectorAll("[data-ihtml]").forEach(el => { el.innerHTML = t(el.dataset.ihtml); });
   document.querySelectorAll("[data-i-title]").forEach(el => { el.title = t(el.dataset.iTitle); });
   document.querySelectorAll("[data-i-aria]").forEach(el => { el.setAttribute("aria-label", t(el.dataset.iAria)); });
@@ -1366,7 +1140,6 @@ const post = (path, body) => api(path, { method: "POST", headers: { "Content-Typ
 function errToast(e) {
   const msg = (e && e.message) || String(e);
   const m = /Failed to fetch|NetworkError|Load failed/i.test(msg) ? t("net_fail") + msg : msg;
-  if (/Gemini anahtarı yok|is no Gemini key/.test(msg)) return toast(m, false, { ms: 12000, label: t("aw_key_btn"), action: () => $("ai-key-btn").click() });
   return toast(m, false, { ms: 12000, label: t("open_log"), action: () => { setLog(true); $("progress-card").scrollIntoView({ behavior: "smooth" }); } });
 }
 function dismissToast(el) { if (!el) return; el.classList.add("out"); setTimeout(() => el.remove(), 260); }
@@ -1376,7 +1149,7 @@ function toast(msg, good, opt = {}) {
   const sp = document.createElement("span"); sp.style.flex = "1"; sp.textContent = msg; t.appendChild(sp);
   const close = () => { t.classList.add("out"); setTimeout(() => t.remove(), 260); };
   if (opt.action) { const b = document.createElement("button"); b.className = "tbtn"; b.textContent = opt.label; b.onclick = () => { opt.action(); close(); }; t.appendChild(b); }
-  const x = document.createElement("button"); x.className = "tx"; x.textContent = "✕"; x.setAttribute("aria-label", L.close[LANG === "en" ? 1 : 0]); x.onclick = close; t.appendChild(x);
+  const x = document.createElement("button"); x.className = "tx"; x.textContent = "✕"; x.onclick = close; t.appendChild(x);
   while (box.children.length > 3) box.firstChild.remove();
   box.appendChild(t);
   setTimeout(close, opt.ms || (opt.action ? 15000 : 5000));
@@ -1447,15 +1220,11 @@ renderTlen();
 const QUICK = [
   { path: "renderer.draft_mode", label: "q_draft", type: "bool" },
   { path: "audio.mastering_enabled", label: "q_master", type: "bool" },
-  { path: "audio.music_during_speech", label: "q_mds", type: "choice", options: [["off", "qo_mds_off"], ["duck", "qo_mds_duck"]] },
-  { path: "audio.broll_music_volume", label: "q_mvol", type: "choice", def: 0.42, options: [[0, "qo_mv_off"], [0.25, "qo_mv_low"], [0.42, "qo_mv_mid"], [0.65, "qo_mv_high"]] },
-  { path: "audio.music_source", label: "q_msrc", type: "choice",
-    options: [["hybrid", "qo_src_hybrid"], ["api", "qo_src_api"], ["local", "qo_src_local"]] },
+  { path: "audio.music_during_speech", label: "q_mds", type: "choice", options: ["off", "duck"] },
+  { path: "audio.music_source", label: "q_msrc", type: "choice", options: ["api", "local", "hybrid"] },
   { path: "publish_kit.thumbnail_mode", label: "tm_lbl", type: "choice", def: "ai_design", note: "tm_note",
     options: [["ai_design", "tm_ai"], ["local_styled", "tm_local"], ["raw", "tm_raw"]] },
-  { path: "visuals.lira_rates", label: "q_rates", type: "text", ph: "baht 1,3 · dolar 42", note: "q_rates_n" },
 ];
-const SOUND = ["audio.mastering_enabled", "audio.music_during_speech", "audio.broll_music_volume"];  // a render is enough for these
 let thumbMode = "ai_design";
 let musicSource = "local";
 function updateMusicKeyBox() { $("mkeybox").style.display = (musicSource === "api" || musicSource === "hybrid") ? "" : "none"; }
@@ -1465,7 +1234,6 @@ async function loadSettings() {
   const dm = getPath(s, "renderer.draft_mode"); draftMode = dm == null ? true : !!dm; applyState();
   memeCap = Number(getPath(s, "renderer.meme_max_sec")) || 3; imageMemeSec = Number(getPath(s, "renderer.image_meme_sec")) || 2.5;
   targetLength = getPath(s, "ai_director.target_length") || "short"; renderTlen();
-  lookNow = getPath(s, "visuals.lut_preset") || "none"; renderLooks();
   $("qs").innerHTML = "";
   for (const q of QUICK) {
     let val = getPath(s, q.path);
@@ -1476,8 +1244,6 @@ async function loadSettings() {
     let ctl;
     if (q.type === "bool") {
       ctl = `<label class="switch"><input type="checkbox" ${val ? "checked" : ""}><span></span></label>`;
-    } else if (q.type === "text") {
-      ctl = `<input type="text" maxlength="120" aria-label="${esc(t(q.label))}" placeholder="${esc(q.ph)}" value="${esc(val || "")}">`;
     } else {
       const norm = q.options.map(o => Array.isArray(o) ? o : [o, null]);
       if (val != null && !norm.some(o => o[0] === val)) norm.unshift([val, null]);
@@ -1486,17 +1252,10 @@ async function loadSettings() {
     row.innerHTML = `<span>${t(q.label)}</span>${ctl}${q.note ? `<div class="qnote">${esc(t(q.note))}</div>` : ""}`;
     const input = row.querySelector("input, select");
     input.addEventListener("change", async () => {
-      const v = q.type === "bool" ? input.checked : typeof q.def === "number" ? Number(input.value) : input.value.trim();
-      if (q.path === "visuals.lira_rates" && v && !/\p{L}[\s:=]*\d|\d\s*\p{L}/u.test(v)) { toast(t("q_rates_bad")); return; }
+      const v = q.type === "bool" ? input.checked : input.value;
       try {
         await post("/api/settings", nest(q.path, v));
         if (q.path === "renderer.draft_mode") { draftMode = !!v; applyState(); }
-        if (q.path === "visuals.lira_rates") loadPlan(true);
-        if (SOUND.includes(q.path) && plan.chapters.length) {
-          await loadPlan(true);
-          if (!plan.needs_render) pendingEdits = 0; else { pendingEdits = pendingEdits || 1; toast(t("q_sound_done"), true); }
-          applyState(); updateNow();
-        }
         if (q.path === "audio.music_source") { musicSource = v; updateMusicKeyBox(); }
         if (q.path === "publish_kit.thumbnail_mode") { thumbMode = v; dsgMode = null; if (pubTab === "kit") renderKit(); }
         const sv = $("saved"); sv.classList.add("on"); setTimeout(() => sv.classList.remove("on"), 1200);
@@ -1510,7 +1269,7 @@ async function loadSettings() {
 let keyInfo = null;
 async function loadKeyStatus() {
   try { keyInfo = await api("/api/api-key-status"); } catch { keyInfo = null; }
-  renderKeyStatus(); if (loaded && !outputs.length) showVideo();
+  renderKeyStatus();
 }
 function renderKeyStatus() {
   const dot = $("settings-dot"), noKey = !!keyInfo && !keyInfo.set;
@@ -1522,73 +1281,6 @@ function renderKeyStatus() {
   el.textContent = keyInfo.set ? t("key_set", keyInfo.masked) : t("key_none");
   const m = keyInfo.music, me = $("mkey-stat");
   if (m) { me.className = "kstat" + (m.set ? " ok" : ""); me.textContent = m.set ? t("key_set", m.masked) : t("mkey_none"); }
-}
-// Pipeline notes are English (they are also log lines); the Turkish page shows them in Turkish.
-const NOTE_TR = [
-  [/^privacy: .* at ([\d:, ]+?)(?: and (\d+) more)?; blur.*/, (_, at, more) => `🛡️ Videonun şu anlarında çocuk yüzü ya da okunan plaka olabilir: ${at}${more ? ` ve ${more} yer daha` : ""}. Yayınlamadan önce bak; gerekiyorsa YouTube Studio'da bulanıklaştır.`],
-  [/^final_4k\.mp4 not found.*/, "4K video henüz yok; taslak videodan kesildi (taslak kalitesinde). Net bir reel için önce 4K Final Render al."],
-  [/^no speech in this video: .*/, "Bu videoda konuşma yok; öneriler manzara sahnelerinden seçildi."],
-  [/^final_draft\.mp4 not found.*/, "Taslak video yok; önizleme 4K videodan kesildi (biraz yavaş)."],
-  [/^final_4k\.mp4 is older than the last draft.*/, "4K video son taslaktan eski, önceki kurguyu gösteriyor olabilir; taslak video kullanıldı (taslak kalitesinde). Net görüntü için 4K Final Render'ı yeniden al."],
-  [/^final_4k\.mp4 \(([\d.]+)s\) and final_draft\.mp4 \(([\d.]+)s\) differ.*/, "4K video $1 sn, taslak $2 sn: reel zamanlarının tutması için eski olanı yeniden renderla."],
-  [/^only (\d+) chapter\(s\): YouTube needs >= (\d+).*/, "YouTube bölümleri göstermek için en az $2 zaman damgası ister; bu videoda $1 bölüm var. İnce Ayar'da bir sahneye başlık yazarsan orası da bölüm olur."],
-  [/^\S+ is ([\d.]+)s but edit_plan\.json adds up to ([\d.]+)s.*/, "Video $1 sn, kurgu $2 sn: zamanların tutması için değişiklikleri renderla."],
-  [/^edit_plan\.json is newer than.*/, "Kurgu videodan daha yeni: yayınlamadan önce değişiklikleri renderla."],
-  [/^final_4k\.mp4 could not be read.*/, "4K video okunamadı (render yarım kalmış olabilir); taslak video kullanıldı."],
-  [/^final_4k\.mp4 .*does not match.*/, "4K video şimdiki kurguyla aynı değil; taslak video kullanıldı."],
-  [/^neither final_4k\.mp4.*/, "Henüz video yok: kapak kareleri için önce render al."],
-  [/^FFmpeg not found.*/, "FFmpeg bulunamadı, kapak kareleri atlandı."],
-  [/^ffprobe not found.*/, "ffprobe bulunamadı, video süreleri kontrol edilemedi. FFmpeg'i ffprobe ile birlikte kur."],
-  [/^designed thumbnails of the previous.*/, "Önceki karelerden yapılan kapaklar arşiv klasörüne taşındı (outputs/thumbnails/archive)."],
-  [/^only (\d+) usable thumbnail frame.*/, "Yalnız $1 uygun kapak karesi bulundu."],
-  [/^publishing_playbook\.md not found.*/, "Yayın rehberi (publishing_playbook.md) bulunamadı; başlıklar hazır kurallarla yazıldı."],
-  [/^AI chapter titles did not match.*/, "Yapay zekânın bölüm adları bölüm sayısına uymadı; kurgudaki adlar kaldı."],
-  [/^Gemini returned (\d+) title.*/, "Gemini 5 yerine $1 başlık verdi."],
-  [/^only (\d+) usable thumbnail text.*/, "Yalnız $1 kapak yazısı fikri çıktı."],
-  [/^only (\d+) tag\(s\) available.*/, "Yalnız $1 etiket bulundu (hedef 15-20)."],
-  [/^playbook-banned phrase\(s\).*?: (.*)$/, "Yayın rehberinin yasakladığı sözler var, yayınlamadan önce düzelt: $1"],
-  [/^reel is (\d+)s;.*/, "Reel $1 sn; Reels ve Shorts 60 sn altında daha iyi gider."],
-  [/^standalone music-only B-roll trimmed.*\(start \+([\d.]+)s, end -([\d.]+)s\)/, "Kenarlardaki konuşmasız bölümler kırpıldı (baştan $1 sn, sondan $2 sn)."],
-  [/^standalone music-only B-roll inside the reel at (.*?) - .*/, "Reel'in ortasında konuşmasız bölüm var ($1); daha dar bir aralık seçebilirsin."],
-  [/^on-screen text may be cut off.*?: (.*)$/, "Sahnedeki ekran yazısı ($1) tam ekran reel'de kenarlardan kesilebilir; önizlemeye bak. Kesiliyorsa kadrajı “Bulanık Arka Plan” yap ya da reel'in kendi başlığını kullan."],
-  [/^(\d+) edited subtitle cue\(s\).*/, "$1 altyazı satırı boş ya da aralık dışındaydı, atlandı."],
-  [/^no transcript speech in this range.*/, "Bu aralıkta konuşma yok; altyazısız hazırlandı."],
-  [/^no usable edited subtitle cues.*/, "Kullanılabilir altyazı satırı kalmadı; altyazısız hazırlandı."],
-  [/^subtitle burn-in failed.*/, "Altyazı videoya yazılamadı; altyazısız hazırlandı."],
-  [/^this FFmpeg build has no libass.*/, "Bu FFmpeg altyazı yazamıyor (libass yok); reel yazısız hazırlandı. Mac'te “brew install ffmpeg-full” bunu çözer."],
-];
-// What a render lost or why a job stopped (renderer / block errors, English in the log).
-const RUN_TR = [
-  [/the plan has no scene to render, the previous video is kept/, "planda sahne kalmadı; önceki video yerinde duruyor"],
-  [/No speech-to-text engine found.*/, "Konuşmayı yazıya çeviren program kurulu değil. Uygulamayı kapat, README'deki kurulum adımını (requirements.txt) yeniden çalıştır."],
-  [/.*(No space left on device|not enough space on the disk|Diskte yeterli yer yok).*/i, "Diskte yer kalmadı. Yer açıp yeniden dene; Ayarlar'daki disk bölümü eski dosyaları siler."],
-  [/.*FFmpeg\/ffprobe not found.*/i, "FFmpeg bulunamadı. Kurup yeniden dene."],
-  [/.*no edit_plan\.json.*/, "Henüz kurgu yok: önce Taslak Oluştur'a bas."],
-  [/(\d+) video\(s\) in an unsupported format: (.*?)(?= · |$)/, "$1 videonun biçimi desteklenmiyor, taslağa girmedi: $2. MP4'e çevirip klasöre koy"],
-  [/only the first part of (\d+) file\(s\) is readable: (.*?)(?= · |$)/, "$1 dosya yarım kalmış, yalnız okunabilen kısmı kullanıldı: $2. Tamamı için karttan yeniden kopyala"],
-  [/could not read (\d+) file\(s\): (.*?)(?= · |$)/, "$1 dosya okunamadı, taslağa girmedi: $2. Dosya yarım kopyalanmış olabilir; karttan yeniden kopyala"],
-  [/no speech text for (\d+) file\(s\): (.*?)(?= · |$)/, "$1 dosyanın konuşması yazıya dökülemedi: $2. Taslağı yeniden çalıştırınca bir daha denenir"],
-  [/the cut is (\d+) min, you chose (\d+)-(\d+) min\. .*? edit box/, "Kurgu $1 dakika oldu, $2-$3 dakika seçmiştin. Kısaltmak için sahnelerin üstündeki kutuya “Videoyu $3 dakikaya indir” yaz"],
-  [/(\d+) song\(s\) have no license that clearly allows a video that earns money: (.*?)(?= · |$)/, "$1 şarkının lisansı para kazanan videoda kullanıma açıkça izin vermiyor: $2. YouTube'da reklam açacaksan music klasörüne başka şarkı koy"],
-  [/no music was found, .*? in Settings/, "Müzik bulunamadı; manzara sahnelerinde kendi sesleri kaldı. music klasörüne şarkı koy ya da Ayarlar'a Jamendo anahtarı gir, sonra taslağı yeniden oluştur"],
-  [/(?<=^| · )Speech-to-text failed on every clip: /, "Konuşma tanıma hiçbir klipte çalışmadı, konuşmasız video üretmemek için duruldu. Neden: "],
-  [/(?:^|(?<= · ))WARNING: rendered without: /, "Video hazır ama şunlar eksik: "], [/(?:^|(?<= · ))FAILED: /, "Şunlar hazırlanamadı: "],
-  [/meme after (\S+)/g, "$1 sonrası meme"], [/sound effect on (\S+?)(?=;|$)/g, "$1 ses efekti"], [/image meme on (\S+?)(?=;|$)/g, "$1 resimli meme"],
-  [/caption on (\S+?)(?=;|$)/g, "$1 ekran yazısı"], [/cat_walk on (\S+?)(?=;|$)/g, "$1 kedi geçişi"], [/cat_like on (\S+?)(?=;|$)/g, "$1 beğen patisi"],
-  [/B-roll overlays on (\S+?)(?=;|$)/g, "$1 üstündeki görüntüler"], [/effects on (\S+?)(?=;|$)/g, "$1 efektleri"],
-  [/music in chapter (\d+)/g, "Bölüm $1 müziği"], [/loudness normalization of chapter (\d+)/g, "Bölüm $1 ses seviyesi ayarı"],
-  [/(\S+) assembly \(the previous \S+ is kept\)/, "$1 birleştirilemedi (önceki duruyor)"], [/(\S+) not updated \((\d+)\/(\d+) chapter\(s\).*/, "$1 yenilenmedi ($3 bölümden $2 tanesi hazır; önceki duruyor)"],
-  [/\bchapter (\d+)/g, "Bölüm $1"], [/\bscene (\S+) \(\w+\)/g, "sahne $1"],
-];
-const sayRun = (n) => LANG === "en" ? n : RUN_TR.reduce((s, [re, tr]) => s.replace(re, tr), n);
-function sayNote(note) {
-  return String(note).split(" · ").map(n => {
-    const ai = n.match(/^AI (metadata|design|.+?) unavailable \((.*)\)\. /s);
-    if (LANG === "en") return !ai ? n : t(awReasonKey(ai[2])).replace("press “Retry”", "try again").replace("See the details below;", `Details: ${ai[2].split("\n")[0].slice(0, 160)}.`) + ({ design: " The cover was made with the local design.", metadata: " Titles are empty; chapters and cover frames are ready." }[ai[1]] || "");
-    if (ai) return t(awReasonKey(ai[2])).replace("“Tekrar Dene”ye bas", "yeniden dene").replace("Ayrıntı aşağıda;", `Ayrıntı: ${ai[2].split("\n")[0].slice(0, 160)}.`) + (ai[1] === "design" ? " Kapak yerel tasarımla hazırlandı." : ai[1] === "metadata" ? " Başlıklar boş; bölümler ve kapak kareleri hazır." : "");
-    const hit = NOTE_TR.find(([re]) => re.test(n));
-    return hit ? n.replace(hit[0], hit[1]) : n;
-  }).join(" · ");
 }
 const openKeyInfo = () => { $("kmodal").classList.add("open"); };
 const closeKeyInfo = () => { $("kmodal").classList.remove("open"); };
@@ -1660,7 +1352,7 @@ setInterval(tickElapsed, 1000);
 async function cancelJob() {
   const btns = [$("cancel-job"), $("nb-cancel-job")];
   btns.forEach(b => b.disabled = true);
-  try { const st = await post("/api/cancel"); toast(t("job_cancelled"), "info"); lastStatus = "idle"; renderStatus(st); await loadPlan(); }
+  try { const st = await post("/api/cancel"); toast(t("job_cancelled"), "info"); lastStatus = "idle"; renderStatus(st); }
   catch (e) { /409/.test(e.message) ? toast(t("job_cancel_none"), "info") : errToast(e); await pollStatus(); }
   finally { btns.forEach(b => b.disabled = false); }
 }
@@ -1679,7 +1371,7 @@ function appendLog(line) {
   log.appendChild(div);
   while (log.childElementCount > 3000) log.firstChild.remove();
   if (atBottom) log.scrollTop = log.scrollHeight;
-  if (line.startsWith("[")) $("last-line").textContent = line.startsWith("[transcriber] downloading the speech model") ? t("dl_model") : line;  // library warnings stay in the log
+  if (line.trim()) $("last-line").textContent = line;
   logCursor++;
 }
 
@@ -1690,21 +1382,81 @@ function openStream(since) {
 }
 
 let lastSt = null;
-const pctTxt = (n) => LANG === "en" ? n + "%" : "%" + n;
-document.addEventListener("visibilitychange", () => { if (!document.hidden && lastStatus !== "running") document.title = "CatCut"; });
+// English notes of the engine, in plain Turkish
+const NOTE_TR = [
+  [/^privacy: .* at ([\d:, ]+?)(?: and (\d+) more)?; blur.*/, (_, at, more) => `🛡️ Videonun şu anlarında çocuk yüzü ya da okunan plaka olabilir: ${at}${more ? ` ve ${more} yer daha` : ""}. Yayınlamadan önce bak; gerekiyorsa YouTube Studio'da bulanıklaştır.`],
+  [/^final_4k\.mp4 not found.*/, "4K video henüz yok; taslak videodan kesildi (taslak kalitesinde). Net bir reel için önce 4K Final Render al."],
+  [/^no speech in this video: .*/, "Bu videoda konuşma yok; öneriler manzara sahnelerinden seçildi."],
+  [/^final_draft\.mp4 not found.*/, "Taslak video yok; önizleme 4K videodan kesildi (biraz yavaş)."],
+  [/^final_4k\.mp4 is older than the last draft.*/, "4K video son taslaktan eski, önceki kurguyu gösteriyor olabilir; taslak video kullanıldı (taslak kalitesinde). Net görüntü için 4K Final Render'ı yeniden al."],
+  [/^final_4k\.mp4 \(([\d.]+)s\) and final_draft\.mp4 \(([\d.]+)s\) differ.*/, "4K video $1 sn, taslak $2 sn: reel zamanlarının tutması için eski olanı yeniden renderla."],
+  [/^only (\d+) chapter\(s\): YouTube needs >= (\d+).*/, "YouTube bölümleri göstermek için en az $2 zaman damgası ister; bu videoda $1 bölüm var. İnce Ayar'da bir sahneye başlık yazarsan orası da bölüm olur."],
+  [/^\S+ is ([\d.]+)s but edit_plan\.json adds up to ([\d.]+)s.*/, "Video $1 sn, kurgu $2 sn: zamanların tutması için değişiklikleri renderla."],
+  [/^edit_plan\.json is newer than.*/, "Kurgu videodan daha yeni: yayınlamadan önce değişiklikleri renderla."],
+  [/^final_4k\.mp4 could not be read.*/, "4K video okunamadı (render yarım kalmış olabilir); taslak video kullanıldı."],
+  [/^final_4k\.mp4 .*does not match.*/, "4K video şimdiki kurguyla aynı değil; taslak video kullanıldı."],
+  [/^neither final_4k\.mp4.*/, "Henüz video yok: kapak kareleri için önce render al."],
+  [/^FFmpeg not found.*/, "FFmpeg bulunamadı, kapak kareleri atlandı."],
+  [/^ffprobe not found.*/, "ffprobe bulunamadı, video süreleri kontrol edilemedi. FFmpeg'i ffprobe ile birlikte kur."],
+  [/^designed thumbnails of the previous.*/, "Önceki karelerden yapılan kapaklar arşiv klasörüne taşındı (outputs/thumbnails/archive)."],
+  [/^only (\d+) usable thumbnail frame.*/, "Yalnız $1 uygun kapak karesi bulundu."],
+  [/^publishing_playbook\.md not found.*/, "Yayın rehberi (publishing_playbook.md) bulunamadı; başlıklar hazır kurallarla yazıldı."],
+  [/^AI chapter titles did not match.*/, "Yapay zekânın bölüm adları bölüm sayısına uymadı; kurgudaki adlar kaldı."],
+  [/^Gemini returned (\d+) title.*/, "Gemini 5 yerine $1 başlık verdi."],
+  [/^only (\d+) usable thumbnail text.*/, "Yalnız $1 kapak yazısı fikri çıktı."],
+  [/^only (\d+) tag\(s\) available.*/, "Yalnız $1 etiket bulundu (hedef 15-20)."],
+  [/^playbook-banned phrase\(s\).*?: (.*)$/, "Yayın rehberinin yasakladığı sözler var, yayınlamadan önce düzelt: $1"],
+  [/^reel is (\d+)s;.*/, "Reel $1 sn; Reels ve Shorts 60 sn altında daha iyi gider."],
+  [/^standalone music-only B-roll trimmed.*\(start \+([\d.]+)s, end -([\d.]+)s\)/, "Kenarlardaki konuşmasız bölümler kırpıldı (baştan $1 sn, sondan $2 sn)."],
+  [/^standalone music-only B-roll inside the reel at (.*?) - .*/, "Reel'in ortasında konuşmasız bölüm var ($1); daha dar bir aralık seçebilirsin."],
+  [/^on-screen text may be cut off.*?: (.*)$/, "Sahnedeki ekran yazısı ($1) tam ekran reel'de kenarlardan kesilebilir; önizlemeye bak. Kesiliyorsa kadrajı “Bulanık Arka Plan” yap ya da reel'in kendi başlığını kullan."],
+  [/^(\d+) edited subtitle cue\(s\).*/, "$1 altyazı satırı boş ya da aralık dışındaydı, atlandı."],
+  [/^no transcript speech in this range.*/, "Bu aralıkta konuşma yok; altyazısız hazırlandı."],
+  [/^no usable edited subtitle cues.*/, "Kullanılabilir altyazı satırı kalmadı; altyazısız hazırlandı."],
+  [/^subtitle burn-in failed.*/, "Altyazı videoya yazılamadı; altyazısız hazırlandı."],
+  [/^this FFmpeg build has no libass.*/, "Bu FFmpeg altyazı yazamıyor (libass yok); reel yazısız hazırlandı. Mac'te “brew install ffmpeg-full” bunu çözer."],
+];
+const RUN_TR = [
+  [/the plan has no scene to render, the previous video is kept/, "planda sahne kalmadı; önceki video yerinde duruyor"],
+  [/The AI did not answer, the edit you have is kept: (.*?)(?= · |$)/, (_, why) => `Yapay zekâ yanıt vermedi; elindeki kurgu ve video olduğu gibi duruyor. ${t(awReasonKey(why))}`],
+  [/No speech-to-text engine found.*/, "Konuşmayı yazıya çeviren program kurulu değil. Uygulamayı kapat, README'deki kurulum adımını (requirements.txt) yeniden çalıştır."],
+  [/.*(No space left on device|not enough space on the disk|Diskte yeterli yer yok).*/i, "Diskte yer kalmadı. Yer açıp yeniden dene; Ayarlar'daki disk bölümü eski dosyaları siler."],
+  [/.*FFmpeg\/ffprobe not found.*/i, "FFmpeg bulunamadı. Kurup yeniden dene."],
+  [/.*no edit_plan\.json.*/, "Henüz kurgu yok: önce Taslak Oluştur'a bas."],
+  [/(\d+) video\(s\) in an unsupported format: (.*?)(?= · |$)/, "$1 videonun biçimi desteklenmiyor, taslağa girmedi: $2. MP4'e çevirip klasöre koy"],
+  [/only the first part of (\d+) file\(s\) is readable: (.*?)(?= · |$)/, "$1 dosya yarım kalmış, yalnız okunabilen kısmı kullanıldı: $2. Tamamı için karttan yeniden kopyala"],
+  [/could not read (\d+) file\(s\): (.*?)(?= · |$)/, "$1 dosya okunamadı, taslağa girmedi: $2. Dosya yarım kopyalanmış olabilir; karttan yeniden kopyala"],
+  [/no speech text for (\d+) file\(s\): (.*?)(?= · |$)/, "$1 dosyanın konuşması yazıya dökülemedi: $2. Taslağı yeniden çalıştırınca bir daha denenir"],
+  [/the cut is (\d+) min, you chose (\d+)-(\d+) min\. To shorten it, remove scenes or choose a shorter length/, "Kurgu $1 dakika oldu, $2-$3 dakika seçmiştin. Kısaltmak için sahne çıkar ya da daha kısa bir süre seç"],
+  [/the cut is (\d+) min, you chose (\d+)-(\d+) min\. About (\d+) min of usable speech was found in the footage/, "Kurgu $1 dakika oldu, $2-$3 dakika seçmiştin. Çekimlerde yaklaşık $4 dakika kullanılabilir konuşma var"],
+  [/the cut is (\d+) min, you chose (\d+)-(\d+) min\. There was not enough usable footage/, "Kurgu $1 dakika oldu, $2-$3 dakika seçmiştin. Yeterli kullanılabilir görüntü yoktu"],
+  [/(\d+) song\(s\) have no license that clearly allows a video that earns money: (.*?)(?= · |$)/, "$1 şarkının lisansı para kazanan videoda kullanıma açıkça izin vermiyor: $2. YouTube'da reklam açacaksan music klasörüne başka şarkı koy"],
+  [/no music was found, .*? in Settings/, "Müzik bulunamadı; manzara sahnelerinde kendi sesleri kaldı. music klasörüne şarkı koy ya da Ayarlar'a Jamendo anahtarı gir, sonra taslağı yeniden oluştur"],
+  [/(?<=^| · )Speech-to-text failed on every clip: /, "Konuşma tanıma hiçbir klipte çalışmadı, konuşmasız video üretmemek için duruldu. Neden: "],
+  [/(?:^|(?<= · ))WARNING: rendered without: /, "Video hazır ama şunlar eksik: "], [/(?:^|(?<= · ))FAILED: /, "Şunlar hazırlanamadı: "],
+  [/meme after (\S+)/g, "$1 sonrası meme"], [/sound effect on (\S+?)(?=;|$)/g, "$1 ses efekti"], [/image meme on (\S+?)(?=;|$)/g, "$1 resimli meme"],
+  [/caption on (\S+?)(?=;|$)/g, "$1 ekran yazısı"], [/cat_walk on (\S+?)(?=;|$)/g, "$1 kedi geçişi"], [/cat_like on (\S+?)(?=;|$)/g, "$1 beğen patisi"],
+  [/B-roll overlays on (\S+?)(?=;|$)/g, "$1 üstündeki görüntüler"], [/effects on (\S+?)(?=;|$)/g, "$1 efektleri"],
+  [/music in chapter (\d+)/g, "Bölüm $1 müziği"], [/loudness normalization of chapter (\d+)/g, "Bölüm $1 ses seviyesi ayarı"],
+  [/(\S+) assembly \(the previous \S+ is kept\)/, "$1 birleştirilemedi (önceki duruyor)"], [/(\S+) not updated \((\d+)\/(\d+) chapter\(s\).*/, "$1 yenilenmedi ($3 bölümden $2 tanesi hazır; önceki duruyor)"],
+  [/\bchapter (\d+)/g, "Bölüm $1"], [/\bscene (\S+) \(\w+\)/g, "sahne $1"],
+];
+const sayRun = (n) => LANG === "en" ? n : RUN_TR.reduce((s, [re, tr]) => s.replace(re, tr), n);
+function sayNote(note) {
+  return String(note).split(" · ").map(n => {
+    const ai = n.match(/^AI (metadata|design|.+?) unavailable \((.*)\)\. /s);
+    if (LANG === "en") return !ai ? n : t(awReasonKey(ai[2])).replace("press “Retry”", "try again").replace("See the details below;", `Details: ${ai[2].split("\n")[0].slice(0, 160)}.`) + ({ design: " The cover was made with the local design.", metadata: " Titles are empty; chapters and cover frames are ready." }[ai[1]] || "");
+    if (ai) return t(awReasonKey(ai[2])).replace("“Tekrar Dene”ye bas", "yeniden dene").replace("Ayrıntı aşağıda;", `Ayrıntı: ${ai[2].split("\n")[0].slice(0, 160)}.`) + (ai[1] === "design" ? " Kapak yerel tasarımla hazırlandı." : ai[1] === "metadata" ? " Başlıklar boş; bölümler ve kapak kareleri hazır." : "");
+    const hit = NOTE_TR.find(([re]) => re.test(n));
+    return hit ? n.replace(hit[0], hit[1]) : n;
+  }).join(" · ");
+}
 function renderProgress(st) {
   const pct = st.status === "done" ? 100 : st.status === "idle" ? 0 : Math.max(0, Math.min(100, st.percent || 0));
-  const stage = st.status === "error" ? t("stage_error") : st.status === "idle" ? t(plan.chapters.length ? "stage_kept" : "stage_idle") : t("stage_" + (st.stage || "starting"));
-  const step = st.status === "running" && st.step;
-  $("pstage").textContent = stage + (step ? " · " + t(st.stage === "render" ? "step_scene" : "step_file", step[0], step[1]) + (step[2] ? ` · ${pctTxt(step[2])}` : "") : st.status === "running" && st.stage === "render" ? " · " + t("step_prep") : "")
-    + (st.step_left ? " · " + (st.step_left < 60 ? t("step_left1") : t("step_left", Math.round(st.step_left / 60))) : "");
-  $("ppct").textContent = st.status === "idle" ? "" : pctTxt(pct);
+  const stage = st.status === "error" ? t("stage_error") : st.status === "idle" ? t("stage_idle") : t("stage_" + (st.stage || "starting"));
+  $("pstage").textContent = stage;
+  $("ppct").textContent = st.status === "idle" ? "" : "%" + pct;
   $("pfill").style.width = pct + "%";
-  $("pcat").className = "pcat" + (st.status === "running" ? " on walk" : st.status === "done" ? " on" : "");
-  $("pcat").firstElementChild.style.left = pct + "%";
-  if (st.status === "running") document.title = `${pctTxt(pct)} · CatCut`;
-  else if (lastStatus === "running" && document.hidden) document.title = `${st.status === "done" ? "✅" : "⚠️"} CatCut`;   // seen from another tab
-  else if (!document.hidden) document.title = "CatCut";
   $("pbar").classList.toggle("error", st.status === "error");
   $("pbar").setAttribute("aria-valuenow", String(pct));
   const ds = $("done-sum"), o = st.status === "done" && st.output, nt = st.status !== "running" && st.status !== "idle" && st.notice;
@@ -1729,13 +1481,12 @@ function renderStatus(st) {
   lastElapsed = running ? curElapsed() : st.elapsed;
   lastMode = st.mode;
   $("elapsed").textContent = lastElapsed != null ? fmtTime(lastElapsed) : "";
-  $("last-line").hidden = !running && st.status !== "error";  // a raw log line: only news while it works
   for (const id of ["cancel-job", "nb-cancel-job"]) $(id).classList.toggle("on", running);
-  $("run-btn").disabled = running; $("run-btn").title = running ? t("np_busy_t") : ""; applyState(); if (lastStatus !== st.status) updateNow();
+  $("run-btn").disabled = running; $("final-btn").disabled = running; applyState();
   npBtnState(); retryBtnState();
   $("run-label").textContent = running ? t("running") : t("gen");
   if (lastStatus === "running" && !running) {
-    if (st.status === "done") onJobDone(st.mode); else loadPlan(), toast(t("job_err"), false, { ms: 9000, action: () => { setLog(true); $("progress-card").scrollIntoView({ behavior: "smooth" }); }, label: t("open_log") });
+    if (st.status === "done") onJobDone(st.mode); else toast(t("job_err"), false, { ms: 9000, action: () => { setLog(true); $("progress-card").scrollIntoView({ behavior: "smooth" }); }, label: t("open_log") });
   }
   lastStatus = st.status;
   pubBtnState();
@@ -1747,9 +1498,8 @@ async function pollStatus() {
 
 async function startJob(path, body) {
   $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
-  const r = await post(path, body);
-  toast(path === "/api/run" ? t("toast_run") : path === "/api/undo-plan" ? t("toast_undo") : path === "/api/retry-ai-edit" ? t("aw_retry_start") : body && body.final ? t("toast_4k") : path === "/api/rerender" || path === "/api/scene-edit" ? t("toast_fast") : t("toast_render"), "info");
-  if (r && r.archived_id) { await resetUiState(); loadProjects(); toast(t("pj_switched"), "info", { ms: 12000 }); }   // another folder: the old project is in the archive now
+  toast(path === "/api/undo-plan" ? t("toast_undo") : path === "/api/retry-ai-edit" ? t("aw_retry_start") : body && body.final ? t("toast_4k") : path === "/api/rerender" || path === "/api/scene-edit" ? t("toast_fast") : t("toast_render"), "info");
+  await post(path, body);
   lastStatus = "running";
   openStream(0);
   pollStatus();   // raw log stays collapsed; users can open it via ">_ Log"
@@ -1769,58 +1519,17 @@ function npBtnState() {
   b.disabled = npBusy || running;
   b.title = running ? t("np_busy_t") : t("np_t");
   b.firstElementChild.textContent = npBusy ? t("np_working") : t("np_btn");
-  if (projsOff !== (npBusy || running)) renderProjects();   // not on every status poll
 }
-// ---- earlier projects (workspace/archive) -------------------------------
-let projs = [], projsOff = false;
-async function loadProjects() {
-  try { projs = (await api("/api/projects")).projects; } catch { projs = []; }
-  renderProjects();
-}
-function renderProjects() {
-  $("projects-card").style.display = projs.length ? "" : "none";
-  $("projs-sum").textContent = t("pj_sum", projs.length);
-  const off = projsOff = npBusy || !!(lastSt && lastSt.status === "running");
-  $("projs").innerHTML = projs.map(p => `<div class="proj">
-    ${p.cover_url ? `<img loading="lazy" src="${esc(p.cover_url)}" alt="">` : `<span class="noimg">🎬</span>`}
-    <div class="pinfo"><b title="${esc(p.input_folder || "")}">${esc(p.name)}</b>
-      <small>${esc([new Date(p.archived_at * 1000).toLocaleDateString(locale()), t("pj_meta", p.scenes), p.duration ? fmtTime(p.duration) : "", fmtSize(p.size), p.has_final ? t("pj_4k") : ""].filter(Boolean).join(" · "))}</small></div>
-    <button type="button" class="ghost" data-pj="name" data-id="${esc(p.id)}" title="${esc(t("pj_name"))}" aria-label="${esc(t("pj_name") + ": " + p.name)}" ${off ? "disabled" : ""}>✎</button>
-    <button type="button" class="secondary" data-pj="open" data-id="${esc(p.id)}" ${off ? `disabled title="${esc(t("np_busy_t"))}"` : ""}>${esc(t("pj_open"))}</button></div>`).join("");
-}
-$("projs").addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-pj]"), p = b && projs.find(x => x.id === b.dataset.id); if (!p) return;
-  if (b.dataset.pj === "name") {
-    const name = (prompt(t("pj_name_q"), p.name) || "").trim();
-    if (!name || name === p.name) return;
-    try { await post("/api/projects/rename", { id: p.id, name }); } catch (err) { errToast(err); }
-    return loadProjects();
-  }
-  if (plan.chapters.length && !confirm(t("pj_confirm", p.name) + marksNote())) return;
-  npBusy = true; npBtnState();
-  try {
-    const r = await post("/api/projects/open", { id: p.id });
-    if (r.input_folder) { $("folder").value = r.input_folder; localStorage.setItem("avs.folder", r.input_folder); }
-    await resetUiState();
-    toast(t("pj_opened", r.name) + (r.needs_render ? " " + t("pj_render") : ""), true, { ms: 9000 });
-    const names = (l) => [...new Set(l.map(c => c.name))].slice(0, 4).join(", ");
-    const gone = r.missing_clips.filter(c => !c.source && !c.proxy), raw = r.missing_clips.filter(c => !c.source && c.proxy);
-    if (gone.length) toast(t("pj_miss_all", gone.length, names(gone)), false, { ms: 15000 });
-    if (raw.length) toast(t("pj_miss_src", raw.length, names(raw)), "info", { ms: 15000 });
-  } catch (err) { errToast(err); }
-  finally { npBusy = false; npBtnState(); loadProjects(); }
-});
 async function resetUiState() {
   if (T) closeTune();
   if (es) { es.close(); es = null; }
   $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
   lastStatus = "idle"; lastMode = null; lastElapsed = null; jobStart = null;
   current = null; outputs = []; final4k = null; markIn = null; nowId = null;
-  KIT = null; kitDesc = ""; descNew = null; if (reelAll) reelAll.stop = reelAll.gone = true; REELS = null; selReel = null; EDIT = {}; rWarn = ""; cuesOpen = false;
+  KIT = null; kitDesc = ""; REELS = null; selReel = null; EDIT = {}; rWarn = ""; cuesOpen = false;
   selTitle = 0; tagsOpen = false; selFrame = null; dsgText = null; dsgMode = null; dsgResults = {};
   clearTimeout($("fresh").t); $("fresh").classList.remove("on");
   await Promise.allSettled([loadOutputs(), loadPlan(), loadClips(), loadKit(), loadReels(false)]);
-  if (plan && modes.some(m => m.id === plan.mode)) { $("mode").value = plan.mode; localStorage.setItem("avs.mode", plan.mode); showModeDesc(); }
   renderPublish(); updateCapBtn();
   await pollStatus();
 }
@@ -1838,15 +1547,15 @@ $("pick-folder-btn").addEventListener("click", async () => {
 });
 $("new-proj-btn").addEventListener("click", async () => {
   if (npBusy) return;
-  if (!confirm(t("np_confirm") + marksNote())) { toast(t("np_cancel"), "info"); return; }
+  if (!confirm(t("np_confirm"))) { toast(t("np_cancel"), "info"); return; }
   npBusy = true; npBtnState();
   try {
     const r = await post("/api/project/reset", { input_folder: $("folder").value.trim() });
     await resetUiState();
-    toast(r.archived_to ? t("np_done", r.archived_files, fmtSize(r.archived_bytes || 0)) : t("np_done_empty"), true, { ms: 10000 });
+    toast(r.archived_to ? t("np_done", r.archived_files, fmtSize(r.archived_bytes || 0), r.archived_to) : t("np_done_empty"), true, { ms: 10000 });
     const f = $("folder"); f.focus(); f.select();
   } catch (e) { toast(t("np_fail") + ((e && e.message) || e), false, { ms: 10000 }); }
-  finally { npBusy = false; npBtnState(); loadProjects(); }
+  finally { npBusy = false; npBtnState(); }
 });
 
 async function onJobDone(mode) {
@@ -1861,7 +1570,8 @@ async function onJobDone(mode) {
     toast(t("done_render"), true, { action: watchLatest, label: t("watch") });
   } else if (mode === "retry_ai") {
     await loadOutputs(true, true, "final_draft.mp4");
-    if (plan.source === "ai") toast(t("aw_retry_ok"), true, { action: watchLatest, label: t("watch") });
+    if (plan.source === "ai" && plan.ai_backup) toast(t("aw_b_title") + ". " + t("aw_b_reason"), false, { ms: 12000 });
+    else if (plan.source === "ai") toast(t("aw_retry_ok"), true, { action: watchLatest, label: t("watch") });
     else toast(t("aw_retry_still"), false, { ms: 12000 });
   } else {
     await loadOutputs(true, true, "final_draft.mp4");
@@ -1906,14 +1616,10 @@ async function loadOutputs(newest = false, announce = false, prefer = null) {
 }
 function renderPills() {
   $("pills").innerHTML = "";
-  const chapter = (f) => (f.name.match(/^chapter_(\d+)\.mp4$/) || [])[1], whole = outputs.some(f => f.name === PREFERRED[0]);
-  const same = whole && outputs.filter(chapter).length === 1;   // one chapter: its file is the whole video again
-  const first = (f) => f.name === PREFERRED[0] ? 0 : chapter(f) ? +chapter(f) : 1e3;
-  for (const f of outputs.filter(f => !same || !chapter(f) || f.name === current).sort((a, b) => first(a) - first(b))) {
+  for (const f of outputs) {
     const b = document.createElement("button");
     b.className = "pill" + (f.name === current ? " active" : "");
-    b.title = f.name;
-    b.innerHTML = `${esc(f.name === PREFERRED[0] ? t("pill_all") : chapter(f) ? t("pill_ch", +chapter(f)) : f.name.replace(/\.mp4$/, ""))}<small>${relTime(f.mtime)} · ${fmtSize(f.size)}</small>`;
+    b.innerHTML = `${esc(f.name.replace(/\.mp4$/, ""))}<small>${relTime(f.mtime)} · ${fmtSize(f.size)}</small>`;
     b.addEventListener("click", () => { current = f.name; renderPills(); showVideo(); });
     $("pills").appendChild(b);
   }
@@ -1923,7 +1629,7 @@ function renderFinal4k() {
   if (!final4k) { box.style.display = "none"; return; }
   box.style.display = "";
   const f = final4k;
-  $("f4-meta").textContent = (f.old ? t("f4_old") : "") + t("f4_meta", fmtSize(f.size), `${relTime(f.mtime)} (${new Date(f.mtime * 1000).toLocaleString(locale())})`, f.download_name || f.name);
+  $("f4-meta").textContent = t("f4_meta", fmtSize(f.size), `${relTime(f.mtime)} (${new Date(f.mtime * 1000).toLocaleString(locale())})`, f.download_name || f.name);
   const a = $("f4-dl");
   a.href = "/api/download/" + encodeURIComponent(f.name);
   a.setAttribute("download", f.download_name || f.name);
@@ -1953,7 +1659,7 @@ function showVideo() {
   updateDownload();
   if (!current) {
     resetMark("mk_reset");
-    wrap.innerHTML = `<ol class="first">${[1, 2, 3].map(n => `<li><b>${esc(t("fs_" + n))}</b><span>${esc(t(n === 2 && keyInfo && !keyInfo.set ? "fs_2_nokey" : "fs_" + n + "_d"))}</span></li>`).join("")}</ol>`;
+    wrap.innerHTML = `<div class="empty">${t("no_output")}</div>`;
     $("video-meta").textContent = ""; updateCapBtn();
     return;
   }
@@ -2100,20 +1806,12 @@ function initPlayerControls(wrap, v) {
 }
 
 // ---- main preview keyboard shortcuts (YouTube-style) ----------------------
-const openKeys = () => $("hmodal").classList.add("open"), closeKeys = () => $("hmodal").classList.remove("open");
-$("keys-btn").addEventListener("click", openKeys);
-$("hclose").addEventListener("click", closeKeys);
-$("hmodal").addEventListener("click", (e) => { if (e.target === $("hmodal")) closeKeys(); });
 document.addEventListener("keydown", (e) => {
   if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
-  if (e.key === "Escape" && $("hmodal").classList.contains("open")) { closeKeys(); return; }
-  if (openDlg()) return;
+  if (!["Space", "ArrowLeft", "ArrowRight"].includes(e.code)) return;
+  if (settingsOpen() || $("tune").classList.contains("open") || $("modal").classList.contains("open") || $("kmodal").classList.contains("open")) return;
   const el = e.target, tag = (el.tagName || "").toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select" || tag === "summary" || el.isContentEditable) return;
-  const btn = { n: "nb-next", p: "nb-prev", x: "nb-rm" }[e.key.toLowerCase()];
-  if (e.key === "?") { e.preventDefault(); openKeys(); return; }
-  if (btn) { if (!e.repeat && $(btn).offsetParent) $(btn).click(); return; }   // a disabled button ignores click()
-  if (!["Space", "ArrowLeft", "ArrowRight"].includes(e.code)) return;
   const v = curVideo(); if (!v) return;
   e.preventDefault();
   if (e.repeat && e.code === "Space") return;
@@ -2134,44 +1832,22 @@ $("final-btn").addEventListener("click", async () => {
 // ---- scene cards --------------------------------------------------------
 // `plan` = current edit_plan.json (may hold un-rendered edits); `playPlan` = plan the
 // currently shown video was rendered from (used for "now playing" timeline mapping).
-let plan = { chapters: [] }, playPlan = { chapters: [] }, excluded = new Set(), pendingEdits = 0, lookFrom = null;
-// "Remove" marks live on this page only, until the next render
-const marksNote = () => excluded.size ? "\n\n" + t("marks_lost", excluded.size) : "";
-window.addEventListener("beforeunload", (e) => { if (excluded.size || descNew !== null) e.preventDefault(); });
-let marks = [];   // scenes marked or unmarked since the last saved edit, newest last: Ctrl+Z takes these back first
-function toggleMark(id) {
-  excluded.has(id) ? excluded.delete(id) : excluded.add(id);
-  confirming = false; renderScenes(); updateNow();
-}
+let plan = { chapters: [] }, playPlan = { chapters: [] }, excluded = new Set(), pendingEdits = 0;
 const pendingCount = () => excluded.size + pendingEdits;
-let planLoad = 0, planReset = false;
 async function loadPlan(keepPending = false) {
-  const mine = ++planLoad;
-  if (!keepPending) planReset = true;
-  let got; try { got = await api("/api/edit-plan"); } catch { got = { chapters: [] }; }
-  if (mine !== planLoad) return;  // a newer load does the rest
-  // a saved edit comes before the marks in Ctrl+Z; loading the same plan again changes nothing
-  if (planReset || JSON.stringify(got.chapters) !== JSON.stringify(plan && plan.chapters)) marks = [];
-  plan = got;
-  if (!planReset) {
+  try { plan = await api("/api/edit-plan"); } catch { plan = { chapters: [] }; }
+  if (keepPending) {
     const ids = new Set(plan.chapters.flatMap(c => c.scenes.map(s => s.scene_id)));
     excluded = new Set([...excluded].filter(id => ids.has(id)));
-  } else {
-    planReset = false; excluded = new Set(); pendingEdits = plan.needs_render ? 1 : 0; playPlan = plan; lookFrom = null; movedIds.clear();
-    if (plan.needs_render) try { got = await api("/api/edit-plan?shown=1"); if (mine === planLoad) playPlan = got; } catch {}
-  }
+  } else { excluded = new Set(); pendingEdits = 0; playPlan = plan; movedIds.clear(); }
   confirming = false;
-  rev = null; renderRev();   // a proposal belongs to the plan it was made for
   renderScenes();
-  renderLooks();
   renderAiWarn();
   updateNow();
-  if (lastSt) renderProgress(lastSt);   // the idle text depends on the plan
 }
 // ---- AI fallback warning band + "Retry AI Edit" ---------------------------
-// Shown whenever the loaded edit_plan.json was NOT cut by the AI director (source != "ai").
+// Shown when the AI director did not cut the plan, its backup model did, or clips have no tags. Only the first one cannot be hidden.
 let retryBusy = false;
-// Raw provider error -> text key a non-technical user can act on (the raw line stays under "details").
 function awReasonKey(r) {
   if (/API_KEY missing/i.test(r)) return "aw_r_nokey";
   if (/API key not valid|API_KEY_INVALID|PERMISSION_DENIED|UNAUTHENTICATED|\b40[13]\b/i.test(r)) return "aw_r_badkey";
@@ -2182,16 +1858,24 @@ function awReasonKey(r) {
   if (/cut off|no answer|empty answer|generation stopped|JSON|unusable/i.test(r)) return "aw_r_answer";
   return "aw_r_other";
 }
-$("ai-key-btn").addEventListener("click", () => { openSettings(); $("apikey").focus(); });
+function aiWarning(p) {
+  if (!p.chapters || !p.chapters.length) return null;
+  if (p.source !== "ai") {
+    const r = (p.fallback_reason || "").trim();
+    return { title: t("aw_title"), reason: r ? t(awReasonKey(r)) + (awReasonKey(r) === "aw_r_other" ? " " + r.slice(0, 200) : "") : t("aw_reason_none"), raw: r };
+  }
+  const title = [], why = [];
+  if (p.ai_backup) { title.push(t("aw_b_title")); why.push(t("aw_b_reason")); }
+  if (p.untagged) { title.push(t("aw_u_title")); why.push(t("aw_u_reason", p.untagged)); }
+  return title.length ? { title: title[0], reason: why.join(" "), hide: JSON.stringify([p.ai_backup, p.untagged, p.planned_at]) } : null;
+}
 function renderAiWarn() {
-  const box = $("ai-warn"), show = !!(plan.chapters && plan.chapters.length && plan.source !== "ai");
-  box.classList.toggle("on", show);
-  if (show) {
-    const r = (plan.fallback_reason || "").trim(), k = awReasonKey(r);
-    $("ai-warn-reason").textContent = r ? t(k) : t("aw_reason_none");
-    $("ai-warn-raw").style.display = r ? "" : "none";
-    $("ai-warn-raw").querySelector("code").textContent = r;
-    $("ai-key-btn").style.display = k === "aw_r_nokey" || k === "aw_r_badkey" ? "" : "none";
+  const w = aiWarning(plan);
+  $("ai-warn").classList.toggle("on", !!w && !(w.hide && localStorage.getItem("avs.warnhide") === w.hide));
+  if (w) {
+    $("ai-warn-title").textContent = w.title; $("ai-warn-reason").textContent = w.reason; $("ai-warn-reason").title = w.raw || "";
+    $("ai-warn-x").style.display = w.hide ? "" : "none";
+    $("ai-warn-x").onclick = () => { localStorage.setItem("avs.warnhide", w.hide); renderAiWarn(); toast(t("aw_hidden"), "info"); };
   }
   retryBtnState();
 }
@@ -2209,35 +1893,17 @@ $("retry-ai-btn").addEventListener("click", async () => {
   catch (e) { errToast(e); }
   finally { retryBusy = false; retryBtnState(); }
 });
-const chapTitle = (x) => !x || /^(chapter|bölüm)\s*\d+$/i.test(x.trim()) ? "" : ": " + x;   // "Chapter 1" says nothing new
-const sceneText = (sc) => sc.preview || sc.tags.map(x => "#" + x).join(" ") || (sc.role === "intro" || sc.role === "outro" ? t("bump_" + sc.role) : sc.file || "—");
-const plain = (s) => String(s).toLocaleLowerCase("tr").normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/ı/g, "i");   // "kopru" finds "Köprü"
-function findScenes() {
-  const want = plain($("find-in").value).split(/\s+/).filter(Boolean); let n = 0;
-  for (const sec of document.querySelectorAll("#scenes .chap")) {
-    for (const el of sec.querySelectorAll(".scene")) {
-      const sc = plan.chapters[el.dataset.ci].scenes[el.dataset.si];
-      const has = plain([sceneText(sc), sc.said, ...sc.tags.map(x => "#" + x), sc.caption ? sc.caption.text : "", sc.file || ""].join(" "));
-      el.hidden = !want.every(w => has.includes(w)); n += !el.hidden;
-    }
-    sec.hidden = !sec.querySelector(".scene:not([hidden])");
-  }
-  $("find-n").textContent = want.length ? t("find_n", n) : "";
-}
-$("find-in").addEventListener("input", findScenes);
 function renderScenes() {
   const box = $("scenes");
   const nTot = plan.chapters.reduce((a, c) => a + c.scenes.length, 0);
-  $("find").style.display = nTot >= 12 ? "" : "none"; if (nTot < 12) $("find-in").value = "";
   $("scenes-sum").innerHTML = esc(t("all_scenes", nTot)) + (excluded.size ? ` <span class="cnt">${esc(t("to_remove", excluded.size))}</span>` : "");
   if (!plan.chapters.length) { box.innerHTML = `<div class="hint">${esc(t("no_plan"))}</div>`; applyState(); return; }
   box.innerHTML = "";
-  let no = 0;   // counted like "scene 3" in a written request: intro/outro files have no number
   for (const [ci, ch] of plan.chapters.entries()) {
     const sec = document.createElement("div");
     sec.className = "chap";
     const total = ch.scenes.reduce((a, s) => a + s.duration, 0);
-    sec.innerHTML = `<h3>${t("chapter")} ${ch.chapter_id}${esc(chapTitle(ch.title))}<span>${esc(t("scenes_n", ch.scenes.length))} · ${fmtTime(total)}</span></h3><div class="scenes"></div>`;
+    sec.innerHTML = `<h3>${t("chapter")} ${ch.chapter_id}: ${esc(ch.title)}<span>${esc(t("scenes_n", ch.scenes.length))} · ${fmtTime(total)}</span></h3><div class="scenes"></div>`;
     const grid = sec.querySelector(".scenes");
     for (const [si, sc] of ch.scenes.entries()) {
       const el = document.createElement("div");
@@ -2245,26 +1911,20 @@ function renderScenes() {
       el.dataset.sid = sc.scene_id;
       const locked = sc.role === "intro" || sc.role === "outro";
       el.dataset.ci = ci; el.dataset.si = si;
-      const text = sceneText(sc);
-      el.innerHTML = `<img class="sthumb" loading="lazy" decoding="async" draggable="false" alt="" src="/api/frame/${encodeURIComponent(sc.clip_id)}?t=${((sc.clip_start + sc.clip_end) / 2).toFixed(1)}">
-        <div class="top">${locked ? "" : `<span class="grip" title="${esc(t("dd_handle"))}">⋮⋮</span>`}${locked ? "" : `<b>${++no}</b>`}<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span><span>${sc.duration}s</span><span style="margin-left:auto">${sugBadge(sc)}${sc.price && !sc.caption ? `<button type="button" class="sugb prc" title="${esc(t("cap_price_t", sc.price))}">🏷️ ${esc(sc.price)}</button>` : ""}${fxBadges(sc)}${sc.muted ? "🔇" : "🔊"}</span>${!locked && (sc.role !== "a_roll" || sc.cutaways) ? `<button class="pbtn swbtn" title="${esc(t("sw_btn"))}" aria-label="${esc(t("sw_btn"))}">⇄</button>` : ""}<button class="pbtn prev" title="${esc(t("preview_t"))}" aria-label="${esc(t("preview_t"))}">▶</button></div>
+      const text = sc.preview || sc.tags.map(t => "#" + t).join(" ") || "—";
+      el.innerHTML = `<div class="top">${locked ? "" : `<span class="grip" title="${esc(t("dd_handle"))}">⋮⋮</span>`}<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span><span>${sc.duration}s</span><span style="margin-left:auto">${sugBadge(sc)}${fxBadges(sc)}${sc.muted ? "🔇" : "🔊"}</span><button class="pbtn" title="${esc(t("preview_t"))}">▶</button></div>
         <div class="txt">${esc(text)}</div>
         <button class="rm">${excluded.has(sc.scene_id) ? t("undo_back") : t("remove")}</button>`;
       const label = `${t("chapter")} ${ch.chapter_id} · ${sc.type} · ${sc.clip_start.toFixed(1)}–${sc.clip_end.toFixed(1)}s`;
-      const sw = el.querySelector(".swbtn");
-      if (sw) sw.addEventListener("click", () => openSwap(ci, si, sc));
-      el.querySelector(".prev").addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
-      const pr = el.querySelector(".prc");
-      if (pr) pr.addEventListener("click", (e) => { e.stopPropagation(); addPrice(ci, si, sc, pr); });
-      const sb = el.querySelector(".sugb:not(.prc)");
+      el.querySelector(".pbtn").addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
+      const sb = el.querySelector(".sugb");
       if (sb) sb.addEventListener("click", (e) => { e.stopPropagation(); applySuggestion(ci, si, sc, sb); });
-      const th = el.querySelector(".sthumb");
-      th.addEventListener("error", () => th.remove());   // no frame: the card simply stays text-only
-      th.addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
       el.querySelector(".txt").style.cursor = "pointer";
       el.querySelector(".txt").addEventListener("click", () => openClip(sc.clip_id, label, sc.clip_start, sc.clip_end));
       el.querySelector(".rm").addEventListener("click", () => {
-        marks.push(sc.scene_id); toggleMark(sc.scene_id);
+        excluded.has(sc.scene_id) ? excluded.delete(sc.scene_id) : excluded.add(sc.scene_id);
+        confirming = false;
+        renderScenes(); updateNow();
       });
       if (locked) { el.classList.add("locked"); el.title = t("dd_locked"); }
       else {
@@ -2305,115 +1965,9 @@ function renderScenes() {
     });
     box.appendChild(sec);
   }
-  findScenes();
   applyState();
 }
-// ---- colour look: samples made from this project's own footage --------------
-let looks = [], lookNow = "none";
-async function loadLooks() { try { looks = await api("/api/looks"); } catch { looks = []; } renderLooks(); }
-function lookSample() {   // a scene from the middle of the cut; conversations first (skin tones tell the most)
-  const s = plan.chapters.flatMap(c => c.scenes).filter(x => x.role !== "intro" && x.role !== "outro"), talk = s.filter(x => x.role === "a_roll"), l = talk.length ? talk : s;
-  return l[Math.floor(l.length / 2)];
-}
-function renderLooks() {
-  const sc = lookSample(), on = looks.find(l => l.id === lookNow), name = (l) => l ? l[LANG === "en" ? "en" : "tr"] : lookNow;
-  $("look-fold").style.display = sc && looks.length ? "" : "none";
-  $("look-sum").textContent = t("look_h") + ": " + name(on);
-  $("looks").innerHTML = !sc || !$("look-fold").open ? "" : looks.map(l => `<button type="button" data-look="${esc(l.id)}" class="${l.id === lookNow ? "on" : ""}" aria-pressed="${l.id === lookNow}"><img alt="" src="/api/frame/${encodeURIComponent(sc.clip_id)}?t=${((sc.clip_start + sc.clip_end) / 2).toFixed(1)}&look=${encodeURIComponent(l.id)}">${esc(name(l))}</button>`).join("");
-}
-$("look-fold").addEventListener("toggle", renderLooks);
-$("looks").addEventListener("click", async (e) => {
-  const b = e.target.closest("[data-look]"); if (!b || b.dataset.look === lookNow) return;
-  if ($("badge").classList.contains("running")) { toast(t("np_busy_t"), "info"); return; }
-  try { await post("/api/settings", { visuals: { lut_preset: b.dataset.look } }); } catch (err) { errToast(err); return; }
-  if (lookFrom === null) { lookFrom = lookNow; pendingEdits++; }
-  else if (lookFrom === b.dataset.look) { lookFrom = null; pendingEdits--; }  // chosen back
-  lookNow = b.dataset.look; renderLooks(); $("looks").querySelector(".on").focus(); applyState(); updateNow();
-  toast(t("look_done", b.textContent.trim()), true);
-});
-// ---- plain-sentence edits: proposal first, nothing changes until "Apply" ---
-let rev = null, revBusy = false;
-async function planSaved(msg) { pendingEdits++; await loadPlan(true); toast(msg, true); applyState(); updateNow(); }
-function renderRev() {
-  $("rev-btn").innerHTML = revBusy ? `<span class="spin"></span> ${esc(t("rv_busy"))}` : esc(t("rv_btn"));
-  $("rev-btn").disabled = revBusy || $("badge").classList.contains("running");
-  $("rev-ex").innerHTML = rev ? "" : t("rv_ex").split("|").filter((x, i) => i !== 2 || plan.chapters.some(c => c.scenes.some(s => (s.tags || []).length))).map(x => `<button type="button">${esc(x)}</button>`).join("");
-  const pick = (p) => p ? p[LANG === "en" ? 1 : 0] : "", skipped = rev ? rev.skipped.map(s => pick(s.text)).filter(Boolean) : [];
-  $("rev-out").innerHTML = !rev ? "" : (rev.note ? `<p>${esc(pick(rev.note))}</p>` : rev.changes.length ? "" : `<p>${esc(t("rv_none"))}</p>`)
-    + (rev.changes.length ? `<p>${esc(t("rv_sum", fmtTime(rev.before_sec), fmtTime(rev.after_sec)))}</p><ul>${rev.changes.map((c, i) => `<li><label><input type="checkbox" data-i="${i}" checked><span>${esc(pick(c.text))}</span></label></li>`).join("")}</ul>` : "")
-    + (skipped.length ? `<p>${esc(t("rv_skip", [...new Set(skipped)].join(" · ")))}</p>` : "")
-    + `<div class="row">${rev.changes.length ? `<button type="button" class="primary sm" id="rev-apply"></button>` : ""}<button type="button" class="ghost" id="rev-drop">${esc(t("rv_drop"))}</button></div>`;
-  revCount();
-}
-function revCount() {
-  const b = $("rev-apply"); if (!b) return;
-  const n = $("rev-out").querySelectorAll("input:checked").length;
-  b.textContent = t("rv_apply", n); b.disabled = !n || revBusy || $("badge").classList.contains("running");
-}
-$("rev-ex").addEventListener("click", (e) => { const b = e.target.closest("button"); if (b) { $("rev-in").value = b.textContent; $("rev-form").requestSubmit(); } });
-$("rev-form").addEventListener("submit", async (e) => {
-  e.preventDefault();
-  // "this scene" is the one being watched; its number is written into the box so it can be checked
-  const no = plan ? plan.chapters.flatMap(c => c.scenes).filter(s => s.role !== "intro" && s.role !== "outro").findIndex(s => s.scene_id === nowId) + 1 : 0;
-  if (no) $("rev-in").value = $("rev-in").value.replace(/["“”][^"“”]*["“”]|:(?!\d).*$|(^|\s)[bş]u sahne(?!ler)|\bthis scene\b/gi,
-    (m, sp) => /^["“”:]/.test(m) ? m : /this/i.test(m) ? `scene ${no}` : `${sp}${no}. sahne`);  // not inside a title
-  const text = $("rev-in").value.trim(); if (!text || revBusy) return;
-  revBusy = true; rev = null; renderRev();
-  try { rev = await post("/api/revise", { text, language: LANG }); } catch (err) { errToast(err); }
-  finally { revBusy = false; renderRev(); }
-});
-$("rev-out").addEventListener("change", revCount);
-$("rev-out").addEventListener("click", async (e) => {
-  if (e.target.id === "rev-drop") { rev = null; renderRev(); $("rev-in").focus(); return; }
-  if (e.target.id !== "rev-apply" || revBusy) return;
-  const patches = [...$("rev-out").querySelectorAll("input:checked")].map(x => rev.changes[x.dataset.i].patch);
-  revBusy = true; revCount();
-  try {
-    const r = await post("/api/revise/apply", { plan_rev: rev.plan_rev, patches });
-    rev = null; $("rev-in").value = "";
-    await planSaved(t("rv_done", r.applied.length));
-    const bad = r.skipped.filter(s => !s.unchanged).map(s => s.text[LANG === "en" ? 1 : 0]);
-    if (bad.length) toast(t("rv_skip", [...new Set(bad)].join(" · ")), "info", { ms: 10000 });
-  } catch (err) { errToast(err); }
-  finally { revBusy = false; renderRev(); }
-});
-// ---- swap a shot for unused footage with the same tags --------------------
-let SW = null;
-async function openSwap(ci, si, sc) { SW = { ci, si, sc, ov: 0, tag: "", d: null }; $("swmodal").classList.add("open"); await loadSwap(); }
-async function loadSwap() {
-  const s = SW, q = new URLSearchParams({ tag: s.tag, overlay_idx: s.ov });
-  $("sw-list").innerHTML = `<span class="spin"></span>`;
-  let d;
-  try { d = await api(`/api/scene-swap-options/${s.ci}/${s.si}?${q}`); }
-  catch (e) { errToast(e); if (SW === s) closeSwap(); return; }
-  if (SW === s && q.get("tag") === s.tag && q.get("overlay_idx") === String(s.ov)) { s.d = d; renderSwap(); }   // a slow older answer never wins
-}
-function renderSwap() {
-  const d = SW.d, L1 = LANG === "en" ? 1 : 0;
-  $("sw-title").textContent = t("sw_title"); $("sw-hint").textContent = t("sw_hint_" + d.target);
-  $("sw-ov").innerHTML = SW.sc.role === "a_roll" && SW.sc.cutaways > 1 ? [...Array(SW.sc.cutaways).keys()].map(i => `<button type="button" data-ov="${i}" class="${i === SW.ov ? "on" : ""}">${esc(t("sw_ov", i + 1))}</button>`).join("") : "";
-  $("sw-tags").innerHTML = d.tags.length ? [{ tag: "" }, ...d.tags].map(x => `<button type="button" data-tag="${esc(x.tag)}" class="${x.tag === SW.tag ? "on" : ""}">${x.tag ? "#" + esc(x.tag) + " " + x.count : esc(t("sw_all"))}</button>`).join("") : "";
-  $("sw-list").innerHTML = d.options.length ? d.options.map((o, i) => `<div class="swopt"><img loading="lazy" alt="" data-play="${i}" src="/api/frame/${encodeURIComponent(o.clip_id)}?t=${((o.start + o.end) / 2).toFixed(1)}">
-    <div><b title="${esc(o.filename)}">${esc(o.filename)}</b><span>${esc((o.reason || [])[L1] || "")}</span><button type="button" class="secondary" data-use="${i}">${esc(t("sw_use"))}</button></div></div>`).join("") : `<div class="hint">${esc(t("sw_none"))}</div>`;
-}
-function closeSwap() { SW = null; $("swmodal").classList.remove("open"); }
-$("sw-close").addEventListener("click", closeSwap);
-$("swmodal").addEventListener("click", async (e) => {
-  if (e.target === $("swmodal")) return closeSwap();
-  const el = e.target.closest("[data-ov],[data-tag],[data-play],[data-use]"); if (!el || !SW) return;
-  const D = el.dataset;
-  if (D.ov != null) { SW.ov = +D.ov; SW.tag = ""; return loadSwap(); }
-  if (D.tag != null) { SW.tag = D.tag; return loadSwap(); }
-  const o = SW.d.options[D.play ?? D.use];
-  if (D.play != null) return openClip(o.clip_id, o.filename, o.start, o.end);
-  el.disabled = true;
-  try {
-    await post("/api/scene-swap", { chapter_idx: SW.ci, scene_idx: SW.si, scene_id: SW.sc.scene_id, clip_id: o.clip_id, start: o.start, overlay_idx: SW.ov });
-    closeSwap(); await planSaved(t("sw_done"));
-  } catch (err) { errToast(err); el.disabled = false; }
-});
-document.addEventListener("keydown", (e) => { if (e.key === "Escape" && SW && openDlg() === $("swmodal")) closeSwap(); });
-let dragSrc = null, loaded = false;   // loaded: first answers are in, so "nothing here" is really true
+let dragSrc = null;
 function clearDropMarks() { document.querySelectorAll("#scenes .drop-target, #scenes .drop-end").forEach(x => x.classList.remove("drop-target", "drop-end")); }
 async function dropScene(toCi, toSi) {
   const src = dragSrc; dragSrc = null; clearDropMarks();
@@ -2435,9 +1989,6 @@ function setConfirming(on) {
 let draftMode = true;
 const applyLbl = (n) => t(draftMode ? "apply_draft" : "apply_4k", n);
 function applyState() {
-  $("rev").style.display = plan.chapters.length ? "" : "none";
-  $("rev-btn").disabled = revBusy || $("badge").classList.contains("running"); revCount();
-  document.body.classList.toggle("first-run", loaded && !outputs.length && !plan.chapters.length);   // nothing to edit or publish yet
   const n = pendingCount(), nx = excluded.size, running = $("badge").classList.contains("running");
   const btn = $("apply-btn"), label = $("apply-label"), hint = $("apply-hint");
   const rendering = running && (lastMode === "rerender" || lastMode === "render_final");
@@ -2468,11 +2019,8 @@ function applyState() {
       hint.textContent = draftMode ? t("apply_draft_t") : t("apply_4k_t");
     }
   }
-  $("step-btn").style.display = plan.can_step_back && !running ? "" : "none";
   $("undo-btn").style.display = plan.can_undo ? "" : "none";
-  $("undo-btn").disabled = running; $("undo-btn").title = $("nb-undo").title = running ? t("busy") : "";
-  const fb = $("final-btn"), noPlan = !plan.chapters.length;
-  fb.disabled = running || noPlan; fb.title = running ? t("np_busy_t") : noPlan ? t("no_plan") : "";
+  $("undo-btn").disabled = running;
   // inline bar mirror
   const nb = $("nb-apply");
   nb.classList.toggle("confirm", confirming && !running);
@@ -2494,7 +2042,7 @@ async function doApply() {
   if (excluded.size && !confirming) { setConfirming(true); return; }
   setConfirming(false);
   applying = true; applyState();
-  try { await startJob("/api/rerender", { excluded: [...excluded], final: false }); pendingEdits = 0; lookFrom = null; }
+  try { await startJob("/api/rerender", { excluded: [...excluded], final: false }); pendingEdits = 0; }
   catch (e) { errToast(e); }
   finally { applying = false; applyState(); }
 }
@@ -2502,22 +2050,6 @@ $("apply-btn").addEventListener("click", doApply);
 $("nb-apply").addEventListener("click", doApply);
 $("cancel-btn").addEventListener("click", () => setConfirming(false));
 $("nb-cancel").addEventListener("click", () => setConfirming(false));
-async function stepBack() {
-  if ($("badge").classList.contains("running")) return;
-  if (marks.length) { toggleMark(marks.pop()); return; }
-  if (!plan.can_step_back) return;
-  try { await post("/api/step-back", {}); } catch (e) { errToast(e); return; }
-  pendingEdits = Math.max(1, pendingEdits - 1);
-  await loadPlan(true);
-  if (!plan.needs_render) pendingEdits = 0;
-  applyState(); toast(t("step_done"), true);
-}
-$("step-btn").addEventListener("click", stepBack);
-document.addEventListener("keydown", (e) => {
-  if (!(e.ctrlKey || e.metaKey) || e.shiftKey || e.altKey || e.key.toLowerCase() !== "z") return;
-  if (openDlg() || e.target.closest("input, textarea, select, [contenteditable]")) return;   // the field undoes its own text
-  if (plan.can_step_back || marks.length) { e.preventDefault(); stepBack(); }
-});
 $("nb-undo").addEventListener("click", () => $("undo-btn").click());
 $("undo-btn").addEventListener("click", async () => {
   try { await startJob("/api/undo-plan", {}); } catch (e) { errToast(e); }
@@ -2540,41 +2072,22 @@ function nowIndex(list, t) {
   if (i < 0 && list.length && t >= list[list.length - 1].b - 0.02) i = list.length - 1;  // outro tail etc.
   return i;
 }
-// Whole video at a glance: one block per scene, width = duration, click = jump there.
-let stripKey = "";
-function renderStrip(list, on) {
-  const box = $("strip"), key = LANG + current + list.map(x => `${x.s.scene_id}:${x.a}:${x.b}:${+excluded.has(x.s.scene_id)}`).join();
-  if (key !== stripKey) {
-    stripKey = key; box.innerHTML = "";
-    list.forEach((x, i) => {
-      const el = document.createElement("i");
-      el.className = x.s.role + (excluded.has(x.s.scene_id) ? " off" : "") + (i && list[i - 1].s.chapter_id !== x.s.chapter_id ? " newch" : "");
-      el.style.flexGrow = Math.max(0.1, x.b - x.a);
-      el.title = `${fmtClock(x.a)} · ${x.s.type} · ${x.s.duration}s\n${sceneText(x.s)}`;
-      el.addEventListener("click", () => { const v = curVideo(); if (v) { v.currentTime = x.a + 0.01; updateNow(); } });
-      box.appendChild(el);
-    });
-  }
-  [...box.children].forEach((el, i) => el.classList.toggle("on", i === on));
-}
 function updateNow() {
   const bar = $("nowbar"), v = curVideo(), list = nowScenes();
   if (!v || !list.length) { bar.classList.remove("on"); setPlaying(null); return; }
   bar.classList.add("on");
   const i = nowIndex(list, v.currentTime || 0);
   const it = list[i] || list[0], sc = it.s;
-  renderStrip(list, Math.max(0, i));
   $("nb-chap").textContent = t("chapter") + " " + sc.chapter_id;
   $("nb-type").innerHTML = `<span class="tag-type ${esc(sc.role)}">${esc(sc.type)}</span>`;
   $("nb-time").textContent = `${fmtClock(it.a)}–${fmtClock(it.b)} (${sc.duration}s)`;
   $("nb-fx").innerHTML = fxBadges(sc);
-  $("nb-snip").textContent = sceneText(sc);
+  $("nb-snip").textContent = sc.preview || sc.tags.map(t => "#" + t).join(" ") || "—";
   const off = excluded.has(sc.scene_id);
   $("nb-rm").textContent = off ? t("undo_back") : t("nb_rm");
   $("nb-rm").classList.toggle("on", off);
   $("nb-rm").dataset.sid = sc.scene_id;
   $("nb-prev").disabled = i <= 0; $("nb-next").disabled = i < 0 || i >= list.length - 1;
-  $("nb-prev").title = i <= 0 ? t("nb_first_t") : ""; $("nb-next").title = $("nb-next").disabled ? t("nb_last_t") : "";
   // reorder buttons: only for standalone scenes with a movable neighbour in the (current) plan
   const at = curSceneIdx(), fixed = (r) => r === "intro" || r === "outro";
   let canF = false, canB = false, why0 = "", whyF = "", whyB = "";
@@ -2597,7 +2110,6 @@ function updateNow() {
   const why = (can, k) => busy ? t("mv_busy") : !at ? t("mv_nosc") : can ? "" : msgOf(why0 || k);
   $("nb-front").disabled = busy || !canF; $("nb-back").disabled = busy || !canB;
   $("nb-front").title = why(canF, whyF) || t("nb_front_t"); $("nb-back").title = why(canB, whyB) || t("nb_back_t");
-  const locked = fixed(sc.role); $("nb-tune").disabled = locked; $("nb-tune").title = locked ? t("tune_locked") : "";
   $("nb-moved").style.display = movedIds.has(sc.scene_id) ? "" : "none";
   setPlaying(sc.scene_id);
 }
@@ -2606,11 +2118,6 @@ function setPlaying(id) {
   if (id === nowId) return;
   nowId = id;
   document.querySelectorAll("#scenes .scene").forEach(el => el.classList.toggle("playing", el.dataset.sid === id));
-  const box = $("scenes"), el = box.querySelector(".scene.playing");
-  if (el && box.scrollHeight > box.clientHeight + 1 && !box.matches(":hover")) {   // side-by-side list follows the video
-    const a = el.getBoundingClientRect(), b = box.getBoundingClientRect();
-    if (a.top < b.top || a.bottom > b.bottom) box.scrollTop += a.top - b.top - 12;
-  }
 }
 function jumpScene(delta) {
   const v = curVideo(), list = nowScenes(); if (!v || !list.length) return;
@@ -2621,8 +2128,8 @@ $("nb-prev").addEventListener("click", () => jumpScene(-1));
 $("nb-next").addEventListener("click", () => jumpScene(1));
 $("nb-rm").addEventListener("click", () => {
   const id = $("nb-rm").dataset.sid; if (!id) return;
-  if (!curSceneIdx() && !excluded.has(id)) { toast(t("rm_gone"), "info"); return; }  // the player still shows the video before the edit
-  marks.push(id); toggleMark(id);
+  excluded.has(id) ? excluded.delete(id) : excluded.add(id);
+  confirming = false; renderScenes(); updateNow();
 });
 const movedIds = new Set();
 async function moveScene(direction) {
@@ -2691,8 +2198,7 @@ $("nb-tune").addEventListener("click", async () => {
     const c = await api(`/api/scene-context/${at.ci}/${at.si}`);
     T = { ...at, ctx: c, start: c.clip_start, end: c.clip_end, ca: null, cb: null,
           overlays: c.overlays.map(o => ({ ...o })),
-          effects: [...(c.effects || [])], meme: c.meme_after ? { file: c.meme_after.file, max_sec: Number(c.meme_after.max_sec) || 3 } : null, caption: c.caption ? { ...c.caption } : null };
-    T.saved = tExtras();
+          effects: [...(c.effects || [])], meme: c.meme_after ? { file: c.meme_after.file, max_sec: Number(c.meme_after.max_sec) || 3 } : null };
     openTune();
     loadMemes();
   } catch (e) { errToast(e); }
@@ -2712,19 +2218,11 @@ function accBadges() {
   set("acc-bd-c", T.overlays.length ? `(${T.overlays.length})` : "", true);
   set("acc-bd-d", T.effects.length ? `(${t("acc_active", T.effects.length)})` : "", true);
   const m = T.meme && T.meme.file, ml = m ? ((memeList || []).find(x => x.file === m) || {}).label || m.split("/").pop() : "";
-  set("acc-bd-f", `(${T.caption ? T.caption.text : t("acc_none")})`, !!T.caption);
   set("acc-bd-e", `(${m ? ml : t("acc_none")})`, !!m);
-}
-const tExtras = () => JSON.stringify([T.overlays, [...T.effects].sort(), T.meme, T.caption]);
-const tDirty = () => Math.abs(T.start - T.ctx.clip_start) > 0.001 || Math.abs(T.end - T.ctx.clip_end) > 0.001 || T.ca != null || T.cb != null || tExtras() !== T.saved;
-function leaveTune() {  // closing by hand: unsaved work goes only on the second press
-  const now = T && JSON.stringify([T.start, T.end, T.ca, T.cb, tExtras()]);
-  if (T && T.warned !== now && tDirty()) { T.warned = now; toast(t("t_unsaved"), "info"); return; }
-  closeTune();
 }
 function splitState() {
   const b = $("t-split"), v = $("tvideo"), tt = v.currentTime;
-  const dirty = tDirty();
+  const dirty = Math.abs(T.start - T.ctx.clip_start) > 0.001 || Math.abs(T.end - T.ctx.clip_end) > 0.001 || (T.ca != null || T.cb != null);
   const ok = tt >= T.ctx.clip_start + 0.5 && tt <= T.ctx.clip_end - 0.5;
   const mm = `${String(Math.floor(tt / 60)).padStart(2, "0")}:${String(Math.floor(tt % 60)).padStart(2, "0")}`;
   b.textContent = t("split_btn", mm);
@@ -2738,8 +2236,8 @@ async function tSplit() {
   const at = +v.currentTime.toFixed(2);
   splitBusy = true; splitState();
   try {
-    await post("/api/scene-split", { chapter_idx: T.ci, scene_idx: T.si, scene_id: T.id, split_sec: at });
-    pendingEdits++;
+    const res = await post("/api/scene-split", { chapter_idx: T.ci, scene_idx: T.si, scene_id: T.id, split_sec: at });
+    plan = res; pendingEdits++;
     closeTune();
     await loadPlan(true);
     toast(t("split_ok", at.toFixed(1)), "good");
@@ -2747,17 +2245,11 @@ async function tSplit() {
   finally { splitBusy = false; applyState(); if (T) splitState(); }
 }
 $("t-split").addEventListener("click", tSplit);
-function tuneTitle() {   // "Scene 5 · what is said in it", not the internal id
-  const all = plan.chapters.flatMap(c => c.scenes).filter(s => s.role !== "intro" && s.role !== "outro"), n = all.findIndex(s => s.scene_id === T.id);
-  $("ttitle").textContent = [t("t_title"), n < 0 ? "" : t("t_scene_n", n + 1), n < 0 ? "" : sceneText(all[n])].filter(Boolean).join(" · ");
-  $("ttitle").title = T.ctx.scene_id;
-}
 function openTune() {
   accReset();
   const v = $("tvideo");
-  tuneTitle();
+  $("ttitle").textContent = `${t("t_title")} · ${T.ctx.scene_id} · ${T.ctx.role || ""}`;
   updateTStar();
-  renderSaid();
   $("tune").classList.add("open");
   T.ws = T.ctx.win_start; T.we = T.ctx.win_end; T.stopAt = null;
   v.src = "/api/proxy/" + encodeURIComponent(T.ctx.clip_id);
@@ -2822,7 +2314,7 @@ function closeTune() {
   v.pause(); v.muted = false; v.removeAttribute("src"); v.load(); T = null;
   if (fxAudio) { fxAudio.pause(); fxAudio = null; }
   stopMemeAudio();
-  $("tvwrap").classList.remove("fx-punch", "fx-bw", "fx-cat", "fx-like");
+  $("tvwrap").classList.remove("fx-punch", "fx-bw");
   $("tune").classList.remove("open");
 }
 function tClamp() {
@@ -2896,46 +2388,11 @@ function renderTune() {
       all.addEventListener("click", () => { T.overlays = []; renderTune(); });
       ob.appendChild(all);
     }
-  } else ob.innerHTML = `<span class="hint">${t(T.ctx.overlays.length ? "t_ov_none" : "t_ov_no")}</span>`;
-  renderFx(); renderMeme(); renderCap(); accBadges(); splitState();
-}
-// ---- on-screen text of the scene ----
-function renderCap() {
-  const c = T.caption, p = $("t-cap-prev");
-  if (document.activeElement !== $("t-cap")) $("t-cap").value = c ? c.text : "";
-  if (c) $("t-cap-style").value = c.style;
-  p.className = "tcap " + (c ? c.style : ""); p.textContent = c ? c.text : "";
-  $("t-price").innerHTML = T.ctx.price && !c ? `<div class="sugrow"><span>${esc(t("cap_said", T.ctx.price))}</span><button type="button" class="sugb">${esc(t("cap_add"))}</button></div>` : "";
-}
-// ---- misheard words ----
-function renderSaid() {
-  $("t-said-sec").style.display = T.ctx.said.length ? "" : "none";
-  $("t-said").innerHTML = T.ctx.said.map((s, i) => `<div class="trow"><button type="button" class="ghost" data-play="${i}" title="${esc(t("said_play"))}" aria-label="${esc(t("said_play"))}">▶</button><input type="text" maxlength="500" data-said="${i}" style="flex:1;min-width:160px" aria-label="${esc(s.text || t("said_h"))}" value="${esc(s.text)}"></div>`).join("");
-}
-$("t-said").addEventListener("click", (e) => {
-  const b = e.target.closest("[data-play]"); if (!b) return;
-  const s = T.ctx.said[b.dataset.play]; tPlayFrom(s.start); T.stopAt = s.end;
-});
-$("t-said").addEventListener("keydown", (e) => { if (e.key === "Enter" && e.target.dataset.said) e.target.blur(); });
-$("t-said").addEventListener("change", async (e) => {
-  const s = T.ctx.said[e.target.dataset.said];
-  try { s.text = e.target.value = (await post("/api/transcript", { clip_id: T.ctx.clip_id, index: s.index, old: s.text, text: e.target.value })).text; }
-  catch (err) { errToast(err); e.target.value = s.text; return; }
-  toast(t("said_ok"), true); loadPlan(true);
-});
-const readCap = () => { const x = $("t-cap").value.trim(); T.caption = x ? { text: x, style: $("t-cap-style").value } : null; renderCap(); accBadges(); };
-$("t-cap").addEventListener("input", readCap); $("t-cap-style").addEventListener("change", readCap);
-$("t-price").addEventListener("click", (e) => { if (!e.target.closest("button")) return; T.caption = { text: T.ctx.price, style: "price" }; renderCap(); accBadges(); $("t-cap").focus(); });
-async function addPrice(ci, si, sc, btn) {
-  if ($("badge").classList.contains("running")) { toast(t("sg_busy_t"), "info"); return; }
-  btn.disabled = true;
-  try {
-    await post("/api/scene-edit", { chapter_idx: ci, scene_idx: si, scene_id: sc.scene_id, caption: { text: sc.price, style: "price" } });
-    await planSaved(t("cap_added", sc.price));
-  } catch (e) { errToast(e); btn.disabled = false; }
+  } else ob.innerHTML = `<span class="hint">${t("t_ov_none")}</span>`;
+  renderFx(); renderMeme(); accBadges(); splitState();
 }
 // ---- comedy effects & meme cutaway (Fine-Tune) ----
-const FX = ["punch_in", "bw_dramatic", "voice_distort", "cat_walk", "cat_like"], FX_ICON = { cat_like: "🐾", cat_walk: "🐈‍⬛", punch_in: "🔍", bw_dramatic: "🎬", voice_distort: "🎙️" };
+const FX = ["punch_in", "bw_dramatic", "voice_distort"], FX_ICON = { punch_in: "🔍", bw_dramatic: "🎬", voice_distort: "🎙️" };
 let memeList = null, memeErr = "", memeBusy = false, memeCap = 3, imageMemeSec = 2.5;
 const PRIV_TAGS = ["child_visible", "plate_visible"];
 function privBadge(tags) {
@@ -2950,13 +2407,12 @@ function fxBadges(sc) {
     const mf = sc.meme_after.file.split("/").pop(), snd = isAudioMeme(mf);
     h += `<span class="fxb" title="${esc(t(snd ? "meme_badge_sfx_t" : "meme_badge_t", mf))}">${snd ? "🔊" : "😹"}</span>`;
   }
-  if (sc.caption) h += `<span class="fxb" title="${esc(t("cap_badge_t", sc.caption.text))}">🔤</span>`;
   return h + privBadge(sc.tags);
 }
 // ---- 💡 effect suggestions (optional, never auto-applied) ----
 // pending part of a scene's suggestion against the given effects / meme (applied items drop out)
 function sugPending(sugg, effects, meme) {
-  return (sugg || []).filter(x => x.type === "effect" ? !(effects || []).includes(x.effect) : x.type === "meme" && !(meme && meme.file));
+  return (sugg || []).filter(x => x.type === "effect" ? FX.includes(x.effect) && !(effects || []).includes(x.effect) : x.type === "meme" && !(meme && meme.file));
 }
 const sugKind = (sugg) => { const k = ((sugg || [])[0] || {}).kind; return k ? t("sg_kind_" + k) : ""; };
 const sugText = (items) => items.map(x => x.type === "effect" ? t("fx_" + x.effect) : t(x.media === "audio" || isAudioMeme(x.file) ? "sg_sfx" : "sg_meme", x.label || x.file.split("/").pop())).join(" + ");
@@ -2981,8 +2437,8 @@ async function applySuggestion(ci, si, sc, btn) {
   if (m) body.meme_after = { file: m.file, max_sec: 3 };
   sugBusy = true; btn.disabled = true; btn.textContent = "…";
   try {
-    await post("/api/scene-edit", body);
-    pendingEdits++;
+    const res = await post("/api/scene-edit", body);
+    plan = res; pendingEdits++;
     await loadPlan(true);
     toast(t("sg_applied", sugText(p)), true);
   } catch (e) { errToast(e); btn.disabled = false; btn.textContent = t("sg_badge"); }
@@ -3011,11 +2467,7 @@ function applyFxPreview() {
   const w = $("tvwrap"); if (!w || !T) return;
   w.classList.toggle("fx-punch", T.effects.includes("punch_in"));
   w.classList.toggle("fx-bw", T.effects.includes("bw_dramatic"));
-  w.classList.toggle("fx-cat", T.effects.includes("cat_walk"));
-  w.classList.toggle("fx-like", T.effects.includes("cat_like"));
-  if (T.effects.includes("cat_like")) $("tpaw").src = "/api/like-paw";   // loaded only when it is used
 }
-document.querySelector(".tcat").append($("pcat").firstElementChild.cloneNode(true));   // same drawing as on the progress bar
 let fxAudio = null, fxPrevBusy = false;
 async function fxPreviewVoice() {
   if (!T || fxPrevBusy) return;
@@ -3044,8 +2496,7 @@ function renderFx() {
       const on = !T.effects.includes(k);
       T.effects = FX.filter(x => x === k ? on : T.effects.includes(x));
       toast(t(on ? "fx_on" : "fx_off", t("fx_" + k)), "info");
-      const at = [...box.children].indexOf(b);
-      renderFx(); accBadges(); box.children[at].focus();
+      renderFx(); accBadges();
     });
     box.appendChild(b);
     if (k === "voice_distort") {
@@ -3167,11 +2618,10 @@ $("t-reset").addEventListener("click", () => {
   T.overlays = T.ctx.overlays.map(o => ({ ...o }));
   T.effects = [...(T.ctx.effects || [])];
   T.meme = T.ctx.meme_after ? { file: T.ctx.meme_after.file, max_sec: Number(T.ctx.meme_after.max_sec) || 3 } : null;
-  T.caption = T.ctx.caption ? { ...T.ctx.caption } : null;
   renderTune();
 });
 function tBody(renderNow) {
-  const body = { chapter_idx: T.ci, scene_idx: T.si, scene_id: T.id, clip_start: T.start, clip_end: T.end, overlays: T.overlays, effects: T.effects, meme_after: T.meme, caption: T.caption, render_now: renderNow };
+  const body = { chapter_idx: T.ci, scene_idx: T.si, scene_id: T.id, clip_start: T.start, clip_end: T.end, overlays: T.overlays, effects: T.effects, meme_after: T.meme, render_now: renderNow };
   if (T.ca != null && T.cb != null && Math.abs(T.cb - T.ca) >= 0.1) body.cut_range = [T.ca, T.cb];
   else if ((T.ca == null) !== (T.cb == null)) { toast(t("t_cut_need")); return null; }
   return body;
@@ -3183,18 +2633,18 @@ async function tSave(renderNow) {
   try {
     // Always save to the plan first (instant). "Render now" then renders ONE batch,
     // including any scenes already marked for removal.
-    await post("/api/scene-edit", body);
-    pendingEdits++;
+    const res = await post("/api/scene-edit", body);
+    plan = res; pendingEdits++;
     closeTune();
     await loadPlan(true);
-    if (renderNow) { await startJob("/api/rerender", { excluded: [...excluded], final: false }); pendingEdits = 0; lookFrom = null; }
+    if (renderNow) { await startJob("/api/rerender", { excluded: [...excluded], final: false }); pendingEdits = 0; }
     else toast(t("t_saved"), "good");
   } catch (e) { errToast(e); }
   finally { btns.forEach(b => b.disabled = false); applyState(); }
 }
 $("t-save").addEventListener("click", () => tSave(false));
 $("t-apply").addEventListener("click", () => tSave(true));
-$("tclose").addEventListener("click", leaveTune);
+$("tclose").addEventListener("click", closeTune);
 // click the picture = play/pause (same as the ▶/⏸ button)
 $("tvideo").addEventListener("click", () => { if (T) $("t-pp").click(); });
 function updateTStar() {
@@ -3209,11 +2659,11 @@ $("t-star").addEventListener("click", () => {
   updateTStar(); saveStars();
   toast(t(c.starred ? "star_made" : "star_off"), "good");
 });
-$("tune").addEventListener("click", (e) => { if (e.target === $("tune")) leaveTune(); });
+$("tune").addEventListener("click", (e) => { if (e.target === $("tune")) closeTune(); });
 document.addEventListener("keydown", (e) => {
   if (!T || !$("tune").classList.contains("open")) return;
   if ($("modal").classList.contains("open")) return;   // overlay preview open: it handles its own keys
-  if (e.key === "Escape") { leaveTune(); return; }
+  if (e.key === "Escape") { closeTune(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = (e.target.tagName || "").toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select") return;
@@ -3308,8 +2758,6 @@ function pubBtnState() {
   const why2 = noSel ? t("rl_no_sel_t") : !idle ? t("pub_busy_t") : t("rl_busy_t");
   setDisabled("dsg-go", dsgBusy || !selFrame || (((dsgMode || thumbMode) !== "raw") && !(dsgText || "").trim()),
     dsgBusy ? t("dsg_busy") : !selFrame ? t("dsg_no_frame_t") : t("dsg_no_text_t"));
-  setDisabled("r-all", !idle || busyAny, why2);
-  if ($("r-all") && !$("r-all").title) $("r-all").title = t("rl_all_t");
   setDisabled("r-prev", noSel || !idle || busyAny, why2);
   setDisabled("r-final", noSel || !idle || busyAny, why2);
   updateMarkBtn();
@@ -3325,67 +2773,32 @@ $("pub-tabs").addEventListener("click", (e) => {
 
 // ---- tab 1: YouTube publish kit
 function setKit(k) {
-  if (!(k && KIT && k.generated_at === KIT.generated_at)) descNew = null;  // another kit: not its text
   KIT = k && k.exists ? k : null;
   if (KIT) {
     kitDesc = KIT.description || "";
-    if (!KIT.description_edited && KIT.chapters_text && !kitDesc.includes(KIT.chapters_text.split("\n")[0])) kitDesc += "\n\n" + KIT.chapters_text;
-    if (descNew !== null) kitDesc = descNew;
+    if (KIT.chapters_text && !kitDesc.includes(KIT.chapters_text.split("\n")[0])) kitDesc += "\n\n" + KIT.chapters_text;
   }
 }
 async function loadKit() {
   try { setKit(await api("/api/publish-kit")); } catch (e) { KIT = null; pubErr("pub_gen_fail", e); }
-  if (descNew !== null) saveDesc(0);  // a save that failed before
   if (pubTab === "kit") renderKit();
-}
-let descTimer = 0, descNew = null;  // descNew: written but not saved yet
-function saveDesc(ms) {  // what the user writes in the description box outlives a reload
-  clearTimeout(descTimer);
-  descTimer = setTimeout(sendDesc, ms);
-}
-let descBusy = false;
-async function sendDesc() {  // one at a time: a save waits while a cover or a translation is being made
-  const text = descNew;
-  if (text === null || !KIT || descBusy) return;
-  descBusy = true;
-  try { await post("/api/publish-kit/description", { text, generated_at: KIT.generated_at }); if (descNew === text) descNew = null; }
-  catch (e) { errToast(e); }
-  descBusy = false;
-  if (descNew !== text) sendDesc();  // written meanwhile
-}
-let srtBusy = false;
-async function downloadSrt(en) {
-  if (srtBusy) return;
-  srtBusy = en; if (en) renderKit();
-  try {
-    const r = await (en ? post("/api/captions/translate") : api("/api/captions"));
-    if (!r.text) { toast(t("pub_srt_none"), "info"); return; }
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([r.text], { type: "application/x-subrip" }));
-    a.download = r.filename; a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 5000);
-    toast(t(r.stale ? "pub_srt_stale" : "pub_srt_ok", r.filename) + (r.missing ? t("pub_srt_en_miss", r.missing) : ""), r.stale || r.missing ? "info" : "good");
-  } catch (e) { errToast(e); }
-  finally { srtBusy = false; if (en && pubTab !== "reels") renderKit(); }
 }
 function renderKit() {
   const body = $("pub-body"); if (!body) return;
-  if (pubTab === "reels") { pubBtnState(); return; }
   const k = KIT;
-  let h = `<div class="phead"><button class="secondary sm" id="kit-gen" data-act="kit-gen">${kitBusy ? spin() + " " + esc(t("pub_gen_busy")) : esc(t(k && k.generated_at ? "pub_regen" : "pub_gen"))}</button><span class="sp"></span>`;
-  if (k && k.generated_at) {  // without a date: only covers were captured so far
-    const when = new Date(k.generated_at).toLocaleString(locale());
+  let h = `<div class="phead"><button class="secondary sm" id="kit-gen" data-act="kit-gen">${kitBusy ? spin() + " " + esc(t("pub_gen_busy")) : esc(t(k ? "pub_regen" : "pub_gen"))}</button><span class="sp"></span>`;
+  if (k) {
+    const when = k.generated_at ? new Date(k.generated_at).toLocaleString(locale()) : "";
     h += `<span class="pbadge ${k.status === "ok" ? "ok" : "warn"}">${esc(t(k.status === "ok" ? "pub_st_ok" : "pub_st_part", when))}</span>`;
   }
   h += "</div>";
   if (!k) { body.innerHTML = h + `<div class="pempty">${esc(t("pub_none"))}</div>`; pubBtnState(); return; }
-  if (k.old) h += `<div class="pwarn">${esc(t("kit_old"))}</div>`;
   if ((k.notes || []).length) h += `<div class="pwarn">${k.notes.map(n => esc(sayNote(n))).join("<br>")}</div>`;
   const hasEn = (k.titles || []).some(x => x.en);
   if (!hasEn) kitLang = "pri";
-  if ((k.titles || []).length) h += `<div class="psec"><h4>${esc(t("pub_titles"))}<span class="sp"></span>${hasEn ? `<span class="langpill"><button type="button" data-act="title-lang" data-l="pri" class="${kitLang === "pri" ? "on" : ""}">TR</button><button type="button" data-act="title-lang" data-l="en" class="${kitLang === "en" ? "on" : ""}">EN</button></span>` : ""}</h4><div class="ptitles">` + (k.titles || []).map((x, i) =>
+  h += `<div class="psec"><h4>${esc(t("pub_titles"))}<span class="sp"></span>${hasEn ? `<span class="langpill"><button type="button" data-act="title-lang" data-l="pri" class="${kitLang === "pri" ? "on" : ""}">TR</button><button type="button" data-act="title-lang" data-l="en" class="${kitLang === "en" ? "on" : ""}">EN</button></span>` : ""}</h4><div class="ptitles">` + (k.titles || []).map((x, i) =>
     `<button type="button" class="ptitle ${i === selTitle ? "sel" : ""}" data-act="copy-title" data-i="${i}" title="${esc(t("pub_title_copy_t"))}">${esc(kitLang === "en" && x.en ? x.en : x.title)}<span class="cp">⧉</span></button>`).join("") + "</div></div>";
-  h += `<div class="psec"><h4>${esc(t("pub_desc"))}<span class="sp"></span><button class="pcopy" data-act="srt" title="${esc(t("pub_srt_t"))}">${esc(t("pub_srt"))}</button>${k.language === "en" ? "" : `<button class="pcopy" data-act="srt-en" title="${esc(t("pub_srt_en_t"))}"${srtBusy ? " disabled" : ""}>${srtBusy ? spin() + " " + esc(t("pub_srt_en_busy")) : esc(t("pub_srt_en"))}</button>`}<button class="pcopy" data-act="copy-desc">${esc(t("pub_copy_all"))}</button></h4><textarea class="ptext" id="kit-desc" spellcheck="false"${kitBusy ? " readonly" : ""}>${esc(kitDesc)}</textarea>
+  h += `<div class="psec"><h4>${esc(t("pub_desc"))}<span class="sp"></span><button class="pcopy" data-act="copy-desc">${esc(t("pub_copy_all"))}</button></h4><textarea class="ptext" id="kit-desc" spellcheck="false">${esc(kitDesc)}</textarea>
     <div class="tagbar"><b>${esc(t("pub_tags_n", (k.tags || []).length))}</b><span class="sp"></span><button class="pcopy" data-act="copy-tags">${esc(t("pub_copy_tags"))}</button><button type="button" class="tgl" data-act="tags-toggle">${esc(t(tagsOpen ? "pub_tags_hide" : "pub_tags_show"))}</button></div>
     ${tagsOpen ? `<div class="ptags">${(k.tags || []).map(x => `<span class="ptag">${esc(x)}</span>`).join("")}</div>` : ""}</div>`;
   h += `<div class="psec"><h4>${esc(t("pub_thumbs"))}</h4>`;
@@ -3437,7 +2850,7 @@ async function designThumb() {
 }
 async function genKit() {
   if (kitBusy) return;
-  if (KIT && KIT.generated_at && !confirm(t("pub_regen_confirm"))) { toast(t("pub_regen_cancel"), "info"); return; }
+  if (KIT && !confirm(t("pub_regen_confirm"))) { toast(t("pub_regen_cancel"), "info"); return; }
   kitBusy = true; renderKit(); toast(t("pub_gen_busy"), "info");
   try { setKit(await post("/api/publish-kit/generate")); toast(t("pub_gen_done"), true); }
   catch (e) { pubErr("pub_gen_fail", e); }
@@ -3448,13 +2861,13 @@ async function genKit() {
 const curCand = () => (REELS && REELS.candidates || []).find(c => c.id === selReel) || null;
 function shortTitle(c) {
   const clean = (x) => String(x || "").replace(/#\S+/g, " ").replace(/[^\p{L}\p{N}\s'’?!.,:-]/gu, " ").split(/\s+/).filter(Boolean).slice(0, 6).join(" ");
-  return (/^\d+(:\d\d)+–/.test(c.title) ? "" : clean(c.title)) || clean(c.hook);  // "00:00–00:15" names a cut without speech
+  return clean(c.title) || clean(c.hook);
 }
 function ed(c) {
   return EDIT[c.id] || (EDIT[c.id] = { banner: (c.hook_banner || "").trim() || shortTitle(c), bdur: "full", framing: c.framing || "crop", burn: true, cues: (c.subtitle_cues || []).map(x => ({ ...x })) });
 }
 async function loadReels(keepEdits = true) {
-  try { REELS = await api("/api/reels"); } catch (e) { pubErr("rl_suggest_fail", e); }  // the list read before stays
+  try { REELS = await api("/api/reels"); } catch (e) { REELS = null; pubErr("rl_suggest_fail", e); }
   if (!keepEdits) EDIT = {};
   const list = (REELS && REELS.candidates) || [];
   if (!list.some(c => c.id === selReel)) selReel = list[0] ? list[0].id : null;
@@ -3469,12 +2882,9 @@ function dropVideo(root) {
 }
 function renderReels() {
   const body = $("pub-body"); if (!body) return;
-  if (pubTab !== "reels") { pubBtnState(); return; }  // a long job ends while the other tab is open
   dropVideo(body);
   const list = (REELS && REELS.candidates) || [];
-  let h = `<div class="phead"><button class="secondary sm" id="reels-suggest" data-act="suggest">${reelBusy === "suggest" ? spin() + " " + esc(t("rl_suggest_busy")) : esc(t("rl_suggest"))}</button>${reelAll
-    ? `<button class="secondary sm" data-act="r-all-stop"${reelAll.stop ? " disabled" : ""}>${spin()} ${esc(reelAll.stop ? t("rl_all_stop") : t("rl_all_busy", reelAll.at, reelAll.of))}</button>`
-    : noFinal().length > 1 ? `<button class="secondary sm" id="r-all" data-act="r-all" title="${esc(t("rl_all_t"))}">${esc(t("rl_all", noFinal().length))}</button>` : ""}</div>`;
+  let h = `<div class="phead"><button class="secondary sm" id="reels-suggest" data-act="suggest">${reelBusy === "suggest" ? spin() + " " + esc(t("rl_suggest_busy")) : esc(t("rl_suggest"))}</button></div>`;
   if (!list.length) { body.innerHTML = h + `<div class="pempty">${esc(t("rl_none"))}</div>`; pubBtnState(); return; }
   const delBtn = (c) => `<span class="rdel${reelBusy ? " off" : ""}" role="button" aria-label="${esc(t("rl_del_t"))}" data-act="del-reel" data-id="${esc(c.id)}" title="${esc(reelBusy ? t("rl_busy_t") : t("rl_del_t"))}">✕</span>`;
   const manTag = (c) => `<b class="mbadge">${esc(t("rl_manual"))}</b>` + delBtn(c);
@@ -3482,7 +2892,7 @@ function renderReels() {
       <div class="rt"><span>${esc(c.title)}</span>${c.source === "manual" ? manTag(c) : `<b class="score">${esc(c.score)}</b>` + delBtn(c)}</div>
       <div class="rm">${esc(t("rl_sec", Math.round(c.duration_sec || 0)))} · ${esc(c.start_ts || "")}–${esc(c.end_ts || "")}</div>
       <div class="ptags" style="margin:0">${(c.vibe_tags || []).map(v => `<span class="ptag">${esc(v)}</span>`).join("")}</div>
-      ${c.hook ? `<div class="rh">“${esc(c.hook)}”</div>` : ""}</button>`).join("") + "</div>";
+      <div class="rh">“${esc(c.hook || "")}”</div></button>`).join("") + "</div>";
   const c = curCand();
   if (c) {
     const e = ed(c), busy = !!reelBusy;
@@ -3500,7 +2910,6 @@ function renderReels() {
       <div class="ractions">
         <button class="secondary" id="r-prev" data-act="r-prev">${reelBusy === "preview" ? spin() + " " + esc(t("rl_rendering")) : esc(t("rl_prev"))}</button>
         <button class="primary sm" id="r-final" data-act="r-final">${reelBusy === "final" ? spin() + " " + esc(t("rl_rendering")) : esc(t("rl_final"))}</button>
-        <button class="ghost" data-act="r-copy" title="${esc(t("rl_copy_t"))}">${esc(t("rl_copy"))}</button>
       </div>
       ${rWarn ? `<div class="pwarn">${esc(t("rl_warn"))}${esc(sayNote(rWarn))}</div>` : ""}
       ${(c.broll_inside || []).length ? `<div class="pwarn">${esc(t("rl_broll_mid", c.broll_inside.map(s => fmtTime(s[0]) + "–" + fmtTime(s[1])).join(", ")))}</div>` : ""}
@@ -3572,37 +2981,13 @@ async function saveCues() {
     e.cues = r.subtitle_cues.map(x => ({ ...x })); toast(t("rl_saved"), true); await loadReels(true);
   } catch (err) { pubErr("rl_save_fail", err); }
 }
-function postReel(c, quality) {
-  const e = ed(c);
-  return post("/api/reels/render", { candidate_id: c.id, quality, framing: e.framing, burn_subtitles: e.burn, banner_text: e.banner, banner_duration: e.bdur === "intro" ? "intro" : "full", custom_cues: e.cues });
-}
-const noFinal = () => ((REELS && REELS.candidates) || []).filter(c => !c.final_url);
-let reelAll = null;   // {at, of, stop} while every candidate is being rendered
-async function renderAllReels() {
-  if (reelBusy) return;
-  const todo = noFinal(), bad = [], warned = new Set(); let done = 0;
-  reelBusy = "all"; rWarn = ""; reelAll = { at: 0, of: todo.length, stop: false };
-  for (const c of todo) {
-    if (reelAll.stop) break;
-    reelAll.at++; renderReels();
-    try {
-      const r = await postReel(c, "final"); done++;
-      if (r.warning) r.warning.split(" · ").forEach(w => warned.add(w));
-    } catch (e) { bad.push(e); if (e instanceof TypeError) break; }  // the program does not answer any more
-    rStamp = Date.now(); await loadReels(true);
-  }
-  const gone = reelAll.gone;  // another project is open now: nothing to say about this one
-  reelBusy = reelAll = null;
-  if (gone) { renderReels(); return; }
-  rview = "final"; rWarn = [...warned].join(" · "); renderReels();
-  toast(t("rl_all_done", done) + (bad.length ? t("rl_all_bad", bad.length) + bad[0].message : ""), !bad.length);
-}
 async function renderReel(quality) {
   const c = curCand(); if (!c || reelBusy) return;
+  const e = ed(c);
   reelBusy = quality; rWarn = ""; renderReels();
   toast(t(quality === "final" ? "rl_start_final" : "rl_start_preview"), "info");
   try {
-    const r = await postReel(c, quality);
+    const r = await post("/api/reels/render", { candidate_id: c.id, quality, framing: e.framing, burn_subtitles: e.burn, banner_text: e.banner, banner_duration: e.bdur === "intro" ? "intro" : "full", custom_cues: e.cues });
     rWarn = r.warning || ""; rview = r.quality === "final" ? "final" : "preview"; rStamp = Date.now();
     await loadReels(true);
     toast(t(quality === "final" ? "rl_done_final" : "rl_done_preview"), true);
@@ -3620,8 +3005,6 @@ $("pub-card").addEventListener("click", (ev) => {
   else if (a === "tags-toggle") { tagsOpen = !tagsOpen; renderKit(); }
   else if (a === "dsg-prompt") copyText(buildAiPrompt(), t("dsg_prompt_done"));
   else if (a === "copy-desc") copyText($("kit-desc").value, t("pub_copied"));
-  else if (a === "srt") downloadSrt(false);
-  else if (a === "srt-en") downloadSrt(true);
   else if (a === "copy-tags") copyText(KIT.tags_csv || (KIT.tags || []).join(", "), t("pub_copied"));
   else if (a === "thumb-zoom") { $("imodal-img").src = KIT.thumbnails[+el.dataset.i].url; $("imodal").classList.add("open"); }
   else if (a === "zoom-url") { $("imodal-img").src = el.dataset.url; $("imodal").classList.add("open"); }
@@ -3635,9 +3018,6 @@ $("pub-card").addEventListener("click", (ev) => {
   else if (a === "pick") { selReel = el.dataset.id; renderReels(); }
   else if (a === "r-prev") renderReel("preview");
   else if (a === "r-final") renderReel("final");
-  else if (a === "r-all") renderAllReels();
-  else if (a === "r-all-stop") { reelAll.stop = true; renderReels(); }
-  else if (a === "r-copy") { const c = curCand(); copyText([c.title, (c.vibe_tags || []).filter(x => x !== "#manuel").join(" ")].filter(Boolean).join("\n\n"), t("pub_copied")); }
   else if (a === "save-cues") saveCues();
   else if (a === "rview") { rview = el.dataset.v; const c = curCand(); if (c) mountReelPlayer(c); }
 });
@@ -3656,7 +3036,7 @@ $("pub-card").addEventListener("click", (ev) => {
 });
 $("pub-card").addEventListener("input", (ev) => {
   const el = ev.target, c = curCand();
-  if (el.id === "kit-desc") { kitDesc = descNew = el.value; saveDesc(800); }
+  if (el.id === "kit-desc") kitDesc = el.value;
   else if (el.id === "dsg-text") { dsgText = el.value; pubBtnState(); }
   else if (el.id === "hook-in" && c) ed(c).banner = el.value;
   else if (el.dataset && el.dataset.cue != null && c) ed(c).cues[+el.dataset.cue].text = el.value;
@@ -3664,47 +3044,20 @@ $("pub-card").addEventListener("input", (ev) => {
 $("pub-card").addEventListener("change", (ev) => {
   const c = curCand();
   if (ev.target.id === "burn-in" && c) ed(c).burn = ev.target.checked;
-  else if (ev.target.id === "kit-desc") saveDesc(0);
 });
 $("pub-card").addEventListener("toggle", (ev) => { if (ev.target.id === "rcues") cuesOpen = ev.target.open; }, true);
 $("imodal").addEventListener("click", () => $("imodal").classList.remove("open"));
 document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("imodal").classList.remove("open"); });
 
-// ---- dialogs: keyboard focus goes in, stays in, and returns where it was ---
-const openDlg = () => [...document.querySelectorAll(".dlg.open")].sort((a, b) => getComputedStyle(b).zIndex - getComputedStyle(a).zIndex)[0];
-let focusBack = null;
-document.addEventListener("focusin", (e) => { if (!e.target.closest(".dlg")) focusBack = e.target; });
-const dlgWatch = new MutationObserver((ms) => {
-  for (const d of new Set(ms.map(m => m.target))) {
-    const on = d.classList.contains("open");
-    if (on === (d.getAttribute("aria-hidden") === "false")) continue;
-    d.setAttribute("aria-hidden", String(!on));
-    const top = openDlg(), was = document.activeElement;
-    if (on && was && was !== document.body && !was.closest(".dlg")) focusBack = was;
-    if (top) { if (!top.contains(document.activeElement)) top.focus({ preventScroll: true }); }
-    else if (focusBack && focusBack.isConnected) focusBack.focus({ preventScroll: true });
-  }
-});
-document.querySelectorAll(".dlg").forEach(d => dlgWatch.observe(d, { attributes: true, attributeFilter: ["class"] }));
-document.addEventListener("keydown", (e) => {
-  const d = e.key === "Tab" && openDlg(); if (!d) return;
-  const f = [...d.querySelectorAll("a[href], button, input, select, textarea, video[controls], [tabindex='0']")].filter(x => !x.disabled && x.offsetParent);
-  if (!f.length) { e.preventDefault(); return; }
-  const first = f[0], last = f[f.length - 1], at = document.activeElement;
-  if (e.shiftKey ? at === first || at === d : at === last) { e.preventDefault(); (e.shiftKey ? last : first).focus(); }
-  else if (!d.contains(at)) { e.preventDefault(); first.focus(); }
-});
-
 // ---- language / font-size controls --------------------------------------
 function refreshLang() {
   applyStatic();
   renderModeOptions(); showModeDesc();
-  loadSettings(); renderKeyStatus(); renderRev(); renderScenes(); renderClips(); renderPills(); renderFinal4k(); applyState(); updateNow(); renderPublish();
-  renderProjects();
+  loadSettings(); renderKeyStatus(); renderScenes(); renderClips(); renderPills(); renderFinal4k(); applyState(); updateNow(); renderPublish();
   if (lastSt) renderStatus(lastSt); else { $("badge").textContent = t("st_idle"); $("run-label").textContent = t("gen"); renderProgress({ status: "idle" }); }
   if (outputs.length) showVideo(); else showVideo();
   npBtnState();
-  if (T) { renderTune(); tuneTitle(); updateTStar(); }
+  if (T) { renderTune(); $("ttitle").textContent = `${t("t_title")} · ${T.ctx.scene_id} · ${T.ctx.role || ""}`; updateTStar(); }
 }
 document.querySelectorAll("#lang-seg button").forEach(b => b.addEventListener("click", () => {
   LANG = b.dataset.lang; localStorage.setItem("avs.lang", LANG); refreshLang();
@@ -3713,18 +3066,11 @@ document.querySelectorAll("#fs-seg button").forEach(b => b.addEventListener("cli
   FS = Number(b.dataset.fs); localStorage.setItem("avs.fs", String(FS)); applyStatic();
 }));
 
-// Beside the player (wide window) the scene list is open from the start.
-if (matchMedia("(min-width: 1200px)").matches) $("scenes-drawer").open = true;
-
 // ---- init ---------------------------------------------------------------
 (async function init() {
   $("folder").value = localStorage.getItem("avs.folder") || "";
-  if (!localStorage.getItem("avs.lang")) {   // nobody pressed TR/EN yet: follow settings.json
-    try { LANG = getPath(await api("/api/settings"), "general.language") === "en" ? "en" : "tr"; } catch {}
-  }
   applyStatic(); $("run-label").textContent = t("gen"); $("badge").textContent = t("st_idle"); renderProgress({ status: "idle" });
-  await Promise.allSettled([loadModes(), loadSettings(), loadOutputs(), loadPlan(), loadClips(), loadKeyStatus(), loadKit(), loadReels(), loadProjects(), loadLooks()]);
-  loaded = true; applyState(); if (!outputs.length) showVideo();
+  await Promise.allSettled([loadModes(), loadSettings(), loadOutputs(), loadPlan(), loadClips(), loadKeyStatus(), loadKit(), loadReels()]);
   renderPublish(); updateCapBtn(); npBtnState();
   // Attach to an already-running/finished run (e.g. after page reload).
   try {

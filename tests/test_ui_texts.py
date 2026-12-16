@@ -55,12 +55,6 @@ def test_fallback_reason_is_explained(raw, key):
     assert run_js(func("awReasonKey") + f"\nconsole.log(JSON.stringify(awReasonKey({json.dumps(raw)})))") == key
 
 
-@node
-@pytest.mark.parametrize("title,shown", [("Chapter 1", ""), ("Bölüm 2", ""), ("Sahil: ilk gün", ": Sahil: ilk gün"), ("", "")])
-def test_generic_chapter_title_is_not_repeated(title, shown):
-    assert run_js(func("chapTitle") + f"\nconsole.log(JSON.stringify(chapTitle({json.dumps(title)})))") == shown
-
-
 NOTES = [
     "only 1 chapter(s): YouTube needs >= 3 timestamps to show chapters",
     "AI metadata unavailable (GEMINI_API_KEY missing (add it to .env)). Add GEMINI_API_KEY in Settings and re-run. "
@@ -112,3 +106,15 @@ def test_server_errors_are_shown_in_one_language():
     ours = re.compile(r"^9|_|must be|required|[Mm]issing|Unknown|Invalid|not found$|Only voice")
     assert [m for m, a, b in zip(msgs, tr, en) if a == b and not ours.search(m)] == []
     assert [b for a, b in zip(tr, en) if a != b and re.search("[çğıöşüÇĞİÖŞÜ]", b)] == []
+
+
+@node
+def test_what_the_run_says_is_turkish_on_the_turkish_page():
+    said = ["the cut is 164 min, you chose 45-70 min. To shorten it, remove scenes or choose a shorter length",
+            "the cut is 17 min, you chose 45-70 min. About 18 min of usable speech was found in the footage",
+            "the cut is 17 min, you chose 45-70 min. There was not enough usable footage",
+            "The AI did not answer, the edit you have is kept: AI edit plan failed: m: 503 UNAVAILABLE"]
+    js = (TABLE + "\nlet LANG = 'tr';\n" + func("t") + "\n" + func("awReasonKey") + "\n" + func("RUN_TR") + "\n"
+          + func("sayRun") + f"\nconsole.log(JSON.stringify({json.dumps(said)}.map(sayRun)))")
+    for tr in run_js(js):
+        assert not re.search(r"\b(the|The|min|edit)\b", tr), tr

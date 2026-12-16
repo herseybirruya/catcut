@@ -1041,7 +1041,21 @@ def _plan_origin(plan):
     out = {"source": source, "mode": plan.get("mode"), "ai_model": plan.get("ai_model")}
     if source != "ai":
         out["fallback_reason"] = str(plan.get("fallback_reason") or "")[:400]
+    elif plan.get("ai_model"):  # cut by the backup model: the main one did not answer
+        wanted = plan.get("ai_model_wanted")
+        if not wanted:  # plans from before this was saved
+            from providers.gemini_provider import DEFAULT_MODEL
+            wanted = _read_or(SETTINGS_FILE, {}).get("ai", {}).get("gemini_model", DEFAULT_MODEL)
+        out["ai_backup"] = plan["ai_model"] != wanted
     return out
+
+
+def _untagged(clips):
+    """Clips whose AI tagging failed: the AI director saw no picture of them."""
+    if not _read_or(SETTINGS_FILE, {}).get("media_tagger", {}).get("enabled", True):
+        return 0
+    return sum(1 for c in clips.values()
+               if c.get("proxy_path") and not c.get("tags") and "visual_summary" not in c)
 
 
 @app.get("/api/edit-plan")
@@ -1095,7 +1109,8 @@ def get_edit_plan(shown: bool = False):
                          "timeline_start": round(ch_global_start, 3), "timeline_end": round(t_total, 3)})
     return {"chapters": chapters, "total_duration": round(t_total, 3), "can_undo": _can_undo(),
             "can_step_back": _can_step_back(),
-            "needs_render": _needs_render(), **_plan_origin(plan)}
+            "needs_render": _needs_render(), "untagged": _untagged(clips),
+            "planned_at": plan.get("planned_at"), **_plan_origin(plan)}
 
 
 def _locate_scene(plan, ci, si):
@@ -1855,7 +1870,8 @@ def retry_ai_edit(payload: dict = Body(default={})):
         raise HTTPException(400, f"Unknown mode: {mode!r}")
     if missing := [b for b in RETRY_AI_BLOCKS if not (ROOT / "blocks" / f"{b}.py").is_file()]:
         raise HTTPException(500, f"Missing block(s): {', '.join(missing)}")
-    cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--only", ",".join(RETRY_AI_BLOCKS)]
+    cmd = [str(PYTHON), "-u", "orchestrator.py", "--mode", mode, "--only", ",".join(RETRY_AI_BLOCKS),
+           "--keep-ai-plan"]
     if RUN.input_folder and Path(RUN.input_folder).is_dir():
         cmd += ["--input", RUN.input_folder]
     _start_new_cut(cmd, "retry_ai", RUN.input_folder)

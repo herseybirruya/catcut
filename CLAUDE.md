@@ -46,5 +46,6 @@ Talk to the owner in Turkish. Code, comments and commit messages follow what the
 - Every plan edit made on the page goes through `_write_edit()`: it keeps the Undo backup and one Ctrl+Z step. Those steps live in memory and end with the server.
 - Server errors a click can cause are written as `"türkçe / english"` (Turkish letters on the left, none at the start of the right): `oneLang` in the UI shows one of them.
 - Every button gives visible feedback (AGENTS.md section 6).
+- The screen stays almost as simple as posting an Instagram story. Never add to it, remove from it or restyle it without asking the owner first. The server already has endpoints the page does not use on purpose (typed edits, scene swap and search, captions, earlier projects, colour looks, transcript): each comes back only if the owner asks.
 - `blocks/revision_agent.py` edits the plan from a typed sentence and lists swap candidates. Common sentences become patches locally; only the rest goes to the AI provider.
 - Not built yet, so do not assume they exist: a Claude provider, a settings drawer generated from block schemas.

@@ -366,3 +366,15 @@ def test_joining_the_scenes_is_not_shown_as_the_last_scene():
     assert (run.info()["stage"], run.info()["step"], run.info()["step_left"]) == ("join", None, None)
     run.append("[renderer] (5/5) scene s5")  # the next chapter
     assert (run.info()["stage"], run.info()["step"]) == ("render", [5, 5])
+
+
+def test_the_page_is_told_when_the_backup_model_made_the_edit(monkeypatch, tmp_path):
+    settings = tmp_path / "settings.json"
+    settings.write_text('{"ai": {"gemini_model": "main"}}', encoding="utf-8")
+    monkeypatch.setattr(ui_server, "SETTINGS_FILE", settings)
+    origin = lambda **plan: ui_server._plan_origin({"source": "ai", **plan}).get("ai_backup")
+    assert origin(ai_model="backup") is True and origin(ai_model="main") is False   # plans from before
+    assert origin(ai_model="main", ai_model_wanted="other") is True
+    assert origin(ai_model="backup", ai_model_wanted="backup") is False and origin() is None
+    assert ui_server._untagged({"a": {"proxy_path": "p"}, "b": {"proxy_path": "p", "tags": ["x"]},
+                                "c": {"proxy_path": "p", "visual_summary": ""}, "d": {}}) == 1
