@@ -1028,8 +1028,8 @@ const L = {
   keys_help: ["Bu listeyi aç", "Open this list"], keys_esc: ["Açık pencereyi kapat", "Close the open window"],
   ki_ok: ["Anladım", "Got it"],
   p_play: ["Oynat / Duraklat", "Play / Pause"], p_speed: ["Oynatma hızı", "Playback speed"], p_mute: ["Sesi aç / kapat", "Mute / unmute"], p_vol: ["Ses seviyesi", "Volume"], p_seek: ["Tıkla / sürükle: konuma git", "Click / drag to seek"],
-  mv_early: ["Sahne {0} sıra öne taşındı • Değişiklikleri Renderla'ya bas", "Scene moved earlier (now #{0}) • Click Render Changes to preview"],
-  mv_late: ["Sahne {0} sıra geriye taşındı • Değişiklikleri Renderla'ya bas", "Scene moved later (now #{0}) • Click Render Changes to preview"],
+  mv_early: ["Sahne öne alındı (yeni sırası {0}) • Değişiklikleri Renderla'ya bas", "Scene moved earlier (now #{0}) • Click Render Changes to preview"],
+  mv_late: ["Sahne geriye alındı (yeni sırası {0}) • Değişiklikleri Renderla'ya bas", "Scene moved later (now #{0}) • Click Render Changes to preview"],
   mv_pending: ["• sıra değişti, render bekliyor", "• reordered, render pending"],
   mv_no_fixed: ["Intro/Outro kilitli: taşınamaz ve onların önüne/arkasına geçilemez", "Intro/Outro are locked: they can't move and scenes can't pass them"],
   tune_locked: ["Giriş ve kapanış videosu hazır dosyadır, ince ayarı yapılmaz", "The intro and outro are ready-made files and cannot be fine-tuned"],
@@ -1144,6 +1144,8 @@ const L = {
   sg_meme: ["Meme: {0}", "Meme: {0}"], sg_tune: ["💡 Öneri: {0}", "💡 Suggestion: {0}"], sg_tune_btn: ["Uygula", "Apply"],
   sg_tune_ok: ["Öneri efektlere eklendi • Kaydetmeyi unutma", "Suggestion added to the effects • Remember to save"],
   f4_title: ["🎬 4K Final Hazır", "🎬 4K Final Ready"], f4_meta: ["{0} · {1} · İndirme adı: {2} · Oynatıcı hızlı 360p taslakta kalır", "{0} · {1} · Download name: {2} · The player stays on the fast 360p draft"],
+  f4_old: ["⚠ Bu 4K son taslaktan eski: sonradan yaptığın değişiklikler içinde olmayabilir. ", "⚠ This 4K is older than the last draft: later edits may be missing from it. "],
+  kit_old: ["Kurgu bu paketten sonra değişti: açıklamadaki bölüm saatleri videoya uymuyor. Videoyu renderladıktan sonra paketi yeniden oluştur.", "The edit changed after this kit was made: the chapter times in the description do not fit the video. Render the video, then generate the kit again."],
   f4_reveal: ["📂 Klasörde Göster", "📂 Show in Folder"], f4_reveal_t: ["Dosyayı kopyalamadan kendi çıktı klasöründe seçili olarak açar", "Opens the output folder with the file selected (nothing is copied)"],
   f4_revealed: ["Klasör açıldı, dosya seçili: {0}", "Folder opened with the file selected: {0}"], f4_see: ["4K Kartına Git", "Go to 4K Card"],
   meme_open: ["📂 Meme Klasörünü Aç", "📂 Open Meme Folder"], meme_scan: ["✨ Memeleri Tara", "✨ Scan Memes"], meme_scanning: ["Taranıyor…", "Scanning…"],
@@ -1153,7 +1155,8 @@ const L = {
   split_btn: ["✂️ Buradan Böl ({0})", "✂️ Split Here ({0})"],
   split_hint: ["Görüntü silmeden sahneyi bu saniyeden ikiye böler (kısa bir ana efekt/meme eklemek için).", "Splits the scene in two at this second without deleting footage (to add a short punch-in effect/meme)."],
   split_bad: ["Bölmek için kafayı sahnenin içine getir (her iki yanda en az 0.5s)", "Move the playhead inside the scene (at least 0.5s on each side)"],
-  split_unsaved: ["Önce kaydedilmemiş sınır/kesim değişikliklerini kaydet veya sıfırla", "Save or reset your unsaved boundary/cut changes first"],
+  split_unsaved: ["Önce bu sahnedeki değişiklikleri kaydet", "Save your changes to this scene first"],
+  t_unsaved: ["Kaydedilmemiş değişiklik var. Kaydet'e bas ya da vazgeçmek için bir kez daha kapat.", "There are unsaved changes. Press Save, or close once more to drop them."],
   split_ok: ["Sahne {0}s noktasında ikiye bölündü • Değişiklikleri Renderla'ya bas", "Scene split at {0}s • Click Render Changes to preview"],
   acc_active: ["{0} aktif", "{0} active"], acc_none: ["Yok", "None"],
   apply_draft: ["Değişiklikleri Renderla (360p · {0})", "Render Changes (360p · {0})"], apply_4k: ["Değişiklikleri Renderla (4K · {0})", "Render Changes (4K · {0})"],
@@ -1187,7 +1190,7 @@ const L = {
   pub_none: ["Henüz yayın paketi yok. Taslağı oluşturduktan sonra yukarıdaki butona bas: başlık, açıklama, bölümler, etiketler ve kapak kareleri hazırlanır.", "No publish kit yet. After a draft exists, press the button above: titles, description, chapters, tags and thumbnails are prepared."],
   pub_st_ok: ["Hazır · {0}", "Ready · {0}"],
   pub_st_part: ["Kısmen hazır (AI yok) · {0}", "Partial (no AI) · {0}"],
-  pub_titles: ["Başlık Önerileri (5 Başlık)", "Title Suggestions (5 Titles)"],
+  pub_titles: ["Başlık Önerileri", "Title Suggestions"],
   pub_copy: ["Kopyala", "Copy"],
   pub_copied: ["Kopyalandı", "Copied"],
   pub_copy_fail: ["Kopyalanamadı — elle seç ve kopyala", "Copy failed — select and copy manually"],
@@ -1744,8 +1747,8 @@ async function pollStatus() {
 
 async function startJob(path, body) {
   $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
-  toast(path === "/api/run" ? t("toast_run") : path === "/api/undo-plan" ? t("toast_undo") : path === "/api/retry-ai-edit" ? t("aw_retry_start") : body && body.final ? t("toast_4k") : path === "/api/rerender" || path === "/api/scene-edit" ? t("toast_fast") : t("toast_render"), "info");
   const r = await post(path, body);
+  toast(path === "/api/run" ? t("toast_run") : path === "/api/undo-plan" ? t("toast_undo") : path === "/api/retry-ai-edit" ? t("aw_retry_start") : body && body.final ? t("toast_4k") : path === "/api/rerender" || path === "/api/scene-edit" ? t("toast_fast") : t("toast_render"), "info");
   if (r && r.archived_id) { await resetUiState(); loadProjects(); toast(t("pj_switched"), "info", { ms: 12000 }); }   // another folder: the old project is in the archive now
   lastStatus = "running";
   openStream(0);
@@ -1817,6 +1820,7 @@ async function resetUiState() {
   selTitle = 0; tagsOpen = false; selFrame = null; dsgText = null; dsgMode = null; dsgResults = {};
   clearTimeout($("fresh").t); $("fresh").classList.remove("on");
   await Promise.allSettled([loadOutputs(), loadPlan(), loadClips(), loadKit(), loadReels(false)]);
+  if (plan && modes.some(m => m.id === plan.mode)) { $("mode").value = plan.mode; localStorage.setItem("avs.mode", plan.mode); showModeDesc(); }
   renderPublish(); updateCapBtn();
   await pollStatus();
 }
@@ -1919,7 +1923,7 @@ function renderFinal4k() {
   if (!final4k) { box.style.display = "none"; return; }
   box.style.display = "";
   const f = final4k;
-  $("f4-meta").textContent = t("f4_meta", fmtSize(f.size), `${relTime(f.mtime)} (${new Date(f.mtime * 1000).toLocaleString(locale())})`, f.download_name || f.name);
+  $("f4-meta").textContent = (f.old ? t("f4_old") : "") + t("f4_meta", fmtSize(f.size), `${relTime(f.mtime)} (${new Date(f.mtime * 1000).toLocaleString(locale())})`, f.download_name || f.name);
   const a = $("f4-dl");
   a.href = "/api/download/" + encodeURIComponent(f.name);
   a.setAttribute("download", f.download_name || f.name);
@@ -2688,6 +2692,7 @@ $("nb-tune").addEventListener("click", async () => {
     T = { ...at, ctx: c, start: c.clip_start, end: c.clip_end, ca: null, cb: null,
           overlays: c.overlays.map(o => ({ ...o })),
           effects: [...(c.effects || [])], meme: c.meme_after ? { file: c.meme_after.file, max_sec: Number(c.meme_after.max_sec) || 3 } : null, caption: c.caption ? { ...c.caption } : null };
+    T.saved = tExtras();
     openTune();
     loadMemes();
   } catch (e) { errToast(e); }
@@ -2710,9 +2715,15 @@ function accBadges() {
   set("acc-bd-f", `(${T.caption ? T.caption.text : t("acc_none")})`, !!T.caption);
   set("acc-bd-e", `(${m ? ml : t("acc_none")})`, !!m);
 }
+const tExtras = () => JSON.stringify([T.overlays, [...T.effects].sort(), T.meme, T.caption]);
+const tDirty = () => Math.abs(T.start - T.ctx.clip_start) > 0.001 || Math.abs(T.end - T.ctx.clip_end) > 0.001 || T.ca != null || T.cb != null || tExtras() !== T.saved;
+function leaveTune() {  // closing by hand: unsaved work goes only on the second press
+  if (T && !T.warned && tDirty()) { T.warned = true; toast(t("t_unsaved"), "info"); return; }
+  closeTune();
+}
 function splitState() {
   const b = $("t-split"), v = $("tvideo"), tt = v.currentTime;
-  const dirty = Math.abs(T.start - T.ctx.clip_start) > 0.001 || Math.abs(T.end - T.ctx.clip_end) > 0.001 || (T.ca != null || T.cb != null);
+  const dirty = tDirty();
   const ok = tt >= T.ctx.clip_start + 0.5 && tt <= T.ctx.clip_end - 0.5;
   const mm = `${String(Math.floor(tt / 60)).padStart(2, "0")}:${String(Math.floor(tt % 60)).padStart(2, "0")}`;
   b.textContent = t("split_btn", mm);
@@ -3182,7 +3193,7 @@ async function tSave(renderNow) {
 }
 $("t-save").addEventListener("click", () => tSave(false));
 $("t-apply").addEventListener("click", () => tSave(true));
-$("tclose").addEventListener("click", closeTune);
+$("tclose").addEventListener("click", leaveTune);
 // click the picture = play/pause (same as the ▶/⏸ button)
 $("tvideo").addEventListener("click", () => { if (T) $("t-pp").click(); });
 function updateTStar() {
@@ -3197,11 +3208,11 @@ $("t-star").addEventListener("click", () => {
   updateTStar(); saveStars();
   toast(t(c.starred ? "star_made" : "star_off"), "good");
 });
-$("tune").addEventListener("click", (e) => { if (e.target === $("tune")) closeTune(); });
+$("tune").addEventListener("click", (e) => { if (e.target === $("tune")) leaveTune(); });
 document.addEventListener("keydown", (e) => {
   if (!T || !$("tune").classList.contains("open")) return;
   if ($("modal").classList.contains("open")) return;   // overlay preview open: it handles its own keys
-  if (e.key === "Escape") { closeTune(); return; }
+  if (e.key === "Escape") { leaveTune(); return; }
   if (e.metaKey || e.ctrlKey || e.altKey) return;
   const tag = (e.target.tagName || "").toLowerCase();
   if (tag === "input" || tag === "textarea" || tag === "select") return;
@@ -3367,6 +3378,7 @@ function renderKit() {
   }
   h += "</div>";
   if (!k) { body.innerHTML = h + `<div class="pempty">${esc(t("pub_none"))}</div>`; pubBtnState(); return; }
+  if (k.old) h += `<div class="pwarn">${esc(t("kit_old"))}</div>`;
   if ((k.notes || []).length) h += `<div class="pwarn">${k.notes.map(n => esc(sayNote(n))).join("<br>")}</div>`;
   const hasEn = (k.titles || []).some(x => x.en);
   if (!hasEn) kitLang = "pri";

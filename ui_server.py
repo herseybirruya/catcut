@@ -1244,7 +1244,7 @@ def scene_effect_preview(payload: dict = Body(...)):
     name = f"fx_{int(now * 1000)}.m4a"
     out = PREVIEW_FX_DIR / name
     cmd = [ff, "-y", "-v", "error", "-ss", f"{at:.3f}", "-t", f"{dur:.2f}", "-i", str(src),
-           "-vn", "-af", VOICE_DISTORT, "-c:a", "aac", "-b:a", "128k", str(out)]
+           "-vn", "-af", f"aresample=48000,{VOICE_DISTORT}", "-c:a", "aac", "-b:a", "128k", str(out)]
     try:
         r = subprocess.run(cmd, capture_output=True, encoding="utf-8", errors="replace", timeout=30)
     except subprocess.TimeoutExpired:
@@ -1915,6 +1915,7 @@ def list_outputs():
     if not OUTPUTS_DIR.is_dir():
         return []
     items = []
+    from blocks.publish_kit import final_is_old
     # older versions kept 4K chapters as chapter_XX.mp4 (manifest draft_mode false) until the next render
     final_chapters = _read_or(OUTPUTS_DIR / ".chapter_cache.json", {}).get("draft_mode") is False
     folder = _project_folder()
@@ -1923,7 +1924,7 @@ def list_outputs():
         st = f.stat()
         final = f.name.endswith("_4k.mp4") or (final_chapters and f.name.startswith("chapter_"))
         items.append({"name": f.name, "size": st.st_size, "modified": st.st_mtime, "mtime": int(st.st_mtime),
-                      "final": final, "download_name": f"{slug}_{f.name}" if slug else f.name})
+                      "final": final, "old": f.name == "final_4k.mp4" and final_is_old(OUTPUTS_DIR), "download_name": f"{slug}_{f.name}" if slug else f.name})
     items.sort(key=lambda i: i["modified"], reverse=True)
     return items
 
@@ -2182,7 +2183,8 @@ def get_publish_kit():
         kit = read_json(KIT_FILE)
     except (OSError, json.JSONDecodeError) as e:
         raise HTTPException(500, f"Yayın paketi dosyası okunamadı: {e} / The publish kit file could not be read: {e}")
-    return {"exists": True, **_enrich_kit(kit)}
+    from blocks.publish_kit import kit_is_old
+    return {"exists": True, **_enrich_kit(kit), "old": kit_is_old(WORKSPACE, _read_or(SETTINGS_FILE, {}), kit)}
 
 
 @app.get("/api/captions")
@@ -2366,6 +2368,11 @@ def _is_manual(c):
     return c.get("source") == "manual" or str(c.get("id", "")).startswith("reel_custom_")
 
 
+def _footage(plan_file, a, b):
+    from blocks.publish_kit import build_timeline, footage
+    return footage(build_timeline(_read_dict(plan_file), _read_or(SETTINGS_FILE, {})), a, b)
+
+
 @app.post("/api/reels/custom")
 def add_custom_reel(payload: dict = Body(...)):
     """Body: {start_sec, end_sec, title?}. Adds a manual reel candidate (In/Out marker on the
@@ -2425,7 +2432,7 @@ def add_custom_reel(payload: dict = Body(...)):
         cand = {
             "id": cid, "title": title or " ".join(first.split()[:8]).rstrip(",;:") or f"{fmt_ts(a)}–{fmt_ts(b)}",
             "hook": first, "reason": "", "score": None, "vibe_tags": ["#manuel"],
-            "start_sec": round(a, 2), "end_sec": round(b, 2), "duration_sec": round(dur, 2),
+            "start_sec": round(a, 2), "end_sec": round(b, 2), "footage": _footage(EDIT_PLAN, a, b), "duration_sec": round(dur, 2),
             "start_ts": fmt_ts(a), "end_ts": fmt_ts(b),
             "recommended_framing": "crop", "framing": "crop",
             "transcript_excerpt": text[:320], "source": "manual",
@@ -2527,6 +2534,16 @@ def render_reel_route(payload: dict = Body(...)):
     banner_duration = payload.get("banner_duration", "full")
     if banner_duration not in ("full", "intro"):
         raise HTTPException(400, "banner_duration must be 'full' or 'intro'")
+    old = next((c for c in _read_or(REELS_FILE, {}).get("candidates", []) if c.get("id") == cid), {})
+    if old.get("footage"):  # (missing in lists of older versions)
+        from blocks.publish_kit import same_footage
+        a, b = old["start_sec"], old["end_sec"]
+        if not same_footage(_footage(_shown_plan(), a, b), old["footage"]):  # its place in the video now shows something else
+            raise HTTPException(409, "Bu Reel, videonun henüz renderlanmamış yeni haline göre: önce Değişiklikleri Renderla'ya bas / "
+                                     "This Reel fits the edit that is not rendered yet: press Render Changes first"
+                                if same_footage(_footage(EDIT_PLAN, a, b), old["footage"]) else
+                                "Kurgu değişti, bu Reel'in yerinde artık başka görüntü var: yeniden öneri al ya da kesiti yeniden seç / "
+                                "The edit changed and this Reel's place now shows other footage: get new suggestions or mark the cut again")
     cues = payload.get("custom_cues")
     cand = _save_reel_edits(cid, cues if isinstance(cues, list) else None, banner, framing)
     if not REELS_LOCK.acquire(blocking=False):

@@ -59,7 +59,7 @@ ROOT = Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from blocks.publish_kit import (LANG_NAMES, _display_upper, ai_failure_note, block_cfg, build_timeline, ffprobe_duration, final_is_old,  # noqa: E402
+from blocks.publish_kit import (LANG_NAMES, _display_upper, ai_failure_note, block_cfg, build_timeline, ffprobe_duration, final_is_old, footage,  # noqa: E402
                                 fmt_ts, gemini_json, load_channel_dna, load_inputs,
                                 load_playbook, load_settings, primary_language, sync_notes,
                                 timed_words, timeline_speech)
@@ -770,7 +770,7 @@ def suggest_reels(workspace_dir, settings):
             "hook": opener, "reason": (c.get("reason") or "").strip(),
             "score": c["score"], "vibe_tags": _vibe_tags(c.get("vibe_tags"), c["segs"],
                                                          c["score"], settings),
-            "start_sec": a, "end_sec": b,
+            "start_sec": a, "end_sec": b, "footage": footage(timeline, a, b),
             "duration_sec": round(b - a, 2), "start_ts": fmt_ts(a), "end_ts": fmt_ts(b),
             "recommended_framing": DEFAULT_FRAMING,
             "transcript_excerpt": _excerpt(c["segs"]),

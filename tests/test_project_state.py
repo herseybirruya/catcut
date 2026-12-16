@@ -491,3 +491,62 @@ def test_a_nested_settings_section_cannot_be_replaced_either(proj, monkeypatch):
     monkeypatch.setattr(ui_server, "SETTINGS_FILE", path)
     assert client.post("/api/settings", json={"audio": {"a": "x"}}).status_code == 400
     assert json.loads(path.read_text(encoding="utf-8")) == {"audio": {"a": {"b": 1}}}
+
+
+def _scenes(*spans):
+    ui_server.EDIT_PLAN.write_text(json.dumps({"chapters": [{"chapter_id": 1, "title": "A", "scenes": [
+        {"scene_id": f"s{i}", "clip_id": c, "start": a, "end": b, "role": "a_roll"}
+        for i, (c, a, b) in enumerate(spans)]}]}), encoding="utf-8")
+
+
+def test_a_reel_whose_place_shows_other_footage_is_not_rendered(proj, monkeypatch):
+    from blocks import reels_maker
+    made = []
+    monkeypatch.setattr(reels_maker, "render_reel", lambda *a, **k: made.append(a) or {"ok": False, "error": "stop"})
+    monkeypatch.setattr(reels_maker, "extract_reel_cues", lambda *a, **k: [])
+    monkeypatch.setattr(reels_maker, "clean_reel_window", lambda ws_, a, b, *x, **k: {
+        "start_sec": a, "end_sec": b, "trimmed_lead": 0, "trimmed_tail": 0, "broll_inside": []})
+    shown = ui_server.WORKSPACE / ui_server.RENDERED_PLAN
+    a, b, c = ("a", 0, 10), ("b", 5, 15), ("c", 0, 10)
+    _scenes(a, b, c)
+    shown.write_bytes(ui_server.EDIT_PLAN.read_bytes())
+    cid = client.post("/api/reels/custom", json={"start_sec": 12, "end_sec": 18}).json()["candidate"]["id"]
+
+    def ask():
+        r = client.post("/api/reels/render", json={"candidate_id": cid, "quality": "preview"})
+        return r.status_code, r.json()["detail"]
+    assert ask() == (500, "stop") and made
+    _scenes(b, c)  # edited, not rendered: the video still shows the old edit
+    assert ask() == (500, "stop")
+    shown.write_bytes(ui_server.EDIT_PLAN.read_bytes())
+    made.clear()
+    code, text = ask()
+    assert code == 409 and "Kurgu değişti" in text and not made
+    _scenes(a, b)  # only what comes after the Reel changed
+    shown.write_bytes(ui_server.EDIT_PLAN.read_bytes())
+    assert ask() == (500, "stop")
+
+
+def test_a_kit_says_when_its_chapter_times_are_those_of_an_earlier_edit(proj):
+    from blocks import publish_kit
+    _scenes(("a", 0, 30), ("b", 0, 30))
+    plan = json.loads(ui_server.EDIT_PLAN.read_text(encoding="utf-8"))
+    tl = publish_kit.build_timeline(plan, {})
+    ui_server.KIT_FILE.parent.mkdir(parents=True, exist_ok=True)
+    ui_server.KIT_FILE.write_text(json.dumps({"generated_at": "t", "language": "tr", "video": {
+        "duration_sec": 60, "plan_duration_sec": 60.0}, "chapters_text": publish_kit.chapters_text(
+            publish_kit.youtube_chapters(tl, 60, "tr"))}), encoding="utf-8")
+    old = lambda: client.get("/api/publish-kit").json()["old"]
+    assert old() is False
+    _scenes(("a", 0, 30))
+    assert old() is True
+
+
+def test_a_4k_video_older_than_the_draft_is_marked(proj):
+    k4, draft = ui_server.OUTPUTS_DIR / "final_4k.mp4", ui_server.OUTPUTS_DIR / "final_draft.mp4"
+    k4.write_bytes(b"4k")
+    old = lambda: {f["name"]: f["old"] for f in client.get("/api/outputs").json()}
+    os.utime(draft, (1000, 1000))
+    assert old() == {"final_4k.mp4": False, "final_draft.mp4": False}
+    os.utime(k4, (500, 500))
+    assert old() == {"final_4k.mp4": True, "final_draft.mp4": False}

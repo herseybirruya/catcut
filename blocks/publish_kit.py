@@ -513,6 +513,30 @@ def kit_video(workspace, timeline=None):
 
 
 # ---------------------------------------------------------------- chapters -----------------
+def footage(timeline, a, b):
+    """What [a, b) of the video shows: [[clip, second in the clip, second after a], ...]."""
+    return [[e["clip_id"], round(e["src_start"] + max(a - e["t0"], 0), 2), round(max(e["t0"] - a, 0), 2)]
+            for e in timeline if min(b, e["t1"]) - max(a, e["t0"]) > 0.2]
+
+
+def same_footage(x, y):
+    return len(x) == len(y) and all(
+        p[0] == q[0] and abs(p[1] - q[1]) < 0.2 and abs(p[2] - q[2]) < 0.2 for p, q in zip(x, y))
+
+
+def kit_is_old(workspace, settings, kit):
+    """True when the chapter times of a stored kit do not fit the edit any more."""
+    try:
+        plan = json.loads((Path(workspace) / "edit_plan.json").read_text(encoding="utf-8"))
+        now = youtube_chapters(build_timeline(plan, settings), (kit.get("video") or {}).get("duration_sec"),
+                               kit.get("language") or "en")
+        old_end, end = (kit.get("video") or {}).get("plan_duration_sec"), build_timeline(plan, settings)[-1]["t1"]
+    except (OSError, ValueError, KeyError, IndexError, TypeError, AttributeError):
+        return False
+    return bool(kit.get("generated_at")) and (
+        abs((old_end or end) - end) > 1 or chapters_text(now) != (kit.get("chapters_text") or ""))
+
+
 def youtube_chapters(timeline, duration=None, lang="en"):
     """[{start_sec, timestamp, title, chapter_ids}] - first at 00:00, each >= 10 s."""
     starts = []
