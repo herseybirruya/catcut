@@ -56,3 +56,30 @@ def test_a_non_http_service_on_a_busy_port_is_skipped(monkeypatch):
     monkeypatch.setattr(start, "port_free", lambda port: False)
     monkeypatch.setattr(start.urllib.request, "urlopen", not_http)
     assert start.running_copy(8000, 1) is None
+
+
+@pytest.mark.parametrize("reason", ["no dependencies", "old python"])
+def test_goes_on_with_the_venv_even_when_its_python_is_a_link_to_this_one(monkeypatch, tmp_path, reason):
+    """macOS/Linux: .venv/bin/python is a link to the Python that created it."""
+    ran = []
+
+    def run(*a):
+        ran.append(a[-1])
+        raise SystemExit(0)
+    monkeypatch.setattr(sys, "argv", ["start.py", "--no-browser"])
+    monkeypatch.setattr(start, "ROOT", tmp_path)
+    monkeypatch.setattr(start, "venv_python", lambda: Path(sys.executable))
+    monkeypatch.setattr(start.os, "execv", run)
+    monkeypatch.setattr(start.subprocess, "call", run)
+    if reason == "old python":
+        monkeypatch.setattr(sys, "version_info", (3, 9, 6))
+    else:
+        monkeypatch.setitem(sys.modules, "fastapi", None)
+    with pytest.raises(SystemExit):
+        start.main()
+    assert ran and ran[0][1:] == [str(tmp_path / "start.py"), "--no-browser"]
+    monkeypatch.setattr(sys, "prefix", str(tmp_path / ".venv"))  # already there: no endless loop
+    ran.clear()
+    with pytest.raises(SystemExit) as stop:
+        start.main()
+    assert not ran and ("3.10" if reason == "old python" else "requirements.txt") in str(stop.value)

@@ -131,20 +131,23 @@ def main():
     ap.add_argument("--no-browser", action="store_true", help="don't open a browser tab")
     args = ap.parse_args()
 
-    if sys.version_info < (3, 10):
-        sys.exit(f"CatCut needs Python 3.10+, this is {sys.version.split()[0]}.")
-
+    old = sys.version_info < (3, 10)  # e.g. the python3 macOS comes with
     try:
+        if old:
+            raise ImportError
         import fastapi  # noqa: F401
         import uvicorn
     except ImportError:
         venv = venv_python()
-        if venv and Path(sys.executable).resolve() != venv.resolve():
-            print(f"[start] dependencies not found here, re-launching with {venv}", flush=True)
+        # (not the resolved executables: on macOS/Linux .venv/bin/python is a link to this very Python)
+        if venv and Path(sys.prefix).resolve() != (ROOT / ".venv").resolve():
+            print(f"[start] re-launching with {venv}", flush=True)
             cmd = [str(venv), str(ROOT / "start.py"), *sys.argv[1:]]
             if os.name == "posix":  # replace this process: Ctrl+C / kill reach the server
                 os.execv(cmd[0], cmd)
             sys.exit(subprocess.call(cmd))  # Windows: Ctrl+C reaches the whole console
+        if old:
+            sys.exit(f"CatCut needs Python 3.10+, this is {sys.version.split()[0]}.")
         sys.exit("[start] missing dependencies. Install them with:\n"
                  "    python -m pip install -r requirements.txt")
 
