@@ -110,11 +110,59 @@ def test_clips_too_short_to_use_give_an_empty_plan_not_a_crash():
 
 def test_a_cut_far_over_the_chosen_length_is_said(capsys):
     scenes = lambda minutes: [{"scenes": [{"start": 0, "end": minutes * 60}]}]
-    ai_director._say_if_too_long(scenes(80), ai_director.LENGTH_PROFILES["series"])
+    ai_director._say_if_length_is_off(scenes(80), ai_director.LENGTH_PROFILES["series"])
     assert not capsys.readouterr().out   # 45-70 minutes were asked: near enough
-    ai_director._say_if_too_long(scenes(80) + scenes(84), ai_director.LENGTH_PROFILES["series"])
+    ai_director._say_if_length_is_off(scenes(80) + scenes(84), ai_director.LENGTH_PROFILES["series"])
     assert capsys.readouterr().out == ("[ai_director] NOTICE: the cut is 164 min, you chose 45-70 min. "
-                                       "To shorten it, type it into the edit box\n")
+                                       "To shorten it, remove scenes or choose a shorter length\n")
+
+
+def test_a_cut_far_under_the_chosen_length_is_said_unless_the_footage_is_that_short(capsys):
+    scenes, prof = [{"scenes": [{"start": 0, "end": 17 * 60}]}], ai_director.LENGTH_PROFILES["series"]
+    ai_director._say_if_length_is_off(scenes, prof, 20, 15)
+    assert not capsys.readouterr().out
+    ai_director._say_if_length_is_off(scenes, prof, 120, 18)
+    assert capsys.readouterr().out == ("[ai_director] NOTICE: the cut is 17 min, you chose 45-70 min. "
+                                       "About 18 min of usable speech was found in the footage\n")
+
+
+def test_hours_of_footage_with_little_talk_is_not_too_much():
+    prof = ai_director.LENGTH_PROFILES["series"]
+    rules = " ".join(ai_director._pacing_rules("series", 20, prof, 120, 45))
+    assert "TOO MUCH" not in rules and "meaningful" in rules
+    assert "TOO MUCH" in " ".join(ai_director._pacing_rules("series", 20, prof, 240, 200))
+
+
+def _talk(*clips):
+    """Index and speech of talking clips: 10 s thoughts, 2 s apart, (clip id, minutes) in filming order."""
+    speech = {c: [{"start": t, "end": t + 10, "text": "x"} for t in range(0, int(m * 60) - 10, 12)] for c, m in clips}
+    return {"clips": {c: {"path": f"/v/{i}.mp4", "duration": m * 60, "tags": []}
+                      for i, (c, m) in enumerate(clips)}}, speech
+
+
+def _scene(cid, a, b, role="a_roll"):
+    return {"scene_id": "", "clip_id": cid, "start": a, "end": b, "role": role, "tags": []}
+
+
+def test_conversations_the_ai_skipped_fill_the_chosen_length_in_filming_order():
+    index, speech = _talk(("a", 5), ("b", 10), ("c", 4), ("d", 5))
+    chapters = [{"title": "A", "scenes": [_scene("a", 0, 10)]}, {"title": "D", "scenes": [_scene("d", 0, 10)]}]
+    added = ai_director._add_skipped_talk(chapters, index, speech, 11 * 60)
+    total = sum(ai_director._secs(ch["scenes"], "a_roll") for ch in chapters)
+    assert added and 11 * 60 <= total < 11.5 * 60
+    assert list(dict.fromkeys(s["clip_id"] for ch in chapters for s in ch["scenes"])) == ["a", "b", "c", "d"]
+    spans = [(s["clip_id"], s["start"], s["end"]) for ch in chapters for s in ch["scenes"]]
+    assert spans == sorted(spans) and all(p[0] != n[0] or p[2] <= n[1] for p, n in zip(spans, spans[1:]))
+    assert ai_director._add_skipped_talk(chapters, index, speech, 5 * 60) == 0.0   # long enough: untouched
+
+
+def test_a_chapter_grown_far_too_long_is_split_where_another_clip_starts():
+    chapters = [{"title": "A", "scenes": [_scene("a", 0, 300)]},
+                {"title": "B", "scenes": [_scene("b", 0, 600), _scene("b", 620, 1300), _scene("c", 0, 1200)]}]
+    ai_director._split_long_chapters(chapters, 3, 25 * 60)
+    assert [(c["chapter_id"], c["title"], len(c["scenes"])) for c in chapters] == [(1, "A", 1), (2, "B", 2), (3, "B (2)", 1)]
+    ai_director._split_long_chapters(chapters, 3, 60)   # never more chapters than allowed
+    assert len(chapters) == 3
 
 
 @pytest.mark.parametrize("length", ["long", "series"])
@@ -124,3 +172,17 @@ def test_the_ai_is_told_to_choose_when_there_is_far_more_footage_than_asked_for(
     assert "TOO MUCH" not in rules(prof["total"][1]) and "meaningful" in rules(prof["total"][1])
     crowded = rules(240)   # "keep all speech" and "45-70 minutes" cannot both be followed
     assert f"stay under {prof['total'][1]} minutes" in crowded and "meaningful" not in crowded
+
+
+def test_a_retry_without_an_answer_keeps_the_ai_edit(tmp_path, monkeypatch):
+    def no_ai(settings):
+        raise RuntimeError("503 UNAVAILABLE")
+    monkeypatch.setattr(providers, "get_provider", no_ai)
+    plan, settings = tmp_path / "edit_plan.json", {"ai_director": {"keep_ai_plan": True}}
+    plan.write_text('{"source": "ai", "chapters": []}', encoding="utf-8")
+    with pytest.raises(RuntimeError, match="the edit you have is kept: .*503"):
+        ai_director.run(settings, RIDE, tmp_path, tmp_path, _index(20, 60))
+    assert json.loads(plan.read_text(encoding="utf-8")) == {"source": "ai", "chapters": []}
+    plan.write_text('{"source": "fallback", "chapters": []}', encoding="utf-8")   # nothing better to keep
+    ai_director.run(settings, RIDE, tmp_path, tmp_path, _index(20, 60))
+    assert json.loads(plan.read_text(encoding="utf-8"))["chapters"]

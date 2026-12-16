@@ -164,6 +164,7 @@ def test_retry_ai_tags_the_clips_first(tmp_path, monkeypatch):
     r = TestClient(ui_server.app).post("/api/retry-ai-edit", json={"mode": "peaceful_ride"})
     assert r.status_code == 200, r.text
     assert started[0][started[0].index("--only") + 1] == "media_tagger,ai_director,renderer"
+    assert "--keep-ai-plan" in started[0]
 
 
 def test_videos_in_hidden_folders_are_not_footage(tmp_path):

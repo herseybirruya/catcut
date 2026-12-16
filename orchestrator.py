@@ -86,6 +86,8 @@ def main():
     ap.add_argument("--input", help="folder with raw videos (optional with --only)")
     ap.add_argument("--only", help="comma-separated blocks to re-run on the cached "
                                    "media_index.json, e.g. ai_director,renderer")
+    ap.add_argument("--keep-ai-plan", action="store_true",
+                    help="stop instead of replacing an AI edit with the plain one when the AI does not answer")
     args = ap.parse_args()
 
     sys.path.insert(0, str(ROOT))
@@ -100,6 +102,8 @@ def main():
         sys.exit(f"[orchestrator] input folder not found: {input_dir}")
 
     settings, mode = load_json(ROOT / "settings.json"), load_json(mode_file)
+    if args.keep_ai_plan:
+        settings.setdefault("ai_director", {})["keep_ai_plan"] = True
     if only:
         return run_only(only, settings, mode, input_dir)
     index_path, index = init_index()

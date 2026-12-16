@@ -52,6 +52,7 @@ import math
 import os
 import re
 import subprocess
+import time
 from collections import Counter
 from pathlib import Path
 
@@ -438,12 +439,16 @@ def _target_seconds(footage_s, single, chapter_min, prof):
     return chapter_min * 60
 
 
-def _say_if_too_long(chapters, prof):
-    """The AI does not always keep to the length: say it before a long video is watched or rendered in 4K."""
+def _say_if_length_is_off(chapters, prof, footage_min=0.0, talk_min=None):
+    """Say a cut far from the chosen length before it is watched or rendered in 4K. Footage shorter
+    than the chosen length needs no explanation; footage with little speech in it does."""
     (lo, hi), minutes = prof["total"], sum(_secs(ch["scenes"]) for ch in chapters) / 60
+    said = f"[ai_director] NOTICE: the cut is {minutes:.0f} min, you chose {lo}-{hi} min. "
     if minutes > hi * 1.2:
-        print(f"[ai_director] NOTICE: the cut is {minutes:.0f} min, you chose {lo}-{hi} min. "
-              f"To shorten it, type it into the edit box")
+        print(said + "To shorten it, remove scenes or choose a shorter length")
+    elif minutes < lo * 0.8 and footage_min >= lo:
+        print(said + (f"About {talk_min:.0f} min of usable speech was found in the footage"
+                      if talk_min is not None else "There was not enough usable footage"))
 
 
 def _merge_episodes(chapters, max_n):
@@ -461,10 +466,12 @@ def _merge_episodes(chapters, max_n):
     return merged
 
 
-def _pacing_rules(length, chapter_min, prof, footage_min):
+def _pacing_rules(length, chapter_min, prof, footage_min, talk_min=None):
     """Profile-specific PACING / runtime rules sent to the AI (target_chapter_minutes is a
     ceiling only for "short"; longer profiles treat it as a goal and protect whole
-    conversations so hours of footage are never squeezed into a ~10 minute cut)."""
+    conversations so hours of footage are never squeezed into a ~10 minute cut). talk_min: minutes
+    of usable speech when speech carries the video; what is left over is judged by it, because two
+    hours of filming can hold 45 minutes of talk."""
     lo, hi = prof["total"]
     c_lo, c_hi = prof["chapter"]
     no_pad = ("Never pad with filler, dead air or repeated takes: if the footage holds less "
@@ -487,7 +494,7 @@ def _pacing_rules(length, chapter_min, prof, footage_min):
                  "and explanations from setup to punchline, including natural back-and-forth, "
                  "short pauses and reactions. Only cut true dead air, repeated takes, false starts "
                  "and clearly off-topic chatter; never trim a conversation down to its highlights.")
-    much = footage_min > hi * 1.5
+    much = (footage_min if talk_min is None else talk_min) > hi * 1.5
     select = (f"TOO MUCH FOOTAGE FOR THE LENGTH: {footage_min:.0f} min were filmed. Choose: stay under {hi} "
               "minutes in total, keep the best conversations and stories whole and leave weaker "
               "topics out completely instead of shortening everything. ")
@@ -750,6 +757,65 @@ def _speech_topup(chapters, index, speech, goal_s):
                     break
                 _add_a_roll(ch, cid, a, b, index, "speech top-up")
                 need -= b - a
+
+
+def _add_skipped_talk(chapters, index, speech, goal_s):
+    """Still shorter than chosen: add talk the AI left out until the spoken content reaches goal_s.
+    Whole unused clips go first (most talk first), then the rest of the used ones; everything lands
+    at its place in recording order. Returns the seconds added."""
+    need = goal_s - sum(_secs(ch["scenes"], "a_roll") for ch in chapters)
+    if need <= 0 or not chapters:
+        return 0.0
+    order, used = {cid: i for i, cid in enumerate(_recorded(index))}, _used(chapters)
+    talks = {s["clip_id"] for ch in chapters for s in ch["scenes"] if s["role"] == "a_roll"}
+    free = {}
+    for cid, segs in speech.items():
+        left = [g for g in segs if not any(g["start"] < e and g["end"] > b for b, e in used.get(cid, []))]
+        free[cid] = [(a, b) for a, b in _blocks(left, used.get(cid, [])) if b - a >= MIN_BLOCK_S]
+    total = lambda cid: sum(b - a for a, b in free[cid])
+    added = 0.0
+    for cid in sorted((c for c in free if free[c]), key=lambda c: (c in talks, -total(c))):
+        if cid in talks:
+            ch = next(c for c in chapters if any(s["clip_id"] == cid and s["role"] == "a_roll" for s in c["scenes"]))
+        else:
+            ch = chapters[0]   # the last chapter that talks about something filmed earlier
+            for c in chapters:
+                if any(s["role"] == "a_roll" and order[s["clip_id"]] < order[cid] for s in c["scenes"]):
+                    ch = c
+            scenes, first = ch["scenes"], True
+            earlier = [i for i, s in enumerate(scenes) if s["role"] == "a_roll" and order[s["clip_id"]] < order[cid]]
+            spoken = [i for i, s in enumerate(scenes) if s["role"] == "a_roll"]
+            pos = earlier[-1] + 1 if earlier else spoken[0] if spoken else len(scenes)
+        for a, b in free[cid]:
+            if added >= need:
+                return added
+            if cid not in talks and first:
+                first = False
+                scenes.insert(pos, {"scene_id": "", "clip_id": cid, "start": round(a, 2), "end": round(b, 2),
+                                    "role": "a_roll", "tags": index["clips"][cid].get("tags", []),
+                                    "reason": "skipped talk"})
+            else:
+                _add_a_roll(ch, cid, a, b, index, "skipped talk")
+            added += b - a
+    return added
+
+
+def _split_long_chapters(chapters, max_n, max_s):
+    """A chapter far over its longest length is cut in two where a new clip starts talking,
+    nearest its middle (only as many times as max_n chapters allow)."""
+    while chapters and len(chapters) < max_n:
+        k = max(range(len(chapters)), key=lambda i: _secs(chapters[i]["scenes"]))
+        scenes, half = chapters[k]["scenes"], _secs(chapters[k]["scenes"]) / 2
+        talk = [i for i, s in enumerate(scenes) if s["role"] == "a_roll"]
+        cuts = [b for a, b in zip(talk, talk[1:]) if scenes[a]["clip_id"] != scenes[b]["clip_id"]]
+        if half * 2 <= max_s * 1.2 or not cuts:
+            break
+        at = min(cuts, key=lambda i: abs(_secs(scenes[:i]) - half))
+        title = chapters[k].get("title") or ""
+        chapters.insert(k + 1, {**chapters[k], "title": f"{title} (2)" if title else title, "scenes": scenes[at:]})
+        chapters[k]["scenes"] = scenes[:at]
+    for n, ch in enumerate(chapters, 1):
+        ch["chapter_id"] = n
 
 
 def _insert_broll(scenes, sc, cap):
@@ -2079,7 +2145,8 @@ def run(settings, mode, input_dir, workspace, index):
                   f"with music, ONLY as a {COLD_OPEN_S - 3:g}-{COLD_OPEN_S:g}s cold open at the "
                   "very start, at the start of a chapter (genuine topic/location shift) or as "
                   "the outro - never randomly mid-story."]
-    rules += _pacing_rules(length, chapter_min, prof, usable_min)
+    talk_min = sum(g["end"] - g["start"] for segs in speech.values() for g in segs) / 60 if vlog else None
+    rules += _pacing_rules(length, chapter_min, prof, usable_min, talk_min)
     rules += [f"Prefer B-roll cutaways of {cfg['min_broll_duration_sec']:g}-5s (never shorter "
               f"than {cfg['min_broll_duration_sec']:g}s, no scene shorter than "
               f"{cfg['min_scene_duration_sec']:g}s); spoken passages should skip pauses longer "
@@ -2178,6 +2245,13 @@ def run(settings, mode, input_dir, workspace, index):
         print(f"[ai_director] WARNING: {fallback_reason}; using deterministic fallback")
         chapters = _clean(fallback(), index, cfg, speech, use_speech, single, has_intro)
         source = "fallback"
+    if source != "ai" and settings.get("ai_director", {}).get("keep_ai_plan"):
+        try:  # a retry that got no answer must not replace an AI edit with the plain one
+            had = json.loads((Path(workspace) / "edit_plan.json").read_text(encoding="utf-8")).get("source")
+        except (OSError, ValueError, AttributeError):
+            had = None
+        if had == "ai":
+            raise RuntimeError(f"[ai_director] The AI did not answer, the edit you have is kept: {fallback_reason}")
     if episodes and not single:
         merged = _merge_episodes(chapters, episodes[1])
         if merged:
@@ -2186,6 +2260,11 @@ def run(settings, mode, input_dir, workspace, index):
     vlog_cfg = {"ratio": cfg["min_speech_ratio"], "cap": cfg["max_consecutive_broll_sec"]}
     if vlog:
         _speech_topup(chapters, index, speech, split_s)
+        if length != "short" and not single:  # "short" asks for a dense cut, never for more
+            added = _add_skipped_talk(chapters, index, speech, total_lo * 60)
+            if added:
+                print(f"[ai_director] {added / 60:.1f} min of skipped talk added to reach {total_lo} min")
+                _split_long_chapters(chapters, episodes[1] if episodes else n_chapters, prof["chapter"][1] * 60)
     if vlog or source == "ai":  # without speech the fallback already is full length, in order
         _fill(chapters, index, cfg, speech, target_s, preferred, vlog_cfg if vlog else None)
     outro = _outro(chapters, index, speech, cfg, preferred)
@@ -2283,6 +2362,8 @@ def run(settings, mode, input_dir, workspace, index):
         head["fallback_reason"] = fallback_reason or "unknown"
     elif ai_info.get("model"):
         head["ai_model"] = ai_info["model"]
+        head["ai_model_wanted"] = ai_info.get("wanted") or ai_info["model"]  # differs: the backup made it
+    head["planned_at"] = int(time.time())
     plan = validate_edit_plan({**head, "chapters": chapters,
                                "key_shots": key_report, "topic_matches": topic_matches,
                                "narrative": narrative},
@@ -2296,7 +2377,7 @@ def run(settings, mode, input_dir, workspace, index):
     tmp = plan_path.with_suffix(".json.tmp")  # atomic: a kill mid-write never leaves half a plan
     tmp.write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, plan_path)
-    _say_if_too_long(plan["chapters"], prof)
+    _say_if_length_is_off(plan["chapters"], prof, usable_min, talk_min)
     for ch in plan["chapters"]:
         print(f"[ai_director] chapter {ch['chapter_id']}: '{ch['title']}' "
               f"{len(ch['scenes'])} scenes, {_secs(ch['scenes']) / 60:.1f} min")
