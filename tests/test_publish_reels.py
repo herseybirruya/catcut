@@ -777,6 +777,24 @@ def test_a_paid_design_is_safe_when_the_new_one_cannot_be_written(ws, monkeypatc
     assert [p.read_bytes() for p in (th / "archive").rglob("*.jpg")] == [b"paid AI design"]
 
 
+def test_a_paid_design_survives_a_new_one_that_breaks_while_it_is_written(ws, monkeypatch):
+    Image = pytest.importorskip("PIL.Image")
+    th = ws / "outputs" / "thumbnails"
+    Image.new("RGB", (320, 180), "red").save(th / "thumb_01.jpg")
+    paid = th / "designed_thumb_01.jpg"
+    paid.write_bytes(b"paid AI design")
+    (ws / "outputs" / "publish_kit.json").write_text(json.dumps({"designed_thumbnails": [
+        {"name": paid.name, "mode_used": "ai_design"}]}), encoding="utf-8")
+
+    def disk_full(settings, cfg, src, dst, *a):
+        dst.write_bytes(b"")
+        raise OSError("No space left on device")
+    monkeypatch.setattr(publish_kit, "_ai_design", disk_full)
+    r = publish_kit.design_thumbnail(ws, "thumb_01.jpg", "x", "ai_design", SETTINGS)
+    assert r["ok"] and paid.read_bytes() == b"paid AI design"
+    assert not list((th / "archive").rglob("*.jpg"))
+
+
 def test_a_rewritten_description_is_kept_but_never_written_over_a_newer_kit(ws, monkeypatch):
     import ui_server
     from fastapi.testclient import TestClient

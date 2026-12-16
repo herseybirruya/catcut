@@ -33,6 +33,7 @@ blocks/reels_maker.py.
 """
 import json
 import math
+import os
 import re
 import shutil
 import subprocess
@@ -1117,8 +1118,8 @@ def design_thumbnail(workspace_dir, frame_filename, overlay_text, mode=None, set
     from PIL import Image
     with Image.open(dst) as im:
         w, h = im.size
-    if keep and paid != dst.name:  # the paid design was not replaced: no copy needed
-        keep.unlink()
+    if keep and paid != dst.name:  # not replaced: back in place, a write that broke off may have damaged it
+        os.replace(keep, thumbs / paid)
         if not any(keep.parent.iterdir()):
             keep.parent.rmdir()
     entry = {"path": str(dst), "name": dst.name, "source_frame": name, "overlay_text": text,
