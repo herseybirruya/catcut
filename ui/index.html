@@ -385,6 +385,12 @@
   .card.slim { padding-top: 10px; padding-bottom: 10px; }
   .card.slim details.fold > summary { font-size: .85rem; color: var(--ink); }
   .ks-bar { margin-top: 10px; display: flex; gap: 8px; }
+  .projs { display: flex; flex-direction: column; gap: 8px; max-height: 320px; overflow-y: auto; margin-top: 12px; }
+  .proj { display: flex; align-items: center; gap: 12px; padding: 8px 12px; border: 1px solid var(--line); border-radius: 12px; }
+  .proj div { flex: 1; min-width: 0; }
+  .proj b { display: block; font-size: .875rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .proj small { color: var(--muted); font-size: .75rem; }
+  .proj button { flex: none; padding: 6px 14px; font-size: .8rem; }
   .ks-bar .ghost { font-size: .78rem; padding: 4px 12px; }
   .row .qnote { flex-basis: 100%; font-size: .72rem; color: var(--muted); margin-top: -4px; }
   .row.wrapn { flex-wrap: wrap; }
@@ -559,6 +565,14 @@
       <div class="keynote" data-i="keynote"></div>
       <div class="ks-bar"><button type="button" class="ghost" id="ks-browse"></button></div>
       <div class="clip-list" id="clips"></div>
+    </details>
+  </section>
+
+  <!-- 1c. Earlier projects (slim, collapsed; shown only when the archive has one) -->
+  <section class="card slim" id="projects-card" style="display:none">
+    <details class="fold">
+      <summary><svg class="i"><use href="#i-chev"/></svg><span id="projs-sum"></span></summary>
+      <div class="projs" id="projs"></div>
     </details>
   </section>
 
@@ -804,8 +818,18 @@ const L = {
   np_confirm: ["Yeni projeye geçilsin mi?\n\nHiçbir şey silinmez.\nArşive taşınacak: taslak/final videolar, kapaklar, Reels ve plan dosyaları (workspace/archive/).\nYerinde kalacak: proxy'ler, AI etiketleri ve transkriptler (aynı klasöre dönersen yeniden üretilmez), ham videoların, ayarların.",
     "Start a new project?\n\nNothing is deleted.\nMoved to the archive: draft/final videos, thumbnails, Reels and plan files (workspace/archive/).\nKept in place: proxies, AI tags and transcripts (not rebuilt if you return to the same folder), your raw videos, your settings."],
   np_working: ["Arşivleniyor…", "Archiving…"], np_cancel: ["Yeni proje iptal edildi — hiçbir şey silinmedi", "New project cancelled — nothing was deleted"],
-  np_done: ["🧹 Eski proje arşive taşındı ({0} dosya, {1}): {2}. Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Previous project archived ({0} files, {1}): {2}. Pick the new folder and hit Generate Draft."],
+  np_done: ["🧹 Eski proje “Önceki projeler”e taşındı ({0} dosya, {1}). Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 The previous project is now under “Earlier projects” ({0} files, {1}). Pick the new folder and hit Generate Draft."],
   np_done_empty: ["🧹 Temiz sayfa hazır (arşivlenecek bir şey yoktu). Yeni klasörü seçip Taslak Oluştur'a bas.", "🧹 Clean slate ready (nothing to archive). Pick the new folder and hit Generate Draft."],
+  pj_sum: ["📁 Önceki projeler ({0})", "📁 Earlier projects ({0})"], pj_open: ["Aç", "Open"], pj_opening: ["Açılıyor…", "Opening…"],
+  pj_min: ["{0} dk", "{0} min"], pj_open_t: ["Bu projeyi kaldığı yerden aç", "Open this project where you left it"],
+  pj_confirm: ["“{0}” açılsın mı?\n\nEkrandaki proje silinmez, önceki projeler arasına taşınır.", "Open “{0}”?\n\nThe project on screen is not deleted, it moves to the earlier projects."],
+  pj_marks: ["\n\nRenderlanmamış işaretlerin ({0}) kaybolur.", "\n\nYour marks that are not rendered yet ({0}) will be lost."],
+  pj_cancel: ["Vazgeçildi, hiçbir şey değişmedi", "Cancelled, nothing changed"],
+  pj_opened: ["“{0}” açıldı, kaldığın yerden devam edebilirsin.", "“{0}” is open, carry on where you left off."],
+  pj_render: ["Video kurgudan eski olabilir; gerekirse yeniden render al.", "The video may be older than the edit; render again if needed."],
+  pj_switched: ["Yeni klasör, yeni proje: öncekini “Önceki projeler”e taşıdım, oradan geri açabilirsin.", "New folder, new project: the previous one is under “Earlier projects”, reopen it any time."],
+  pj_miss_src: ["Ham dosyası bulunamayan {0} klip var; taslak çalışır, 4K için dosyaları eski yerine koy: {1}", "{0} clip(s) have no original file; drafts work, for 4K put the files back: {1}"],
+  pj_miss_all: ["Dosyası bulunamayan {0} klip var, sahneleri render edilemez: {1}", "{0} clip(s) have no file at all, their scenes cannot be rendered: {1}"],
   np_fail: ["Yeni proje başlatılamadı: ", "Could not start a new project: "],
   folder_needed: ["Önce ham videoların olduğu klasörü seç.", "Pick the folder with your raw videos first."],
   final_pending: ["Çıkarmak için işaretlediğin {0} sahne henüz işlenmedi. 4K Final onları videoda bırakırdı: önce \"Değişiklikleri Renderla\" ile taslağı güncelle, sonra 4K al.", "{0} scene(s) marked for removal are not applied yet. 4K Final would keep them in the video: update the draft with \"Render changes\" first, then run 4K."],
@@ -1302,7 +1326,7 @@ async function loadCache() {
     b.onclick = async () => {
       if (!confirm(t("cache_" + kind + "_q", c.files, fmtSize(c.bytes)))) { toast(t("cache_cancel"), "info"); return; }
       b.disabled = true;
-      try { const r = await post("/api/cache/clear", { what: kind }); toast(t("cache_done", r.removed_files, fmtSize(r.freed_bytes || 0)), true, { ms: 8000 }); }
+      try { const r = await post("/api/cache/clear", { what: kind }); loadProjects(); toast(t("cache_done", r.removed_files, fmtSize(r.freed_bytes || 0)), true, { ms: 8000 }); }
       catch (e) { errToast(e); }
       loadCache();
     };
@@ -1499,7 +1523,8 @@ async function pollStatus() {
 async function startJob(path, body) {
   $("log").innerHTML = ""; $("last-line").textContent = ""; logCursor = 0;
   toast(path === "/api/undo-plan" ? t("toast_undo") : path === "/api/retry-ai-edit" ? t("aw_retry_start") : body && body.final ? t("toast_4k") : path === "/api/rerender" || path === "/api/scene-edit" ? t("toast_fast") : t("toast_render"), "info");
-  await post(path, body);
+  const r = await post(path, body);
+  if (r && r.archived_id) { await resetUiState(); loadProjects(); toast(t("pj_switched"), "info", { ms: 12000 }); }   // another folder: the old project is in the archive now
   lastStatus = "running";
   openStream(0);
   pollStatus();   // raw log stays collapsed; users can open it via ">_ Log"
@@ -1518,8 +1543,41 @@ function npBtnState() {
   const b = $("new-proj-btn");
   b.disabled = npBusy || running;
   b.title = running ? t("np_busy_t") : t("np_t");
-  b.firstElementChild.textContent = npBusy ? t("np_working") : t("np_btn");
+  b.firstElementChild.textContent = npBusy && !pjBusy ? t("np_working") : t("np_btn");
+  if (projsOff !== (npBusy || running)) renderProjects();   // not on every status poll
 }
+// ---- earlier projects (workspace/archive) -------------------------------
+let projs = [], projsOff = false, pjBusy = null;
+async function loadProjects() {
+  try { projs = (await api("/api/projects")).projects; } catch { projs = []; }
+  renderProjects();
+}
+function renderProjects() {
+  $("projects-card").style.display = projs.length ? "" : "none";
+  $("projs-sum").textContent = t("pj_sum", projs.length);
+  const off = projsOff = npBusy || !!(lastSt && lastSt.status === "running");
+  $("projs").innerHTML = projs.map(p => `<div class="proj">
+    <div><b title="${esc(p.input_folder || "")}">${esc(p.name)}</b>
+      <small>${esc([new Date(p.archived_at * 1000).toLocaleDateString(locale()), p.duration ? t("pj_min", Math.max(1, Math.round(p.duration / 60))) : ""].filter(Boolean).join(" · "))}</small></div>
+    <button type="button" class="ghost" data-id="${esc(p.id)}" title="${esc(t(off ? "np_busy_t" : "pj_open_t"))}" ${off ? "disabled" : ""}>${esc(t(pjBusy === p.id ? "pj_opening" : "pj_open"))}</button></div>`).join("");
+}
+$("projs").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-id]"), p = b && projs.find(x => x.id === b.dataset.id); if (!p || npBusy) return;
+  const n = pendingCount();
+  if (plan.chapters.length && !confirm(t("pj_confirm", p.name) + (n ? t("pj_marks", n) : ""))) { toast(t("pj_cancel"), "info"); return; }
+  npBusy = true; pjBusy = p.id; npBtnState();
+  try {
+    const r = await post("/api/projects/open", { id: p.id });
+    if (r.input_folder) { $("folder").value = r.input_folder; localStorage.setItem("avs.folder", r.input_folder); }
+    await resetUiState();
+    toast(t("pj_opened", r.name) + (r.needs_render ? " " + t("pj_render") : ""), true, { ms: 9000 });
+    const names = (l) => [...new Set(l.map(c => c.name))].slice(0, 4).join(", ");
+    const gone = r.missing_clips.filter(c => !c.source && !c.proxy), raw = r.missing_clips.filter(c => !c.source && c.proxy);
+    if (gone.length) toast(t("pj_miss_all", gone.length, names(gone)), false, { ms: 15000 });
+    if (raw.length) toast(t("pj_miss_src", raw.length, names(raw)), "info", { ms: 15000 });
+  } catch (err) { errToast(err); }
+  finally { npBusy = false; pjBusy = null; npBtnState(); loadProjects(); }
+});
 async function resetUiState() {
   if (T) closeTune();
   if (es) { es.close(); es = null; }
@@ -1551,8 +1609,8 @@ $("new-proj-btn").addEventListener("click", async () => {
   npBusy = true; npBtnState();
   try {
     const r = await post("/api/project/reset", { input_folder: $("folder").value.trim() });
-    await resetUiState();
-    toast(r.archived_to ? t("np_done", r.archived_files, fmtSize(r.archived_bytes || 0), r.archived_to) : t("np_done_empty"), true, { ms: 10000 });
+    await resetUiState(); loadProjects();
+    toast(r.archived_to ? t("np_done", r.archived_files, fmtSize(r.archived_bytes || 0)) : t("np_done_empty"), true, { ms: 10000 });
     const f = $("folder"); f.focus(); f.select();
   } catch (e) { toast(t("np_fail") + ((e && e.message) || e), false, { ms: 10000 }); }
   finally { npBusy = false; npBtnState(); }
@@ -3053,7 +3111,7 @@ document.addEventListener("keydown", (e) => { if (e.key === "Escape") $("imodal"
 function refreshLang() {
   applyStatic();
   renderModeOptions(); showModeDesc();
-  loadSettings(); renderKeyStatus(); renderScenes(); renderClips(); renderPills(); renderFinal4k(); applyState(); updateNow(); renderPublish();
+  loadSettings(); renderKeyStatus(); renderScenes(); renderClips(); renderPills(); renderFinal4k(); applyState(); updateNow(); renderPublish(); renderProjects();
   if (lastSt) renderStatus(lastSt); else { $("badge").textContent = t("st_idle"); $("run-label").textContent = t("gen"); renderProgress({ status: "idle" }); }
   if (outputs.length) showVideo(); else showVideo();
   npBtnState();
@@ -3071,7 +3129,7 @@ document.querySelectorAll("#fs-seg button").forEach(b => b.addEventListener("cli
   $("folder").value = localStorage.getItem("avs.folder") || "";
   applyStatic(); $("run-label").textContent = t("gen"); $("badge").textContent = t("st_idle"); renderProgress({ status: "idle" });
   await Promise.allSettled([loadModes(), loadSettings(), loadOutputs(), loadPlan(), loadClips(), loadKeyStatus(), loadKit(), loadReels()]);
-  renderPublish(); updateCapBtn(); npBtnState();
+  renderPublish(); updateCapBtn(); npBtnState(); loadProjects();
   // Attach to an already-running/finished run (e.g. after page reload).
   try {
     const st = await api("/api/status");

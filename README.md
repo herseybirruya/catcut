@@ -209,6 +209,8 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
   them in filming order (not for "Short").
 - **Faster on a Mac:** the Mac's video chip also reads the originals while the small copies are made. Windows
   and Linux work as before.
+- **Earlier projects:** New Project moves the old one to a list under the settings; **Open** brings it back with
+  its edit and videos.
 - **Music credits:** the YouTube description in the publish kit ends with the songs that play in the video.
 - **iPhone HDR footage:** HLG and PQ clips are converted to standard colours, so they do not look
   washed out next to the other clips.
