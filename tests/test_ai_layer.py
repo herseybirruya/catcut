@@ -197,3 +197,17 @@ def test_tagger_without_key_does_not_stop_the_run(tmp_path, monkeypatch, capsys)
     assert media_tagger.run({}, {}, tmp_path, tmp_path, index) is index
     assert "visual_summary" not in index["clips"]["a"]   # still untagged: a later run with a key tags it
     assert "GEMINI_API_KEY missing" in capsys.readouterr().out
+
+
+def test_an_answer_that_never_comes_is_waited_for_twice_not_five_times(provider):
+    class ReadTimeout(Exception):
+        pass
+    for error, calls in ((ReadTimeout("timed out"), 2), (ConnectionError("reset"), 5)):
+        seen = []
+
+        def fn(client):
+            seen.append(1)
+            raise error
+        with pytest.raises(type(error)):
+            provider._call_transient(fn, None, "m")
+        assert len(seen) == calls

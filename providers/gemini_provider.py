@@ -237,7 +237,9 @@ class GeminiProvider(BaseProvider):
             try:
                 return fn(client)
             except Exception as e:
-                if attempt >= retries or not _is_transient(e):
+                # no answer within REQUEST_TIMEOUT_S: five such waits would be most of an hour
+                last = min(retries, 1) if "ReadTimeout" in type(e).__name__ else retries
+                if attempt >= last or not _is_transient(e):
                     raise
                 wait = min(TRANSIENT_MAX_S, TRANSIENT_BASE_S * 2 ** attempt)
                 wait *= random.uniform(0.85, 1.15)
