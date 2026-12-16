@@ -231,14 +231,16 @@ def _hook_banner(text, fallback=""):
 
 
 def fallback_hook_banner(c):
-    """Never-empty 3-6 word banner for a candidate dict (also for older reels_candidates.json
+    """3-6 word banner for a candidate dict (also for older reels_candidates.json
     entries without `hook_banner`): its own hook_banner -> title -> spoken hook (filler words
-    stripped) -> first sentence of the transcript excerpt -> vibe tags -> id."""
+    stripped) -> first sentence of the transcript excerpt -> vibe tags.
+    Empty for a manual cut without speech: its title is only a time range."""
     def first_sentence(t):  # filler openers ("Aynen. Evet ...") dropped before splitting
         t = str(t or "").strip()
         t = " ".join(t.split()[_filler_lead(t):])
         return SENTENCE_GAP.split(t)[0] if t else ""
-    sources = [c.get("hook_banner"), c.get("title"), first_sentence(c.get("hook")),
+    title = "" if re.match(r"\d+(:\d\d)+–", str(c.get("title") or "")) else c.get("title")
+    sources = [c.get("hook_banner"), title, first_sentence(c.get("hook")),
                first_sentence(c.get("ai_hook")), first_sentence(c.get("transcript_excerpt"))]
     partial = ""
     for src in sources:

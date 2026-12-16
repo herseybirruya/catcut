@@ -1052,6 +1052,15 @@ def _ai_design(settings, cfg, src_path, dst_path, overlay_text, lang):
     raise RuntimeError("; ".join(errors) or "no image model available")
 
 
+def _put_back(copy, design):
+    try:
+        os.replace(copy, design)
+        if not any(copy.parent.iterdir()):
+            copy.parent.rmdir()
+    except OSError as e:  # (Windows: the picture is open somewhere) the copy stays in the archive
+        print(f"[publish_kit] WARNING: {design.name} stays in {copy.parent}: {e}")
+
+
 def design_thumbnail(workspace_dir, frame_filename, overlay_text, mode=None, settings=None):
     """Design a YouTube thumbnail from outputs/thumbnails/<frame_filename> ->
     outputs/thumbnails/designed_<stem>.jpg (1920x1080). mode: "ai_design" (Gemini image
@@ -1086,9 +1095,10 @@ def design_thumbnail(workspace_dir, frame_filename, overlay_text, mode=None, set
     keep = None
     try:
         if paid:  # an AI design costs money and never comes out the same again: kept before anything is written
-            keep = thumbs / "archive" / datetime.now().strftime("%Y%m%d-%H%M%S") / paid
-            keep.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copyfile(dst, keep)
+            copy = thumbs / "archive" / datetime.now().strftime("%Y%m%d-%H%M%S") / paid
+            copy.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(dst, copy)
+            keep = copy  # (only a whole copy may go back over the design)
         if requested == "ai_design":
             if not text:
                 raise RuntimeError("no overlay text given")
@@ -1114,14 +1124,14 @@ def design_thumbnail(workspace_dir, frame_filename, overlay_text, mode=None, set
             ImageOps.fit(Image.open(src).convert("RGB"), THUMB_SIZE, Image.LANCZOS) \
                 .save(dst, "JPEG", quality=95)
     except Exception as e:
+        if keep:
+            _put_back(keep, thumbs / paid)
         return {"ok": False, "error": f"thumbnail design failed: {e}", "mode_requested": requested}
     from PIL import Image
     with Image.open(dst) as im:
         w, h = im.size
     if keep and paid != dst.name:  # not replaced: back in place, a write that broke off may have damaged it
-        os.replace(keep, thumbs / paid)
-        if not any(keep.parent.iterdir()):
-            keep.parent.rmdir()
+        _put_back(keep, thumbs / paid)
     entry = {"path": str(dst), "name": dst.name, "source_frame": name, "overlay_text": text,
              "mode_requested": requested, "mode_used": used, "model": model, "font": font,
              "width": w, "height": h,

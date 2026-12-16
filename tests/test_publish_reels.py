@@ -520,6 +520,7 @@ def test_captions_endpoint_names_the_file_and_tells_when_the_edit_is_newer(ws, m
 
 def test_a_cut_without_speech_gets_no_made_up_title():
     c = {"id": "reel_custom_01", "title": "", "hook": "", "vibe_tags": []}
+    assert reels_maker.fallback_hook_banner({**c, "title": "1:00:05–1:00:20"}) == ""
     assert reels_maker.fallback_hook_banner(c) == ""  # it is burned into the video: never "Reel Custom 01"
 
 
@@ -780,7 +781,14 @@ def test_a_paid_design_is_safe_when_the_new_one_cannot_be_written(ws, monkeypatc
         raise OSError("No space left on device")
     monkeypatch.setattr(publish_kit, "style_thumbnail_local", disk_full)
     assert not publish_kit.design_thumbnail(ws, "thumb_01.jpg", "x", "local_styled", SETTINGS)["ok"]
-    assert [p.read_bytes() for p in (th / "archive").rglob("*.jpg")] == [b"paid AI design"]
+    assert paid.read_bytes() == b"paid AI design" and not list((th / "archive").rglob("*.jpg"))
+
+    def half(a, b):
+        b.write_bytes(b"pa")
+        raise OSError("No space left on device")
+    monkeypatch.setattr(publish_kit.shutil, "copyfile", half)
+    assert not publish_kit.design_thumbnail(ws, "thumb_01.jpg", "x", "local_styled", SETTINGS)["ok"]
+    assert paid.read_bytes() == b"paid AI design"  # a half copy never goes back over it
 
 
 def test_a_paid_design_survives_a_new_one_that_breaks_while_it_is_written(ws, monkeypatch):
