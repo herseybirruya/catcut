@@ -92,9 +92,19 @@ choose, so the folder decides how good the story is. The free AI model does clea
 
 More on filming and splitting: [docs/cekim-rehberi.md](docs/cekim-rehberi.md) (Turkish).
 
-**Which mode?** *Cinematic Vlog* is for videos where people talk. *Huzurlu Motor Compilation* (motorbike rides and
-scenery with music, no talking) makes a 2-4 minute video whatever length you choose: the AI looks at small frames, picks
-the best riding and view moments, and puts them in order from day to night. Give it many different riding clips.
+## What CatCut is for (and what it is not)
+
+**It is made for talking videos: vlogs, guides, travel stories.** It writes the story from what you *say*, cuts pauses
+and off-topic talk, and adds pictures that fit the words.
+
+| Your footage | Use | What you get |
+|---|---|---|
+| People talk | *Cinematic Vlog* | A story with an opening, topics and an ending. This is the main mode. |
+| Motorbike rides and scenery, talking not needed | *Huzurlu Motor Compilation* (newer, less tested) | A music video without the original sound. The AI looks at small frames and picks the best moments, day to night. More footage gives a longer video, up to 15 minutes; the Target Length setting is not used. Each part gets its own song if you have enough fitting ones in `music/`. |
+| Other footage without talking | Not supported out of the box | *Cinematic Vlog* has no story to follow here: it joins shots until the chosen length is reached, and the result is weak. You can copy `modes/peaceful_ride.json`, give it a new `id` and `title`, and change `subject` (for example `"street food being cooked"`) and `preferred_tags`. |
+
+**Check copyright before you publish.** Upload to YouTube as *Private* first and wait for the **Checks** step: it shows
+claimed songs and where they play. Quiet music behind your voice can be found too.
 
 ---
 
