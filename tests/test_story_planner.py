@@ -133,7 +133,7 @@ def test_the_ai_is_told_in_which_folder_a_clip_was_filmed(footage, tmp_path):
     log = []
     sp.plan(index, speech, _ask(log=log), tmp_path)
     said = dict(reversed(log))
-    assert "folder=Island seen" in said["notes"] and "/v/" not in said["notes"]
+    assert "folder=Island name=- seen" in said["notes"] and "/v/" not in said["notes"]
     assert "[Island/party] DJI_20260929120000_c" in said["story"] and "[Island]: sohbet" in said["story"]
 
 
@@ -168,3 +168,20 @@ def test_one_clip_is_told_in_the_order_it_was_filmed():
     parts = [{"section": "1.2", "scenic": ""}, {"section": "2.1", "scenic": ""}, {"section": "1.1", "scenic": "sea"}]
     assert [(p["section"], p["scenic"]) for p in sp._in_filming_order(parts, sections)] == [
         ("1.1", ""), ("2.1", ""), ("1.2", "sea")]
+
+
+@pytest.mark.parametrize("name, words", [
+    ("DJI_20260929123427_walkfromseasta_PHANGAN.MP4", "walkfromseasta PHANGAN"), ("DJI_20260930134707_0024_D.MP4", ""),
+    ("GX010123.MP4", ""), ("IMG_1234.mov", ""), ("PXL_20260101_101010123.mp4", ""), ("C0001.MP4", ""),
+    ("7-eleven kahvaltı.mp4", "7-eleven kahvaltı"), ("KP_motorbike.MP4", "KP motorbike"), ("Full Moon (2).mp4", "Full Moon")])
+def test_the_words_in_a_file_name_are_told_from_camera_numbers(name, words):
+    assert sp.given_name({"path": "/v/" + name}) == words
+
+
+def test_the_ai_sees_the_name_of_a_picture(footage, tmp_path):
+    index, speech = footage
+    index["clips"]["sea"]["path"] = "/v/DJI_20260929120000_zenbeach.MP4"
+    log = []
+    sp.plan(index, speech, _ask(log=log), tmp_path, skip_flags={"pocket_shot"})
+    said = dict(log)
+    assert 'named "zenbeach"' in said["story"] and 'named "zenbeach"' in said["shots"]

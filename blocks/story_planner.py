@@ -70,7 +70,8 @@ kind:
 topic: what is said, max 12 words, in {language}. quality: 1 weak (empty or unclear), 2 fine, 3 a highlight. What a traveller can use (prices, events, parties,
 how long to stay, how to get around, warnings) is never 1.
 folder= is the name the creator gave to the folder: it usually says where or what they filmed. Talking about another
-place does not move them there: name such a section as a memory of that place.
+place does not move them there: name such a section as a memory of that place. name= is what they called this one file:
+if it names a place, an activity or a person, trust it more than the picture.
 concept: what this clip is as a whole, max 15 words, in {language} (example: "a walk to the shop, told on the way").
 Every sentence belongs to exactly one section. Use the given numbers and ids.
 
@@ -84,7 +85,8 @@ CHANNEL: {channel}
 
 Make {episodes} Each episode is a separate video that a stranger can follow.
 - place: the folder name in [] usually says where a clip was filmed, whatever they talk about in it. A title or premise
-  names the place where the clips were filmed; a meal eaten in one place is never told as part of another place.
+  names the place where the clips were filmed. named "..." is what the creator called one file: the best hint of what
+  it shows. A meal eaten in one place is never told as part of another place.
 - subject: decide what the episode is about (one place, one day or one theme) and say it in premise. Talk about an
   earlier trip or another place never opens the episode; it comes later as a comparison, or stays out.
 - beginning: open with a greeting section followed by the next sections of the same clip, or with a section that tells
@@ -99,7 +101,7 @@ Make {episodes} Each episode is a separate video that a stranger can follow.
   something about its subject: prices, events, parties, advice. A shorter good episode beats a longer one with filler.
 - use every section at most once.
 scenic_clip_before: id of a clip from PICTURES for a short scenery break before this part, only when place or topic really
-changes; otherwise "". Not more than about one break per three minutes.
+changes; otherwise "". About one break per two or three minutes, each time another clip.
 title, premise, ending (how it closes) and why: short, in {language}."""
 
 AGAIN_NOTE = """
@@ -138,13 +140,32 @@ Add a picture only when
 - the talk is a longer general part about the trip or the island and a scenery shot from that place gives air.
 Never show something that contradicts the words (a night market while they talk about breakfast). Never cover a joke, a
 reaction, the first lines or the last lines, or a line where they show something on camera. Leave at least 4 lines between two
-pictures. Whole minutes without a picture are fine. Use one clip at most {same} times. why: max 6 words."""
+pictures. Look for a fitting picture about once a minute; where nothing fits, leave the faces: no picture is better than a
+wrong one. named "..." is what the creator called the file: when they talk about that place or thing, show it. Take a clip
+that was not shown yet before you repeat one, and use one clip at most {same} times. why: max 6 words."""
 
 
 def filmed(clip):
     """Sort key and label of when a clip was filmed: the date in its file name, else ''."""
     m = DATE_RE.search(Path(clip.get("path") or "").name)
     return "{}-{}-{} {}:{}".format(*m.groups()[:5]) if m else ""
+
+
+CAMERA_WORD_RE = re.compile(r"(?:DJI|IMG|VID|MVI|MOV|PXL|DSC[A-Z]*|GOPR|G[XHLP]|CLIP|SAM|C|D|S)?[\d()]*", re.I)
+CAMERA_NUMBER_RE = re.compile(r"[a-z]{0,4}\d{3,}[a-z]?", re.I)
+
+
+def given_name(clip):
+    """The words the creator put into the file name ("DJI_20260929123427_zenbeach.MP4" -> "zenbeach"), else ""."""
+    words = re.split(r"[_\s]+", Path(clip.get("path") or "").stem)
+    return " ".join(w for w in words if not CAMERA_WORD_RE.fullmatch(w) and not CAMERA_NUMBER_RE.fullmatch(w)
+                    and re.search(r"[^\W\d_]{2}", w))[:60]
+
+
+def _seen(clip):
+    """What a picture shows, for the AI: the creator's own name for it first."""
+    name, seen = given_name(clip), clip.get("visual_summary") or ""
+    return f'named "{name}": {seen}' if name else seen
 
 
 def folders(index):
@@ -226,7 +247,7 @@ def make_notes(index, speech, ask, workspace, language):
     for n, batch in enumerate(batches, 1):
         print(f"[story] ({n}/{len(batches)}) reading {len(batch)} talk(s)")
         text = "\n".join(
-            f"## id={cid} filmed={filmed(index['clips'][cid]) or '?'} folder={folder[cid] or '?'} seen: "
+            f"## id={cid} filmed={filmed(index['clips'][cid]) or '?'} folder={folder[cid] or '?'} name={given_name(index['clips'][cid]) or '-'} seen: "
             f"{index['clips'][cid].get('visual_summary') or '?'}\n" + "\n".join(
                 f"{i}|{speech[cid][i]['start']:.0f}|{speech[cid][i]['text'].strip()}" for i in range(a, b))
             for cid, a, b in batch)
@@ -269,7 +290,7 @@ def _footage(index, speech, notes, sections, pictures):
         lines += [f"{sid}|{_mmss(s['seconds'])}|{s['kind']}|{s['quality']}|{s['topic']}" for sid, s in mine]
     lines.append("PICTURES (clips without speech: id|seconds|what is seen):")
     lines += [f"{cid}|{index['clips'][cid]['duration']:.0f}|{filmed(index['clips'][cid])} [{folder[cid]}] "
-              f"{index['clips'][cid].get('visual_summary') or ''}" for cid in pictures]
+              f"{_seen(index['clips'][cid])}" for cid in pictures]
     return "\n".join(lines)
 
 
@@ -418,7 +439,7 @@ def choose_shots(lines, index, speech, pictures, ask):
     """{line number: clip id} of pictures that fit a sentence."""
     if not pictures or len(lines) < 8:
         return {}
-    pics = "\n".join(f"{cid}|{index['clips'][cid]['duration']:.0f}|{index['clips'][cid].get('visual_summary') or ''}"
+    pics = "\n".join(f"{cid}|{index['clips'][cid]['duration']:.0f}|{_seen(index['clips'][cid])}"
                      for cid in pictures)
     data = ask(SHOTS_PROMPT.format(script=_script(lines, speech), pictures=pics, same=MAX_SAME_SHOT),
                SHOTS_SCHEMA, "shots")
