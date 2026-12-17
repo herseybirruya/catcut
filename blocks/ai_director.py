@@ -172,6 +172,7 @@ TRANSITION_MIN_S = 3.5    # shorter standalone blocks become overlays (margin fo
 COLD_OPEN_S = 6.0         # playbook: 3-6s visual teaser
 TOPIC_JUMP_S = 45.0       # skipping this much of a talking clip = topic shift
 TRANSITION_SPACING_S = 60.0  # min speech between two mid-chapter musical transitions
+STORY_SHOT_S = 4.5        # a picture the story chose stays this long (a filled cutaway: overlay_sec)
 OVERLAY_EDGE_S = 1.0      # speaker stays visible at least this long at a run's start/end
 OVERLAY_MIN_S = 2.5       # shortest cutaway worth showing
 OVERLAY_PIECE_S = 0.75    # min part of a cutaway on either side of a jump cut
@@ -1138,7 +1139,7 @@ def _attach_overlay(run, starts, p, src, topic=None):
 def _place_story_shots(chapters, index, speech, cfg):
     """Cutaways the story asked for (`shots` of a scene: [[second in the clip, clip id]]), and only
     those: a shot that would cover a reaction, a run's edge or another cutaway is left out."""
-    d, placed, skipped = max(cfg["overlay_sec"], cfg["min_broll_duration_sec"]), 0, 0
+    d, placed, skipped = max(STORY_SHOT_S, cfg["overlay_sec"], cfg["min_broll_duration_sec"]), 0, 0
     order = {cid: i for i, cid in enumerate(_recorded(index))}
     for ch in chapters:
         sc, i, t = ch["scenes"], 0, 0.0

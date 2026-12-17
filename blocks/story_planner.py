@@ -137,11 +137,12 @@ PICTURES (id|seconds|what is seen):
 
 Add a picture only when
 - it shows what that sentence talks about (the same place, object, food or event), or
-- the talk is a longer general part about the trip or the island and a scenery shot from that place gives air.
+- the talk is a longer general part about the trip or the island and a scenery shot from that place gives air. When the
+  same faces talk for a long time (a sit-down chat), give air this way about every 30 seconds.
 Never show something that contradicts the words (a night market while they talk about breakfast). Never cover a joke, a
 reaction, the first lines or the last lines, or a line where they show something on camera. Leave at least 4 lines between two
-pictures. Look for a fitting picture about once a minute; where nothing fits, leave the faces: no picture is better than a
-wrong one. named "..." is what the creator called the file: when they talk about that place or thing, show it. Take a clip
+pictures. Look for a fitting picture about every 20 to 30 seconds; where nothing fits, leave the faces: no picture is better
+than a wrong one. named "..." is what the creator called the file: when they talk about that place or thing, show it. Take a clip
 that was not shown yet before you repeat one, and use one clip at most {same} times. why: max 6 words."""
 
 
