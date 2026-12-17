@@ -578,11 +578,17 @@ def _look():
 
 
 def _sound():
-    """The sound settings a render uses, as chosen in the Settings drawer."""
+    """The sound settings a render uses, as chosen in the Settings drawer (and the filler counter)."""
     audio = _read_dict(SETTINGS_FILE).get("audio")
     audio = audio if isinstance(audio, dict) else {}
-    return [audio.get("music_during_speech", "off"), audio.get("mastering_enabled", True),
-            audio.get("broll_music_volume", 0.42)]
+    sound = [audio.get("music_during_speech", "off"), audio.get("mastering_enabled", True),
+             audio.get("broll_music_volume", 0.42)]
+    # the filler-word counter is drawn at render time too; only listed when on, so the projects
+    # made before it keep their list
+    counter = _read_dict(SETTINGS_FILE).get("filler_counter")
+    if isinstance(counter, dict) and counter.get("enabled"):
+        sound.append(["filler_counter", str(counter.get("word") or "").strip().casefold()])
+    return sound
 
 
 def _needs_render():

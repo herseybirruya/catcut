@@ -110,7 +110,7 @@ import time
 import unicodedata
 from pathlib import Path
 
-from blocks import color
+from blocks import color, filler_counter
 
 # Colour looks (settings visuals.lut_preset), FFmpeg's own filters only. The single list: the UI
 # reads it from GET /api/looks. Kept mild on purpose so skin stays natural.
@@ -227,6 +227,10 @@ CAPTION_MAX_CHARS = 80
 CAPTION_S = (0.3, 4.0, 0.25)  # gap to both scene ends, longest time on screen, fade
 CAPTION_TOP = 0.12          # upper edge of a title, fraction of the frame height
 CAPTION_SIZE = {"title": 0.1, "price": 0.06}
+# filler-word counter (blocks/filler_counter.py): a small badge in the top-left corner
+COUNTER_S = (1.8, 0.08, 0.3)  # longest time on screen, fade in, fade out
+COUNTER_LEAD_S = 0.1          # shown this much before the guessed time of the word
+COUNTER_SIZE = {"count": 0.055, "note": 0.07}  # text height, fraction of the shorter side
 # tried after publish_kit's bold fonts: older macOS bold fonts may lack newer signs like the lira
 CAPTION_EXTRA_FONTS = ("/System/Library/Fonts/HelveticaNeue.ttc", "/System/Library/Fonts/SFNS.ttf",
                        "C:/Windows/Fonts/segoeuib.ttf")
@@ -577,6 +581,29 @@ def _caption_image(caption, dst, w, h):
     return pos
 
 
+def _badge_image(text, font_file, kind, dst, w, h):
+    """Draw a counter badge ("count": small, top-left) or its summary ("note": larger, low in the
+    middle) into a transparent PNG as small as the text. Returns its (x, y) in the frame."""
+    from PIL import Image, ImageDraw, ImageFont
+    side = min(w, h)
+    size = max(8, round(side * COUNTER_SIZE[kind]))
+    font = ImageFont.truetype(font_file, size)
+    while font.getlength(text) + 2 * math.ceil(size * 0.4) > w * 0.9 and size > 8:
+        size -= max(1, size // 20)
+        font = ImageFont.truetype(font_file, size)
+    top, bottom = font.getbbox("ĞÜŞİÖÇgy")[1::2]
+    pad = math.ceil(size * 0.4)
+    img = Image.new("RGBA", (math.ceil(font.getlength(text)) + 2 * pad, bottom - top + 2 * pad))
+    d = ImageDraw.Draw(img)
+    note = kind == "note"
+    d.rounded_rectangle((0, 0, img.width - 1, img.height - 1), radius=pad,
+                        fill=(255, 205, 40, 235) if note else (15, 15, 15, 185))
+    d.text((pad, pad - top), text, font=font, fill=(20, 20, 20) if note else (255, 215, 60))
+    img.save(dst)
+    margin = round(side * 0.05)
+    return ((w - img.width) // 2, round(h * 0.72)) if note else (margin, margin)
+
+
 def _sticker_chain(k, path, off, dur, w, h, fps):
     """(ffmpeg input args, filter for input k -> [s{k}], overlay x, y) of an image meme: aspect
     kept, fitted into STICKER_BOX of the frame, alpha fade in/out, shown from `off` for `dur`."""
@@ -593,7 +620,8 @@ def _sticker_chain(k, path, off, dur, w, h, fps):
 
 def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_out=0.0,
                   clean_speech=False, overlays=(), eq="", draft=True, effects=(), gain_db=0.0,
-                  stickers=(), afade_out=0.0, sfx=None, caption=None, cat=(), like=None):
+                  stickers=(), afade_out=0.0, sfx=None, caption=None, cat=(), like=None,
+                  counter=(), note=None):
     """Cut + normalize one scene into H.264 + PCM .mov, exactly round(length*fps) frames long
     with the same duration of audio. mute=True replaces the original audio with silence;
     fade_out>0 fades video and audio at the end; overlays = [(src, clip_start, offset, dur,
@@ -607,6 +635,8 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
     caption = (text, style, font file): on-screen text above the whole picture.
     cat = drawings of the mascot that walks by above all that (effect cat_walk);
     like = animation of her paw on a like button (effect cat_like), faster in a shorter scene.
+    counter = [(seconds, label, font file)]: filler-word counter badges in the top-left corner;
+    note = (text, font file): the counter's summary over the last seconds of the scene.
     Returns the exact duration, or None on failure."""
     frames = max(1, round(length * fps))
     exact = frames / fps
@@ -662,6 +692,32 @@ def _render_scene(src, start, length, dst, w, h, fps, bitrate, mute=False, fade_
                f"[{last}][ci]overlay=x={x}:y={y}:eof_action=pass:"
                f"enable='between(t,{gap:.3f},{gap + cdur:.3f})'[cap]"]
         last = "cap"
+    badges = []  # (png, offset, duration, fade in, fade out, "count" | "note")
+    for i, (t, label, font) in enumerate(counter):
+        off = min(max(0.0, t - COUNTER_LEAD_S), exact)
+        nxt = counter[i + 1][0] - COUNTER_LEAD_S if i + 1 < len(counter) else exact
+        badges.append((label, font, off, min(COUNTER_S[0], nxt - off, exact - off), "count"))
+    if note:
+        off = max(0.0, exact - filler_counter.SUMMARY_S)
+        badges.append((*note, off, exact - off, "note"))
+    for n, (label, font, off, bdur, kind) in enumerate(badges):
+        if bdur < 0.2:
+            continue
+        png = Path(dst).with_name(f"{Path(dst).stem}_{kind}{n}.png")
+        try:
+            x, y = _badge_image(label, font, kind, png, w, h)
+        except (ImportError, OSError, ValueError) as e:
+            print(f"[renderer] counter could not be drawn: {e}")
+            return None
+        fi, fo = COUNTER_S[1], min(COUNTER_S[2], bdur / 3)
+        k = sum(1 for a in inputs if a == "-i")
+        inputs += ["-loop", "1", "-framerate", fps, "-t", f"{bdur + 0.2:.3f}", "-i", png]
+        fc += [f"[{k}:v]format=rgba,trim=duration={bdur:.3f},fade=t=in:st=0:d={fi}:alpha=1,"
+               f"fade=t=out:st={bdur - fo:.3f}:d={fo:.3f}:alpha=1,{RGBA_709},"
+               f"setpts=PTS-STARTPTS+{off:.3f}/TB[bd{n}]",
+               f"[{last}][bd{n}]overlay=x={x}:y={y}:eof_action=pass:"
+               f"enable='between(t,{off:.3f},{off + bdur:.3f})'[bo{n}]"]
+        last = f"bo{n}"
     if cat:
         _, rate, cdur, width = CAT_WALK
         cdur = min(cdur, exact)
@@ -737,7 +793,9 @@ def _cached_scene(scene_dir, used, src, start, length, dst, w, h, fps, *args, **
          PCM, SPEECH_CLEAN, PUNCH_IN_ZOOM, BW_DRAMATIC, VOICE_DISTORT, STICKER_BOX, STICKER_MARGIN,
          STICKER_FADE_S, SFX_FADE_S, SFX_LIMIT,
          *([CAPTION_S, CAPTION_SIZE, CAPTION_TOP] if kw.get("caption") else []),
-         *([CAT_WALK] if kw.get("cat") else []), *([CAT_LIKE] if kw.get("like") else [])],
+         *([CAT_WALK] if kw.get("cat") else []), *([CAT_LIKE] if kw.get("like") else []),
+         *([COUNTER_S, COUNTER_LEAD_S, COUNTER_SIZE, filler_counter.SUMMARY_S]
+           if kw.get("counter") or kw.get("note") else [])],
         sort_keys=True, default=_file_sig).encode()).hexdigest()[:20]
     keep = scene_dir / f"{key}.mov" if scene_dir else None
     if keep and keep.is_file():
@@ -1099,6 +1157,8 @@ def _chapter_hash(jobs, track, render_key):
                     **({"fx": [PUNCH_IN_ZOOM, BW_DRAMATIC, VOICE_DISTORT]} if j.get("effects")
                        else {}),
                     **({"cap": [CAPTION_S, CAPTION_SIZE, CAPTION_TOP]} if j.get("caption") else {}),
+                    **({"counter_v": [COUNTER_S, COUNTER_LEAD_S, COUNTER_SIZE, filler_counter.SUMMARY_S]}
+                       if j.get("counter") or j.get("note") else {}),
                     **({"cat": [CAT_WALK, [_file_sig(f) for f in _cat_frames()]]}
                        if "cat_walk" in j.get("effects", ()) else {}),
                     **({"like": [CAT_LIKE, _file_sig(_like_file())]}
@@ -1236,6 +1296,7 @@ def run(settings, mode, input_dir, workspace, index):
     chapters = [{**ch, "scenes": [s for s in ch.get("scenes", []) if s["clip_id"] not in off]}
                 for ch in chapters]
     chapters = [ch for ch in chapters if ch["scenes"]]
+    fillers, notes, _ = filler_counter.marks(chapters, index, settings)
     if not chapters:
         raise RuntimeError("the plan has no scene to render, the previous video is kept")
     eqs = {}
@@ -1322,6 +1383,12 @@ def run(settings, mode, input_dir, workspace, index):
             caption = _scene_caption(s)
             if caption:
                 job["caption"] = (*caption, _caption_font(caption[0]))
+            if s["scene_id"] in fillers:  # optional keys again: off = the old hashes
+                word = filler_counter._cfg(settings)[1]
+                job["counter"] = [(t, f"{word}: {n}", _caption_font(f"{word}: {n}"))
+                                  for t, n in fillers[s["scene_id"]]]
+            if s["scene_id"] in notes:
+                job["note"] = (notes[s["scene_id"]], _caption_font(notes[s["scene_id"]]))
             jobs.append(job)
         run = []
         for j in [*jobs, None]:  # scenery too short for music (_music_spans) keeps its own sound too
@@ -1377,6 +1444,15 @@ def run(settings, mode, input_dir, workspace, index):
                       f"rendered without its on-screen text")
                 warns.append(f"caption on {j['scene_id']}")
                 above = {}
+            for kw in ("counter", "note"):
+                if not j.get(kw):
+                    continue
+                if all(x[-1] for x in (j[kw] if kw == "counter" else [j[kw]])):
+                    above[kw] = j[kw]
+                else:
+                    print(f"[renderer] WARNING: no Pillow or no usable font, {j['scene_id']} is "
+                          f"rendered without the filler counter")
+                    warns.append(f"filler counter on {j['scene_id']}")
             for name, kw, art in (("cat_walk", "cat", _cat_frames), ("cat_like", "like", _like_file)):
                 if name not in j.get("effects", ()):
                     continue

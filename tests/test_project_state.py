@@ -343,6 +343,23 @@ def test_sound_settings_reach_the_video_without_a_new_draft(proj, monkeypatch):
     assert not _needs()
 
 
+def test_filler_counter_switch_asks_for_a_new_render(proj, monkeypatch):
+    counter = lambda **kw: client.post("/api/settings", json={"filler_counter": kw})
+    counter(enabled=False, word="şey")
+    _job(monkeypatch, "pass", "rerender")
+    assert not _needs()
+    counter(word="um")                           # off: the word does not matter
+    assert not _needs()
+    counter(enabled=True)
+    assert _needs()
+    _job(monkeypatch, "pass", "rerender")
+    assert not _needs()
+    counter(word="UM ")                          # the same word
+    assert not _needs()
+    counter(word="şey")
+    assert _needs()
+
+
 def test_colour_look_belongs_to_the_project(proj, monkeypatch):
     look = lambda v: client.post("/api/settings", json={"visuals": {"lut_preset": v}})
     look("warm_sunset")

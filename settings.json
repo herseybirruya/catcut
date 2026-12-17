@@ -133,5 +133,9 @@
   },
   "reels_maker": {
     "banner_duration": "full"
+  },
+  "filler_counter": {
+    "enabled": false,
+    "word": "şey"
   }
 }

@@ -245,6 +245,11 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
 
 ## Recent features
 
+- **Filler word counter (off by default):** say "um" or "şey" too often? Turn on **Filler word counter** in
+  Settings and type the word. Each time you say it, a small counter pops up in the top-left corner, and the
+  total shows at the end of the last talking scene. Ordinary uses such as "bir şey" or "her şey" are not
+  counted. The time of each word is guessed from its place in the sentence, so a badge can come a little
+  early or late. Render the video again after switching it.
 - **Told when the AI was weak:** if Gemini was busy and its backup model made the edit, or a video could not
   be tagged, a yellow note above the preview says so. **Retry AI Edit** runs only what is missing, the edit
   and the render. If Gemini still does not answer, the edit you have is kept.

@@ -1028,3 +1028,47 @@ def test_scenery_too_short_for_music_is_not_silent(project, music, monkeypatch):
         {**s, "start": s["start"] + i, "end": s["end"] + i, "scene_id": f"s{i}"} for i, s in enumerate(scenes)]}]}), encoding="utf-8")
     renderer.run(SETTINGS, {}, None, ws, index)
     assert muted == [False, False, False, True, True, False]  # 2.5 s alone; 5 s together get the song
+
+
+# filler-word counter (blocks/filler_counter.py)
+@pytest.fixture
+def counters(project, monkeypatch):
+    calls = []
+    monkeypatch.setattr(renderer, "_caption_font", lambda text: "font.ttf")
+    monkeypatch.setattr(renderer, "_render_scene", lambda src, start, length, dst, *a, **k:
+                        calls.append((dst.stem, k.get("counter"), k.get("note"))) or _write(dst) and length)
+    return calls
+
+
+def test_counter_off_renders_as_before_and_on_renders_only_talking_scenes_again(project, counters):
+    ws, out, index = project
+    index["clips"]["a"]["transcript_segments"] = [{"start": 0.0, "end": 2.0, "text": "şey ya"}]
+    _many(ws)
+    renderer.run(SETTINGS, {}, None, ws, index)
+    assert counters == [("s0", None, None), ("s1", None, None), ("s2", None, None)]
+    counters.clear()
+    renderer.run({**SETTINGS, "filler_counter": {"enabled": True, "word": "şey"}}, {}, None, ws, index)
+    got = {s: (c, n) for s, c, n in counters}
+    assert got["s0"][0] == [(0.0, "şey: 1", "font.ttf")]
+    assert any(n == ("Bu videoda 1 kez “şey” dedim", "font.ttf") for _, n in got.values())
+
+
+def test_counter_badges_follow_each_other_without_overlap(monkeypatch):
+    monkeypatch.setattr(renderer, "_badge_image", lambda *a: (5, 5))
+    g = _graph(monkeypatch, 6.0, counter=[(1.0, "şey: 1", "f"), (2.0, "şey: 2", "f"), (5.5, "şey: 3", "f")],
+               note=("özet", "f"))
+    assert "enable='between(t,0.900,1.900)'" in g      # cut short by the next one
+    assert "enable='between(t,1.900,3.700)'" in g      # full length
+    assert "enable='between(t,5.400,6.000)'" in g      # what is left of the scene
+    assert "enable='between(t,2.500,6.000)'" in g      # the summary: last seconds
+
+
+def test_counter_badge_fits_the_frame(tmp_path):
+    image = pytest.importorskip("PIL.Image")
+    font = renderer._caption_font("şey: 12")
+    if not font:
+        pytest.skip("no font on this machine")
+    for kind, text, (w, h) in (("count", "şey: 12", (640, 360)), ("note", "Bu videoda 160 kez “şey” dedim", (360, 640))):
+        x, y = renderer._badge_image(text, font, kind, tmp_path / "b.png", w, h)
+        bw, bh = image.open(tmp_path / "b.png").size
+        assert x >= 0 and y >= 0 and x + bw <= w and y + bh <= h

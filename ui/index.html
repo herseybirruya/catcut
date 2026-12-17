@@ -104,6 +104,7 @@
   @media (max-width: 640px) { .qs-grid { grid-template-columns: 1fr; } }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.875rem; }
   .row select { width: auto; padding: 6px 10px; font-size: 0.8125rem; }
+  .row input.qtext { width: 110px; padding: 6px 10px; font-size: 0.8125rem; }
   .switch { position: relative; width: 38px; height: 22px; flex: none; }
   .switch input { opacity: 0; width: 0; height: 0; }
   .switch span { position: absolute; inset: 0; background: #382e44; border-radius: 22px; transition: .15s; cursor: pointer; }
@@ -1014,6 +1015,11 @@ const L = {
   tm_ai: ["AI Kapak Tasarımı (Gemini)", "AI Thumbnail Design (Gemini)"],
   tm_local: ["Hızlı Yerel Kapak (0 Token)", "Fast Local Thumbnail (0 Tokens)"],
   tm_raw: ["Sadece Ham Kare", "Raw Frame Only"],
+  q_fill: ["Dolgu kelimesi sayacı", "Filler word counter"],
+  q_fill_note: ["Her söyleyişte köşede küçük bir sayaç çıkar, sonda toplamı yazar. “Bir şey”, “her şey” sayılmaz. Açıp kapatınca videoyu yeniden oluştur.",
+                "A small counter pops up in the corner each time, the total shows at the end. Render the video again after switching it."],
+  q_fillw: ["Sayılacak kelime", "Word to count"],
+  q_fillw_empty: ["Tek bir kelime yaz, ör. şey", "Type one word, e.g. um"],
   tm_note: ["Kota/anahtar yoksa otomatik Yerel moda düşer.", "Falls back to Local if quota/key is unavailable."],
   cap_btn: ["📸 Kapak Karesi Al", "📸 Capture Thumbnail"],
   cap_no_t: ["Önce bir video seç/oluştur", "Pick or generate a video first"],
@@ -1246,6 +1252,8 @@ const QUICK = [
   { path: "audio.mastering_enabled", label: "q_master", type: "bool" },
   { path: "audio.music_during_speech", label: "q_mds", type: "choice", options: ["off", "duck"] },
   { path: "audio.music_source", label: "q_msrc", type: "choice", options: ["api", "local", "hybrid"] },
+  { path: "filler_counter.enabled", label: "q_fill", type: "bool", note: "q_fill_note" },
+  { path: "filler_counter.word", label: "q_fillw", type: "text", def: "şey" },
   { path: "publish_kit.thumbnail_mode", label: "tm_lbl", type: "choice", def: "ai_design", note: "tm_note",
     options: [["ai_design", "tm_ai"], ["local_styled", "tm_local"], ["raw", "tm_raw"]] },
 ];
@@ -1268,6 +1276,8 @@ async function loadSettings() {
     let ctl;
     if (q.type === "bool") {
       ctl = `<label class="switch"><input type="checkbox" ${val ? "checked" : ""}><span></span></label>`;
+    } else if (q.type === "text") {
+      ctl = `<input type="text" class="qtext" maxlength="30" spellcheck="false" value="${esc(val || "")}">`;
     } else {
       const norm = q.options.map(o => Array.isArray(o) ? o : [o, null]);
       if (val != null && !norm.some(o => o[0] === val)) norm.unshift([val, null]);
@@ -1276,7 +1286,8 @@ async function loadSettings() {
     row.innerHTML = `<span>${t(q.label)}</span>${ctl}${q.note ? `<div class="qnote">${esc(t(q.note))}</div>` : ""}`;
     const input = row.querySelector("input, select");
     input.addEventListener("change", async () => {
-      const v = q.type === "bool" ? input.checked : input.value;
+      const v = q.type === "bool" ? input.checked : input.value.trim();
+      if (q.type === "text" && (!v || /\s/.test(v))) { toast(t("q_fillw_empty")); input.value = q.def || ""; return; }
       try {
         await post("/api/settings", nest(q.path, v));
         if (q.path === "renderer.draft_mode") { draftMode = !!v; applyState(); }
