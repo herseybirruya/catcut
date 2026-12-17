@@ -2719,7 +2719,9 @@ def open_memes_folder():
 def pick_folder(payload: dict = Body(default={})):
     """Open a native folder picker on the server machine (UI runs locally)."""
     lang = str((payload or {}).get("lang", "tr"))
-    prompt = "Girdi klasörünü seç" if lang == "tr" else "Choose the input folder"
+    broll = bool((payload or {}).get("broll"))
+    prompt = (("Ortak B-roll klasörünü seç" if broll else "Girdi klasörünü seç") if lang == "tr"
+              else ("Choose the shared B-roll folder" if broll else "Choose the input folder"))
     if sys.platform == "darwin":
         script = f'POSIX path of (choose folder with prompt "{prompt}")'
         try:

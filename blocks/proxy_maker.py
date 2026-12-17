@@ -180,6 +180,22 @@ def visible_paths(folder):
             if not any(part.startswith(".") for part in p.relative_to(folder).parts)]
 
 
+def shared_folder(settings, mode, input_dir):
+    """The shared B-roll folder (settings general.shared_broll_folder) when this draft uses it,
+    else None. Only talking modes take it: a music video cuts its own folder. Its clips are
+    pictures only, never a talk of the story (index entry "shared": true)."""
+    raw = str((settings.get("general") or {}).get("shared_broll_folder") or "").strip()
+    if not raw or "transcriber" not in (mode or {}).get("pipeline", []):
+        return None
+    folder = Path(raw).expanduser()
+    if not folder.is_dir():
+        print(f"[proxy_maker] NOTICE: shared B-roll folder not found, continuing without it: {raw}")
+        return None
+    if input_dir and Path(input_dir).expanduser().resolve() == folder.resolve():
+        return None
+    return folder
+
+
 def run(settings, mode, input_dir, workspace, index):
     """Block entry point. Mutates and returns `index` (the media_index dict)."""
     cfg = _cfg(settings)
@@ -193,6 +209,13 @@ def run(settings, mode, input_dir, workspace, index):
 
     found = visible_paths(input_dir)
     files = [p for p in found if p.suffix.lower() in VIDEO_EXTS]
+    shared, extra = shared_folder(settings, mode, input_dir), set()
+    if shared:  # after the folder's own files: a file that is in both belongs to the folder
+        own = {p.resolve() for p in files}
+        extra = {p.resolve() for p in visible_paths(shared) if p.suffix.lower() in VIDEO_EXTS} - own
+        files += sorted(extra)
+        print(f"[proxy_maker] shared B-roll folder: {len(extra)} video(s), used as B-roll only "
+              f"({shared.name})")
     other = [p.name for p in found if p.suffix.lower() in OTHER_VIDEO_EXTS]
     if other:  # (the UI shows this line)
         print(f"[proxy_maker] NOTICE: {len(other)} video(s) in an unsupported format: "
@@ -256,6 +279,10 @@ def run(settings, mode, input_dir, workspace, index):
                 short.append(src.name)
 
         entry.update(path=str(src), proxy_path=str(proxy))
+        if src in extra:
+            entry["shared"] = True
+        else:
+            entry.pop("shared", None)
         entry.setdefault("tags", [])  # filled later by media_tagger
         flags = set(entry.get("flags", []))
         if cfg["auto_flag_bad_clips"]:

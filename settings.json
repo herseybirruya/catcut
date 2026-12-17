@@ -3,7 +3,8 @@
     "language": "tr",
     "default_ai_provider": "gemini",
     "revision_ai_provider": "claude",
-    "external_assets_folder": ""
+    "external_assets_folder": "",
+    "shared_broll_folder": ""
   },
   "intro": {
     "enabled": true,

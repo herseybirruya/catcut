@@ -372,3 +372,45 @@ def test_only_songs_without_licence_strings_count_as_safe(monkeypatch):
     monkeypatch.setattr(requests, "get", lambda *a, **k: answer)
     assert [t["name"] for t in beat_detector._jamendo_search("id", "chill", strict=True)] == ["ok"]
     assert len(beat_detector._jamendo_search("id", "chill", strict=False)) == 4
+
+
+TALK = {"pipeline": ["proxy_maker", "transcriber", "ai_director"]}
+
+
+def _shared(project, monkeypatch, tmp_path):
+    ws, raw, src, cid = project
+    shared = tmp_path / "ortak"
+    shared.mkdir()
+    (shared / "zenbeach.mp4").write_bytes(b"view")
+    (shared / "a.mp4").symlink_to(src)  # the folder's own file, reached from the shared folder too
+    monkeypatch.setattr(proxy_maker, "_make_proxy", lambda s, dst, *a, **k: dst.write_bytes(b"p") or True)
+    monkeypatch.setattr(proxy_maker, "_probe", lambda s: (5.0, 640, 360))
+    return ws, raw, shared, {"general": {"shared_broll_folder": f'  {shared}  '}}
+
+
+def test_shared_broll_folder_adds_its_videos_as_pictures_only(project, monkeypatch, tmp_path, capsys):
+    ws, raw, shared, settings = _shared(project, monkeypatch, tmp_path)
+    index = proxy_maker.run(settings, TALK, raw, ws, {"clips": {}})
+    got = {Path(c["path"]).name: c.get("shared", False) for c in index["clips"].values()}
+    assert got == {"a.mp4": False, "zenbeach.mp4": True}  # a file in both belongs to the folder
+    assert "shared B-roll folder: 1 video(s), used as B-roll only (ortak)" in capsys.readouterr().out
+    # the same clip as the folder's own video in a later draft: a talk again, its analysis kept
+    index = proxy_maker.run({}, TALK, shared, ws, index)
+    assert all("shared" not in c for c in index["clips"].values())
+
+
+@pytest.mark.parametrize("settings, mode", [
+    ({"general": {"shared_broll_folder": ""}}, TALK),
+    (None, {"pipeline": ["proxy_maker", "media_tagger", "montage_planner"]}),  # a music video: its own folder
+])
+def test_shared_broll_folder_unused(project, monkeypatch, tmp_path, settings, mode):
+    ws, raw, shared, on = _shared(project, monkeypatch, tmp_path)
+    index = proxy_maker.run(settings or on, mode, raw, ws, {"clips": {}})
+    assert [Path(c["path"]).name for c in index["clips"].values()] == ["a.mp4"]
+
+
+def test_missing_shared_broll_folder_is_said_and_skipped(project, monkeypatch, tmp_path, capsys):
+    ws, raw, shared, _ = _shared(project, monkeypatch, tmp_path)
+    index = proxy_maker.run({"general": {"shared_broll_folder": str(tmp_path / "yok")}}, TALK, raw, ws, {"clips": {}})
+    assert len(index["clips"]) == 1 and "shared B-roll folder not found" in capsys.readouterr().out
+    assert proxy_maker.shared_folder({"general": {"shared_broll_folder": str(raw)}}, TALK, raw) is None

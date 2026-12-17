@@ -245,6 +245,10 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
 
 ## Recent features
 
+- **Shared B-roll folder (optional):** scenery that fits many videos (a beach, a sunset) can live in one folder.
+  Choose it once in **⚙️ Settings**. Every talking draft may then also use those videos as B-roll, never as a
+  talk. No copies are made: each video is analysed once (a few Gemini requests the first time) and then kept.
+  Music videos (the motorbike mode) use only their own folder.
 - **Filler word counter (off by default):** say "um" or "şey" too often? Turn on **Filler word counter** in
   Settings and type the word. Each time you say it, a small counter pops up in the top-left corner, and the
   total shows at the end of the last talking scene. Ordinary uses such as "bir şey" or "her şey" are not

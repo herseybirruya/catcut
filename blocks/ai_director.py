@@ -2130,7 +2130,8 @@ def run(settings, mode, input_dir, workspace, index):
     speech = {}
     if use_speech:
         for cid, c in index["clips"].items():
-            if "duration" in c and not SKIP_FLAGS & set(c.get("flags", [])):
+            # a clip of the shared B-roll folder (proxy_maker) is a picture, never a talk
+            if "duration" in c and not SKIP_FLAGS & set(c.get("flags", [])) and not c.get("shared"):
                 segs = _usable_speech(c)
                 if segs:
                     speech[cid] = segs

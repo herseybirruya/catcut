@@ -748,6 +748,14 @@
     <div class="shead"><h3><span data-i="settings_btn"></span> <span class="saved" id="saved" data-i="saved"></span></h3><button class="ghost" id="sclose" data-i="close"></button></div>
     <div class="qs-grid" id="qs"></div>
       <div class="keybox">
+        <div class="klabel"><label class="f" for="broll-dir" data-i="sb_lbl"></label></div>
+        <div class="krow">
+          <input type="text" id="broll-dir" autocomplete="off" spellcheck="false" data-i-ph="sb_ph">
+          <button class="secondary" id="broll-pick" data-i="pick_btn" data-i-title="pick_t"></button>
+        </div>
+        <div class="kstat" data-i="sb_note"></div>
+      </div>
+      <div class="keybox">
         <div class="klabel"><label class="f" for="apikey" data-i="key_lbl"></label><button type="button" class="kbadge" id="key-info" data-i="key_badge" data-i-title="key_badge_t"></button></div>
         <div class="krow">
           <input type="password" id="apikey" autocomplete="off" spellcheck="false" data-i-ph="key_ph">
@@ -811,6 +819,12 @@ const L = {
   tlen_long_d: ["Rahat, sohbet tadında; ~10–15 dk bölümler. Konuşmalar aşırı kırpılmaz.", "Relaxed, conversational; ~10–15 min chapters. Conversations are not over-trimmed."],
   tlen_series_d: ["Her biri ~15–25 dk olan 2–3 ayrı YouTube bölümü; her bölüm kendi chapter_XX.mp4 dosyası.", "2–3 separate YouTube episodes of ~15–25 min each; every episode is its own chapter_XX.mp4."],
   tlen_saved: ["Hedef süre: {0}", "Target length: {0}"],
+  sb_lbl: ["Ortak B-roll klasörü (isteğe bağlı)", "Shared B-roll folder (optional)"],
+  sb_ph: ["Boş = kullanılmaz", "Empty = not used"],
+  sb_note: ["Konuşmalı her taslakta buradaki videolar da ara görüntü olarak kullanılabilir, konuşma sahnesi olmaz. Bir kez incelenir, sonra hazır bekler.",
+            "Every talking draft may also use these videos as B-roll, never as a talk. Each is analysed once, then kept."],
+  sb_saved: ["Ortak B-roll klasörü kaydedildi, bir sonraki taslakta kullanılır.", "Shared B-roll folder saved, the next draft uses it."],
+  sb_off: ["Ortak B-roll klasörü kaldırıldı.", "Shared B-roll folder removed."],
   pick_btn: ["📁 Seç", "📁 Browse"], pick_t: ["Klasörü sistem penceresinden seç", "Choose the folder from a system dialog"],
   pick_busy: ["Seçim penceresi açık…", "Picker open…"], pick_ok: ["📁 Klasör seçildi: {0}", "📁 Folder selected: {0}"],
   pick_cancel: ["Klasör seçimi iptal edildi.", "Folder selection cancelled."], pick_fail: ["Klasör seçilemedi: ", "Could not pick folder: "],
@@ -1266,6 +1280,7 @@ function updateMusicKeyBox() { $("mkeybox").style.display = (musicSource === "ap
 async function loadSettings() {
   const s = await api("/api/settings");
   musicSource = getPath(s, "audio.music_source") || "local"; updateMusicKeyBox();
+  $("broll-dir").value = getPath(s, "general.shared_broll_folder") || ""; brollSaved = $("broll-dir").value;
   const dm = getPath(s, "renderer.draft_mode"); draftMode = dm == null ? true : !!dm; applyState();
   memeCap = Number(getPath(s, "renderer.meme_max_sec")) || 3; imageMemeSec = Number(getPath(s, "renderer.image_meme_sec")) || 2.5;
   targetLength = getPath(s, "ai_director.target_length") || "short"; renderTlen();
@@ -1302,6 +1317,31 @@ async function loadSettings() {
     $("qs").appendChild(row);
   }
 }
+
+// ---- shared B-roll folder (settings general.shared_broll_folder) -----------
+let brollSaved = "", brollBusy = false;
+async function saveBroll() {
+  let v = $("broll-dir").value.trim();
+  if (v.length > 2 && v[0] === v[v.length - 1] && `"'`.includes(v[0])) v = v.slice(1, -1);  // "Copy as path"
+  $("broll-dir").value = v;
+  if (v === brollSaved) return;
+  try {
+    await post("/api/settings", nest("general.shared_broll_folder", v));
+    brollSaved = v; toast(t(v ? "sb_saved" : "sb_off"), true);
+  } catch (e) { toast(t("set_fail") + e.message); $("broll-dir").value = brollSaved; }
+}
+$("broll-dir").addEventListener("change", saveBroll);
+$("broll-dir").addEventListener("keydown", (e) => { if (e.key === "Enter") $("broll-dir").blur(); });
+$("broll-pick").addEventListener("click", async () => {
+  if (brollBusy) return;
+  const b = $("broll-pick"); brollBusy = true; b.disabled = true; b.textContent = t("pick_busy");
+  try {
+    const r = await post("/api/pick-folder", { lang: LANG, broll: true });
+    if (r.cancelled || !r.path) toast(t("pick_cancel"), "info");
+    else { $("broll-dir").value = r.path; await saveBroll(); }
+  } catch (e) { toast(t("pick_fail") + ((e && e.message) || e), false, { ms: 10000 }); }
+  finally { brollBusy = false; b.disabled = false; b.textContent = t("pick_btn"); }
+});
 
 // ---- Gemini API key (never shows the full secret) ------------------------
 let keyInfo = null;
