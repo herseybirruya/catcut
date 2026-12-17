@@ -46,9 +46,9 @@ def _is_quota(e):
     return getattr(e, "code", None) == 429 or bool(_QUOTA_RE.search(str(e)))
 
 
-def _frames(proxy, duration):
+def _frames(proxy, duration, every=FRAME_EVERY_S, limit=MAX_FRAMES):
     """[(second, jpeg bytes)] spread evenly over the clip; frames that cannot be read are left out."""
-    n = min(MAX_FRAMES, max(1, int(duration / FRAME_EVERY_S)))
+    n = min(limit, max(1, int(duration / every)))
     out = []
     for i in range(n):
         t = duration * (i + 0.5) / n

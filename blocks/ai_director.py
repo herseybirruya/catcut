@@ -2152,7 +2152,14 @@ def run(settings, mode, input_dir, workspace, index):
     single = usable_min < small_min + 1  # small folders -> one chapter
     target_s = _target_seconds(usable_min * 60, single, chapter_min, prof)
     total_lo, total_hi = prof["total"]
-    episodes = prof["episodes"]
+    montage = isinstance(mode.get("montage"), dict) and not use_speech   # a short music video with its own length
+    if montage:
+        from blocks import montage_planner
+        (total_lo, total_hi), single, episodes = montage_planner.minutes(mode), True, None
+        print(f"[ai_director] music video: {total_lo:g}-{total_hi:g} min, whatever length is chosen")
+        order = [item["id"] for item in summary]   # filming order
+    else:
+        episodes = prof["episodes"]
     print(f"[ai_director] target length: {length} (~{total_lo}-{total_hi} min total, "
           f"~{chapter_min:g} min chapters"
           + (f", {episodes[0]}-{episodes[1]} episodes" if episodes else "")
@@ -2237,12 +2244,15 @@ def run(settings, mode, input_dir, workspace, index):
     n_chapters = 1 if single else max(1, round((total_lo + total_hi) / 2 / chapter_min))
     if episodes and not single:
         n_chapters = min(max(n_chapters, episodes[0]), episodes[1])
-    fallback = lambda: _fallback(summary, cfg, preferred, target_s, n_chapters, vlog)
+    fallback = (lambda: montage_planner.plan(None, index, order, mode, workspace)) if montage else (
+        lambda: _fallback(summary, cfg, preferred, target_s, n_chapters, vlog))
     fallback_reason, ai_info, story = None, {}, None
     try:
         from providers import get_provider
         provider = get_provider(settings)
-        if vlog and hasattr(provider, "ask_json"):   # talking video: the story comes first
+        if montage:
+            raw = montage_planner.plan(provider, index, order, mode, workspace)
+        elif vlog and hasattr(provider, "ask_json"):   # talking video: the story comes first
             raw, story, ai_info = _tell_story(provider, settings, index, speech, workspace, cfg, channel_dna,
                                               (total_lo, total_hi), None if single else episodes)
         else:
@@ -2291,9 +2301,9 @@ def run(settings, mode, input_dir, workspace, index):
     vlog_cfg = {"ratio": cfg["min_speech_ratio"], "cap": cfg["max_consecutive_broll_sec"]}
     if vlog and not story:   # a story is never filled up to a length
         _speech_topup(chapters, index, speech, split_s)
-    if not story and (vlog or source == "ai"):  # without speech the fallback already is full length, in order
+    if not story and not montage and (vlog or source == "ai"):  # without speech the fallback already is full length, in order
         _fill(chapters, index, cfg, speech, target_s, preferred, vlog_cfg if vlog else None)
-    outro = None if story else _outro(chapters, index, speech, cfg, preferred)
+    outro = None if story or montage else _outro(chapters, index, speech, cfg, preferred)
     if outro:
         print(f"[ai_director] outro: {outro}")
     trimmed = _tighten_speech(chapters, speech, cfg) if use_speech else 0.0
@@ -2412,7 +2422,8 @@ def run(settings, mode, input_dir, workspace, index):
     tmp = plan_path.with_suffix(".json.tmp")  # atomic: a kill mid-write never leaves half a plan
     tmp.write_text(json.dumps(plan, indent=2, ensure_ascii=False), encoding="utf-8")
     os.replace(tmp, plan_path)
-    _say_if_length_is_off(plan["chapters"], prof, usable_min, talk_min)
+    if not montage:
+        _say_if_length_is_off(plan["chapters"], prof, usable_min, talk_min)
     for ch in plan["chapters"]:
         print(f"[ai_director] chapter {ch['chapter_id']}: '{ch['title']}' "
               f"{len(ch['scenes'])} scenes, {_secs(ch['scenes']) / 60:.1f} min")

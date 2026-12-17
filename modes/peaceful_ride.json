@@ -1,9 +1,10 @@
 {
   "id": "peaceful_ride",
   "title": "Huzurlu Motor Compilation",
-  "description": "Konuşma aramaz; motor ve manzara kliplerini müziğin ritmine göre akıcı şekilde dizer.",
+  "description": "Konuşma aramaz; en güzel sürüş ve manzara anlarından gündüzden geceye akan, 2-4 dakikalık müzikli bir video yapar.",
   "pacing": "chill",
   "preferred_tags": ["motorcycle", "scenic", "sunset", "road"],
+  "montage": { "total_minutes": [2, 4], "subject": "riding a motorbike" },
   "pipeline": [
     "proxy_maker",
     "media_tagger",

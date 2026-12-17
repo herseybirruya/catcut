@@ -93,7 +93,8 @@ choose, so the folder decides how good the story is. The free AI model does clea
 More on filming and splitting: [docs/cekim-rehberi.md](docs/cekim-rehberi.md) (Turkish).
 
 **Which mode?** *Cinematic Vlog* is for videos where people talk. *Huzurlu Motor Compilation* (motorbike rides and
-scenery with music, no talking) is simple and less tested: give it many different riding clips.
+scenery with music, no talking) makes a 2-4 minute video whatever length you choose: the AI looks at small frames, picks
+the best riding and view moments, and puts them in order from day to night. Give it many different riding clips.
 
 ---
 

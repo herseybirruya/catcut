@@ -413,12 +413,13 @@ class GeminiProvider(BaseProvider):
                 print(f"[gemini] switching edit plan model -> {models[models.index(model) + 1]}")
         raise RuntimeError("AI edit plan failed: " + " | ".join(errors))
 
-    def ask_json(self, prompt, schema, models=None):
-        """Text in, JSON by `schema` out (blocks/story_planner.py). The models are tried in order;
+    def ask_json(self, prompt, schema, models=None, low_res=False):
+        """Text (or a list of pictures and text, low_res: fewer tokens each) in, JSON by `schema` out. The models are tried in order;
         an unreadable answer is asked for once more. Returns (data, model)."""
         models = list(dict.fromkeys([*(models or []), self.model, *self.plan_fallback_models]))
         cfg = types.GenerateContentConfig(response_mime_type="application/json", response_schema=schema,
-                                          temperature=0.3, max_output_tokens=PLAN_MAX_OUTPUT_TOKENS)
+                                          temperature=0.3, max_output_tokens=PLAN_MAX_OUTPUT_TOKENS,
+                                          media_resolution=types.MediaResolution.MEDIA_RESOLUTION_LOW if low_res else None)
         errors = []
         for model in models:
             for _ in range(2):
