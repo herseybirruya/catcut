@@ -104,7 +104,7 @@
   @media (max-width: 640px) { .qs-grid { grid-template-columns: 1fr; } }
   .row { display: flex; align-items: center; justify-content: space-between; gap: 12px; font-size: 0.875rem; }
   .row select { width: auto; padding: 6px 10px; font-size: 0.8125rem; }
-  .row input.qtext.wide { width: 150px; }
+  .row input.qtext.wide { width: 170px; }
   .row input.qtext { width: 110px; padding: 6px 10px; font-size: 0.8125rem; }
   .switch { position: relative; width: 38px; height: 22px; flex: none; }
   .switch input { opacity: 0; width: 0; height: 0; }
@@ -1045,9 +1045,9 @@ const L = {
   q_fill_note: ["Her söyleyişte köşede küçük bir sayaç çıkar, sonda toplamı yazar. “Bir şey”, “her şey” sayılmaz. Açıp kapatınca videoyu yeniden oluştur.",
                 "A small counter pops up in the corner each time, the total shows at the end. Render the video again after switching it."],
   q_rates: ["Fiyatların TL karşılığı", "Prices in Turkish lira"], q_rates_bad: ["Kuru şöyle yaz: baht 1,3", "Write a rate like this: baht 1,3"],
-  q_rates_n: ["Para biriminin adını ve 1 biriminin kaç TL ettiğini yaz (birden çoksa: baht 1,3 dolar 42). Konuşmada geçen fiyatın etiketi “250 baht (325 TL)” olur. Boşsa TL yazılmaz.", "Write the currency and how many lira one unit is (several: baht 1,3 dolar 42). A spoken price then gets the tag “250 baht (325 TL)”. Leave empty to skip."],
-  q_rates_ok: ["Kur kaydedildi. İnce ayarda fiyat önerileri artık TL karşılığıyla gelir.", "Rate saved. Price suggestions in fine-tune now show lira too."],
-  q_rates_off: ["Kur silindi. Fiyat etiketinde TL yazmaz.", "Rate cleared. Price tags show no lira."],
+  q_rates_n: ["Para biriminin adını ve 1 biriminin kaç TL ettiğini yaz: baht 1,3 dolar 42. Konuşmada geçen fiyatın etiketi “250 baht (325 TL · 7,7 $)” olur; doları yazmazsan yalnız TL çıkar. Boşsa çeviri yapılmaz.", "Write each currency and how many lira one unit is: baht 1,3 dolar 42. A spoken price then gets the tag “250 baht (325 TL · 7,7 $)”; without dolar only lira is shown. Leave empty to skip."],
+  q_rates_ok: ["Kur kaydedildi. İnce ayarda fiyat önerileri artık TL (ve yazdıysan dolar) karşılığıyla gelir.", "Rate saved. Price suggestions in fine-tune now show lira (and dollars, if given) too."],
+  q_rates_off: ["Kur silindi. Fiyat etiketinde TL ve dolar yazmaz.", "Rate cleared. Price tags show no lira or dollars."],
   q_fillw: ["Sayılacak kelime", "Word to count"],
   q_fillw_empty: ["Tek bir kelime yaz, ör. şey", "Type one word, e.g. um"],
   tm_note: ["Kota/anahtar yoksa otomatik Yerel moda düşer.", "Falls back to Local if quota/key is unavailable."],
@@ -1284,7 +1284,7 @@ const QUICK = [
   { path: "audio.music_source", label: "q_msrc", type: "choice", options: ["api", "local", "hybrid"] },
   { path: "filler_counter.enabled", label: "q_fill", type: "bool", note: "q_fill_note" },
   { path: "filler_counter.word", label: "q_fillw", type: "text", def: "şey" },
-  { path: "visuals.lira_rates", label: "q_rates", type: "text", ph: "baht 1,3", note: "q_rates_n", empty: true, wide: true },
+  { path: "visuals.lira_rates", label: "q_rates", type: "text", ph: "baht 1,3 dolar 42", note: "q_rates_n", empty: true, wide: true },
   { path: "publish_kit.thumbnail_mode", label: "tm_lbl", type: "choice", def: "ai_design", note: "tm_note",
     options: [["ai_design", "tm_ai"], ["local_styled", "tm_local"], ["raw", "tm_raw"]] },
 ];

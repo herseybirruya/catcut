@@ -260,6 +260,13 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
 
 ## Recent features
 
+- **`useall` in a file name:** a cinematic shot that needs no cutting (a walk to the beach) can play whole.
+  Add `useall` to its file name, for example `DJI_20260929101559_beach_useall.MP4`, or to the name of a shortcut to it.
+  In a talking video it is never cut into short cutaways: it plays once, uncut and with music, at the topic change
+  nearest to when it was filmed. A long video named this way makes the draft that much longer.
+- **Price tags in three currencies:** in **⚙️ Settings › Prices in Turkish lira** type rates such as `baht 1,3 dolar 42`.
+  When a price is spoken, **Fine-tune** offers a corner tag like “250 baht (325 TL · 7,7 $)”. One click adds it; you can
+  edit or remove the text before saving. Without a dollar rate only lira is shown.
 - **Shared B-roll folder (optional):** scenery that fits many videos (a beach, a sunset) can live in one folder.
   Choose it once in **⚙️ Settings**. Every talking draft may then also use those videos as B-roll, never as a
   talk. No copies are made: each video is analysed once (a few Gemini requests the first time) and then kept.

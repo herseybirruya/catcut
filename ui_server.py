@@ -934,12 +934,13 @@ def _price_said(text):
     return m.group(1)
 
 
-_CURRENCY = {"$": "dolar", "€": "euro", "avro": "euro", "£": "sterlin", "฿": "baht"}
+_CURRENCY = {"$": "dolar", "€": "euro", "avro": "euro", "£": "sterlin", "฿": "baht", "₺": "lira", "tl": "lira"}
 
 
 def _with_lira(price, rates):
-    """"250 baht" -> "250 baht (325 TL)" with the rates the user typed in Settings ("baht 1,3 dolar 42").
-    Unchanged without a rate for that currency."""
+    """"250 baht" -> "250 baht (325 TL · 7,7 $)" with the rates the user typed in Settings ("baht 1,3 dolar 42"):
+    lira, and dollars too when a dollar rate is given (lira loses its value within months). A price in lira gets
+    only the dollars. Unchanged without a rate for that currency."""
     rates, num = re.sub(r"(\d)\s+([.,]\d)", r"\1\2", str(rates or "").strip()), r"(\d+(?:[.,]\d+)?)"
     if len(re.findall(num, rates)) > len(re.findall(r"(?!(?:tl|lira)\b)\b[^\W\d_]+", rates, re.I)):  # "1 baht = 1,3 TL"
         rates = re.sub(r"(?<![\d.,])1\s+(?=[^\W\d_]+[\s:=]+\d)", "", rates)
@@ -947,12 +948,12 @@ def _with_lira(price, rates):
         else re.findall(r"([^\W\d_]+)[\s:=]*" + num, rates)
     rates = {_CURRENCY.get(k.lower(), k.lower()): float(v.replace(",", ".")) for k, v in pairs}
     m = re.search(r"(\d[\d.,]*)(?:\s(bin|milyon)(?:\s(\d{1,3}))?)?", price, re.I)
-    word = re.search(r"[$€£฿]|[^\W\d_]+$", price)
+    word = re.search(r"[$€£฿₺]|[^\W\d_]+$", price)
     if not m or not word:
         return price
-    word = word.group(0).lower()
-    rate = rates.get(_CURRENCY.get(word, word))
-    if not rate:
+    cur = _CURRENCY.get(word.group(0).lower(), word.group(0).lower())
+    rate, usd = (1.0 if cur == "lira" else rates.get(cur)), rates.get("dolar")
+    if not rate or (cur == "lira" and not usd):
         return price
     num = m.group(1).strip(".,")
     num = re.sub(r"[.,]", "", num) if re.fullmatch(r"\d{1,3}([.,]\d{3})+", num) else num.replace(",", ".")
@@ -961,8 +962,12 @@ def _with_lira(price, rates):
     except ValueError:  # "1.200.50"
         return price
     lira *= rate
-    text = f"{lira:,.0f}" if lira >= 10 else f"{lira:.1f}"
-    return f"{price} ({text.translate({44: '.', 46: ','})} TL)"
+    fmt = lambda x: (f"{x:,.0f}" if x >= 10 else f"{x:.1f}".removesuffix(".0") if x >= 1
+                     else f"{x:.2f}").translate({44: ".", 46: ","})
+    said = [] if cur == "lira" else [f"{fmt(lira)} TL"]
+    if usd and cur != "dolar":
+        said.append(f"{fmt(lira / usd)} $")
+    return f"{price} ({' · '.join(said)})"
 
 
 def _price_tag(clip, start, end):
