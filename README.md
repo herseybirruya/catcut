@@ -43,7 +43,7 @@ subtitles) and tells you how to fix anything missing before the server starts.
 **1. Get the code and install the dependencies**
 
 ```bash
-git clone <your-fork-url> catcut
+git clone https://github.com/herseybirruya/catcut.git
 cd catcut
 python -m venv .venv
 # macOS / Linux:
@@ -76,13 +76,38 @@ Paste your Gemini key in **⚙️ Settings** (see below), choose your footage fo
 
 ---
 
+## Before you start: one folder = one video
+
+CatCut does **not** sort your footage into topics. It makes one video out of everything in the folder you
+choose, so the folder decides how good the story is. The free AI model does clearly better with one topic per folder.
+
+- **Split by topic** ("Island guide", "Breakfast at 7-Eleven"), or by day if there is no clear topic.
+- **Name the folder after the place or topic.** CatCut reads the name to know where you were filming.
+- **Split before the first draft.** A clip that is moved later counts as new and is processed again.
+- **To keep your originals where they are, use symbolic links, not Finder aliases** (CatCut follows links, skips
+  aliases, and does not process a linked clip twice). macOS / Linux:
+  `ln -s "/full/path/clip.MP4" "/full/path/My topic/"`
+- **Say hello and goodbye on camera.** CatCut cannot invent an opening that was not filmed.
+- **Avoid loud music while you talk.** CatCut cannot remove music from a recording, and it can bring a copyright claim.
+
+More on filming and splitting: [docs/cekim-rehberi.md](docs/cekim-rehberi.md) (Turkish).
+
+**Which mode?** *Cinematic Vlog* is for videos where people talk. *Huzurlu Motor Compilation* (motorbike rides and
+scenery with music, no talking) is simple and less tested: give it many different riding clips.
+
+---
+
 ## Adding your API keys safely
 
 1. Open **⚙️ Settings** in the top bar.
 2. Paste your key into **Gemini API Key** and click **Save Key**.
-3. Optional: paste a **Jamendo Client ID** to enable royalty-free music from the Jamendo API.
-   To use your own songs, put them into the `music/` folder (create it next to `start.py`). Without any
-   music, scenery shots keep their own sound; **Music volume: Off** in Settings does the same.
+3. Music: put your songs into the `music/` folder (create it next to `start.py`), for example from the
+   [YouTube Audio Library](https://www.youtube.com/audiolibrary). If a song says "attribution required", credit it in
+   your video description. Without any music, scenery shots keep their own sound; **Music volume: Off** in Settings does
+   the same.
+4. Optional: **Music source: hybrid** or **api** in Settings plus a **Jamendo Client ID** also downloads songs from
+   Jamendo. Those songs come with Creative Commons terms and can still get a copyright claim: check each licence
+   before you publish.
 
 The keys are written to a local `.env` file in the project folder (file permissions are set to
 owner-only). The UI only ever shows a masked version (`AIza…x9Qk`). `.env` is listed in
@@ -208,8 +233,8 @@ New mode? Add a JSON file in `modes/` with a `pipeline` list and it appears as a
 - **Told when the AI was weak:** if Gemini was busy and its backup model made the edit, or a video could not
   be tagged, a yellow note above the preview says so. **Retry AI Edit** runs only what is missing, the edit
   and the render. If Gemini still does not answer, the edit you have is kept.
-- **The length you chose:** when the AI leaves conversations out and the cut ends up too short, CatCut adds
-  them in filming order (not for "Short").
+- **The length you chose** is a wish, not a promise: if the story comes out much shorter, the AI looks once more at
+  the conversations it left out, but nothing is added just to fill time.
 - **Faster on a Mac:** the Mac's video chip also reads the originals while the small copies are made. Windows
   and Linux work as before.
 - **Earlier projects:** New Project moves the old one to a list under the settings; **Open** brings it back with
