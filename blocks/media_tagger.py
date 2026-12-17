@@ -1,10 +1,14 @@
 """media_tagger: tag each clip ONCE via the AI provider on its 360p proxy; cache forever.
 
 media_index.json is rewritten atomically after EVERY tagged clip, so a crash or an exhausted
-API quota never loses finished work; a re-run only tags the clips that are still untagged."""
+API quota never loses finished work; a re-run only tags the clips that are still untagged.
+
+A long clip is sent as still frames: a whole 18-minute proxy took minutes to upload and was often
+never answered."""
 import json
 import os
 import re
+import subprocess
 from pathlib import Path
 
 # Auto-rendered by the UI settings drawer. Read from settings["media_tagger"].
@@ -12,6 +16,10 @@ SETTINGS_SCHEMA = {
     "enabled": {"type": "bool", "default": True, "label": "Enable AI visual tagging"},
     "max_tags": {"type": "number", "default": 8, "label": "Max tags per clip"},
 }
+
+LONG_CLIP_S = 300        # clips longer than this are tagged from frames
+FRAME_EVERY_S = 20       # close enough to see every place, and a child or a plate (privacy tags)
+MAX_FRAMES = 60
 
 # Quota / rate-limit errors (the provider already rotated keys + backed off before raising).
 _QUOTA_RE = re.compile(r"\b429\b|RESOURCE_EXHAUSTED|quota|rate.?limit", re.I)
@@ -36,6 +44,29 @@ def _tagged(clip):
 
 def _is_quota(e):
     return getattr(e, "code", None) == 429 or bool(_QUOTA_RE.search(str(e)))
+
+
+def _frames(proxy, duration):
+    """[(second, jpeg bytes)] spread evenly over the clip; frames that cannot be read are left out."""
+    n = min(MAX_FRAMES, max(1, int(duration / FRAME_EVERY_S)))
+    out = []
+    for i in range(n):
+        t = duration * (i + 0.5) / n
+        r = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(proxy), "-frames:v", "1",
+                            "-f", "image2pipe", "-c:v", "mjpeg", "-q:v", "5", "-"], capture_output=True)
+        if r.returncode == 0 and r.stdout:
+            out.append((t, r.stdout))
+    return out
+
+
+def _analyze(provider, clip, max_tags):
+    duration = clip.get("duration") or 0
+    if duration > LONG_CLIP_S and hasattr(provider, "analyze_frames"):
+        frames = _frames(clip["proxy_path"], duration)
+        if frames:
+            print(f"[media_tagger] long clip ({duration / 60:.0f} min): looking at {len(frames)} frames")
+            return provider.analyze_frames(frames, max_tags=max_tags)
+    return provider.analyze_clip(clip["proxy_path"], max_tags=max_tags)
 
 
 def run(settings, mode, input_dir, workspace, index):
@@ -64,7 +95,7 @@ def run(settings, mode, input_dir, workspace, index):
     for n, (cid, clip) in enumerate(todo, 1):
         print(f"[media_tagger] ({n}/{len(todo)}) tagging {cid}")  # "(i/N)" drives the UI bar
         try:
-            res = provider.analyze_clip(clip["proxy_path"], max_tags=int(cfg["max_tags"]))
+            res = _analyze(provider, clip, int(cfg["max_tags"]))
         except Exception as e:
             if _is_quota(e):
                 _quota_summary(index, taggable, e)

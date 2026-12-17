@@ -35,6 +35,9 @@ PROMPT = (
     "vehicle license plate appears (these two do not count toward the tag limit)."
 )
 
+FRAMES_NOTE = ("The images are still frames of ONE long video clip, in order, taken at these times: {times}. "
+               "Describe the clip as a whole. There is no motion to judge, so never use the flag 'shaky'. ")
+
 PLAN_PROMPT = """You are a professional video editor. Plan a draft edit from the clip list below.
 MODE: {mode}
 CONSTRAINTS: {constraints}
@@ -319,7 +322,14 @@ class GeminiProvider(BaseProvider):
             raise RuntimeError("Gemini failed to process uploaded video")
         return f, f
 
-    def analyze_clip(self, proxy_path, max_tags=8):
+    def analyze_frames(self, frames, max_tags=8):
+        """Like analyze_clip, for a long clip: frames = [(second, jpeg bytes)]. Small and quick, nothing
+        is uploaded and processed first."""
+        parts = [types.Part.from_bytes(data=jpg, mime_type="image/jpeg") for _, jpg in frames]
+        times = ", ".join(f"{int(t) // 60}:{int(t) % 60:02d}" for t, _ in frames)
+        return self.analyze_clip(None, max_tags, parts, FRAMES_NOTE.format(times=times))
+
+    def analyze_clip(self, proxy_path, max_tags=8, parts=None, note=""):
         schema = {
             "type": "object",
             "properties": {
@@ -337,11 +347,11 @@ class GeminiProvider(BaseProvider):
         )
 
         def call(client):  # uploaded files belong to one key, so upload per attempt
-            part, uploaded = self._video_part(proxy_path, client)
+            video, uploaded = (None, None) if parts else self._video_part(proxy_path, client)
             try:
                 return client.models.generate_content(
                     model=self.model,
-                    contents=[part, PROMPT.format(n=max_tags, flags=QUALITY_FLAGS)],
+                    contents=[*(parts or [video]), note + PROMPT.format(n=max_tags, flags=QUALITY_FLAGS)],
                     config=cfg,
                 )
             finally:
