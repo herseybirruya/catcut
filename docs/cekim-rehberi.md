@@ -34,7 +34,11 @@ Klasörde olmasın:
 - aynı şeyi ikinci kez anlattığın çekim
 - cebinde açık kalmış kamera, deneme çekimi
 
-Orijinalleri silme. Her video için yeni bir klasör aç ve çekimleri oraya taşı ya da kopyala.
+Bölmeyi taslaktan **önce** yap ve orijinalleri silme. CatCut'ın daha önce işlediği bir çekimi taşırsan onu yeni sanar ve
+baştan işler.
+
+Klasörün adı çekildiği yer ya da konu olsun ("Koh Phangan"). CatCut bu addan nerede olduğunuzu anlar. Ücretsiz yapay
+zekâ tek konulu klasörde belirgin şekilde daha iyi kurgu yapar.
 
 ## 3. Dosya adı
 
