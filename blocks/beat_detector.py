@@ -64,7 +64,8 @@ DEFAULT_VIBE = "upbeat"
 PACING_VIBE = {"chill": "chill", "calm": "chill", "fast": "energetic", "energetic": "energetic",
                "upbeat": "upbeat"}
 SKIP_FLAGS = {"too_short", "pocket_shot"}
-NON_COMMERCIAL = ("-nc", "-nd")   # CC NonCommercial / NoDerivatives are not sync-safe
+# CC NonCommercial / NoDerivatives are not sync-safe; ShareAlike would put the whole video under the same licence
+RESTRICTED = ("-nc", "-nd", "-sa")
 
 
 def _cfg(settings):
@@ -201,6 +202,11 @@ def _mask(text, client_id=""):
     return text.replace(client_id, "***") if client_id else text
 
 
+def _is_safe(licence):
+    """True only for a known licence that allows a video that earns money and stays the owner's."""
+    return bool(licence) and not any(x in licence for x in RESTRICTED)
+
+
 def _jamendo_search(client_id, vibe, strict):
     import requests
     spec = VIBES[vibe]
@@ -209,22 +215,23 @@ def _jamendo_search(client_id, vibe, strict):
               "vocalinstrumental": "instrumental", "audioformat": "mp32",
               "audiodlformat": "mp32", "boost": "popularity_total",
               "durationbetween": f"{API_DURATION[0]}_{API_DURATION[1]}"}
-    if strict:  # commercial-safe: no NonCommercial / NoDerivatives licenses
-        params.update(ccnc="false", ccnd="false")
+    if strict:  # commercial-safe: no NonCommercial / NoDerivatives / ShareAlike licenses
+        params.update(ccnc="false", ccnd="false", ccsa="false")
     r = requests.get(JAMENDO_URL, params=params, timeout=API_TIMEOUT_S)
     r.raise_for_status()
     data = r.json()
     if data.get("headers", {}).get("status") != "success":
         raise RuntimeError(data.get("headers", {}).get("error_message") or "Jamendo error")
     return [t for t in data.get("results", [])
-            if t.get("audiodownload_allowed") and t.get("audiodownload")]
+            if t.get("audiodownload_allowed") and t.get("audiodownload")
+            and (not strict or _is_safe(t.get("license_ccurl")))]
 
 
 def _jamendo_download(cfg, t, vibe, strict):
     """Download (or reuse cached) one Jamendo track. Returns (path, attribution)."""
     import requests
     lic = t.get("license_ccurl", "")
-    commercial_safe = bool(lic) and not any(x in lic for x in NON_COMMERCIAL)
+    commercial_safe = _is_safe(lic)
     cache = Path(cfg["api_cache_folder"]).expanduser()
     cache = cache if cache.is_absolute() else ROOT / cache
     cache.mkdir(parents=True, exist_ok=True)

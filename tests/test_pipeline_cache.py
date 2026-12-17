@@ -358,3 +358,17 @@ def test_only_a_mac_reads_video_with_its_chip_and_falls_back(monkeypatch, tmp_pa
     monkeypatch.setattr(proxy_maker.sys, "platform", platform)
     assert not proxy_maker._make_proxy(tmp_path / "a.mp4", tmp_path / "p.mp4", 360)
     assert ["-hwaccel" in c for c in cmds] == hardware and "libx264" in cmds[-1]
+
+
+def test_only_songs_without_licence_strings_count_as_safe(monkeypatch):
+    import types
+    import requests
+    from blocks import beat_detector
+    cc = "http://creativecommons.org/licenses/"
+    licences = {"ok": cc + "by/3.0/", "alike": cc + "by-sa/3.0/", "nc": cc + "by-nc/3.0/", "unknown": ""}
+    songs = [{"name": n, "license_ccurl": u, "audiodownload_allowed": True, "audiodownload": "x"} for n, u in licences.items()]
+    answer = types.SimpleNamespace(raise_for_status=lambda: None,
+                                   json=lambda: {"headers": {"status": "success"}, "results": songs})
+    monkeypatch.setattr(requests, "get", lambda *a, **k: answer)
+    assert [t["name"] for t in beat_detector._jamendo_search("id", "chill", strict=True)] == ["ok"]
+    assert len(beat_detector._jamendo_search("id", "chill", strict=False)) == 4
