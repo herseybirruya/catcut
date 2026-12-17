@@ -403,6 +403,31 @@ class GeminiProvider(BaseProvider):
                 print(f"[gemini] switching edit plan model -> {models[models.index(model) + 1]}")
         raise RuntimeError("AI edit plan failed: " + " | ".join(errors))
 
+    def ask_json(self, prompt, schema, models=None):
+        """Text in, JSON by `schema` out (blocks/story_planner.py). The models are tried in order;
+        an unreadable answer is asked for once more. Returns (data, model)."""
+        models = list(dict.fromkeys([*(models or []), self.model, *self.plan_fallback_models]))
+        cfg = types.GenerateContentConfig(response_mime_type="application/json", response_schema=schema,
+                                          temperature=0.3, max_output_tokens=PLAN_MAX_OUTPUT_TOKENS)
+        errors = []
+        for model in models:
+            for _ in range(2):
+                try:
+                    resp = self._with_rotation(
+                        lambda c: c.models.generate_content(model=model, contents=prompt, config=cfg), model)
+                except Exception as e:   # unavailable / quota / unknown model -> next model
+                    errors.append(f"{model}: {self.short_error(e)}")
+                    break
+                try:
+                    data = json.loads(resp.text or "")
+                except Exception:        # blocked, cut off or not JSON
+                    data = None
+                if isinstance(data, dict):
+                    return data, model
+                errors.append(f"{model}: unreadable answer")
+            print(f"[gemini] {errors[-1]}")
+        raise RuntimeError("AI request failed: " + " | ".join(errors))
+
     def suggest_revision(self, request, plan_summary, language="tr"):
         """One-line request + plan summary (scene ids, lengths, tags) -> {"patches", "reply"}.
         The patches are only a suggestion: blocks/revision_agent.py checks every one of them."""

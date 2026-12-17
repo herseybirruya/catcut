@@ -1,0 +1,413 @@
+"""Story first, pictures second. Used by ai_director for talking videos.
+
+1. notes   every talk is read on its own: which sentences belong together, what they are about, and
+           which are a greeting, a goodbye or camera talk. Cached in workspace/story_notes.json.
+2. story   from the notes only: episodes with a beginning, topics in a sensible order and an end.
+3. check   the finished text of each episode is read once more; bad starts, jumps and leftovers go.
+4. shots   pictures over speech only where they fit the sentence. The face is the default.
+
+The AI never writes a time: sentences and sections are numbered and the code turns numbers into
+cuts, so a cut always lies between two sentences. Nothing is ever added to reach a length.
+"""
+import hashlib
+import json
+import os
+import re
+from pathlib import Path
+
+NOTES_FILE = "story_notes.json"
+NOTES_VERSION = 2
+KINDS = ("greeting", "talk", "activity", "banter", "farewell", "behind_camera", "unclear")
+NEVER_USED = ("behind_camera", "unclear")
+BATCH_SENTENCES = 260      # one notes request; longer talks are split
+MAX_SAME_SHOT = 3          # cutaways one clip may give to one episode
+SCENIC_S = 5.0             # length of a scenery break between two topics
+JOIN_GAP_S = 1.5           # consecutive sections closer than this become one scene
+MAX_CUT_SHARE = 0.25       # the last check may remove at most this share of an episode
+DATE_RE = re.compile(r"(20\d{2})[-_]?(\d{2})[-_]?(\d{2})[-_ T]?(\d{2})[-_.]?(\d{2})[-_.]?(\d{2})")
+
+_int, _str = {"type": "integer"}, {"type": "string"}
+
+
+def _obj(**props):
+    return {"type": "object", "properties": props, "required": list(props)}
+
+
+def _arr(items):
+    return {"type": "array", "items": items}
+
+
+NOTES_SCHEMA = _obj(clips=_arr(_obj(
+    id=_str, concept=_str,
+    sections=_arr(_obj(**{"from": _int, "to": _int}, kind={"type": "string", "enum": list(KINDS)},
+                       topic=_str, quality=_int)))))
+STORY_SCHEMA = _obj(episodes=_arr(_obj(
+    title=_str, premise=_str, ending=_str,
+    parts=_arr(_obj(section=_str, why=_str, scenic_clip_before=_str)))))
+CHECK_SCHEMA = _obj(drop=_arr(_obj(**{"from": _int, "to": _int}, why=_str)), opening_ok={"type": "boolean"},
+                    ending_ok={"type": "boolean"}, summary=_str)
+SHOTS_SCHEMA = _obj(shots=_arr(_obj(line=_int, clip=_str, why=_str)))
+
+NOTES_PROMPT = """You are the assistant editor of a travel vlog. Read the transcripts below and write editing notes.
+Each clip has numbered sentences: number|seconds|text. Speech recognition made the text, so some words are wrong: judge
+by the context.
+
+Split every clip into consecutive sections. A section is one complete thought or topic that a viewer understands from
+its first sentence to its last; put the question and its answer, or the setup and its punchline, in the same section.
+Usual size: 4 to 25 sentences. Never start a section in the middle of a thought.
+kind:
+- greeting: they greet the viewer or say where they are to open a video ("Selamlar", "Merhaba", "Hello, we are in ...").
+  It is always its own section, even if it is one or two sentences, and whatever stands before it is behind_camera
+- talk: they tell the viewer something (experience, prices, advice, opinion)
+- activity: something is happening or being shown (walking somewhere, eating, riding, a room tour)
+- banter: jokes or playful talk between them that is fun to watch
+- farewell: they close the video (thanks, goodbye, "that's all for today")
+- behind_camera: not meant for the viewer: setting up the camera or sound, "are we recording", what to edit later,
+  private talk before the greeting or after the farewell
+- unclear: noise, song lyrics, strangers, or text that makes no sense
+topic: what is said, max 12 words, in {language}. quality: 1 weak, 2 fine, 3 a highlight.
+concept: what this clip is as a whole, max 15 words, in {language} (example: "a walk to the shop, told on the way").
+Every sentence belongs to exactly one section. Use the given numbers and ids.
+
+CLIPS:
+{clips}"""
+
+STORY_PROMPT = """You are the story editor of a travel vlog. Below are notes on everything that was filmed, in filming order.
+Build the story FIRST, from what is said; pictures come later.
+CHANNEL: {channel}
+{footage}
+
+Make {episodes} Each episode is a separate video that a stranger can follow.
+- subject: decide what the episode is about (one place, one day or one theme) and say it in premise. Talk about an
+  earlier trip or another place never opens the episode; it comes later as a comparison, or stays out.
+- beginning: open with a greeting section followed by the next sections of the same clip, or with a section that tells
+  where they are and what this is about. Never open in the middle of a topic.
+- middle: group sections by topic. Sections about the same topic stand next to each other. Keep the order inside one
+  clip unless there is a strong reason. The order of filming is the default order of topics.
+- end: a farewell section or a real conclusion, as the very last part. A farewell never stands anywhere else, a
+  greeting only at the start.
+- do not jump back and forth between clips. Go to another place or day only at a topic change.
+- length: {length} This is a wish, not a duty. Keep everything that is interesting or useful and belongs to the story;
+  leave out weak, repeated and off-topic sections. A shorter good episode beats a longer one with filler.
+- use every section at most once.
+scenic_clip_before: id of a clip from PICTURES for a short scenery break before this part, only when place or topic really
+changes; otherwise "". Not more than about one break per three minutes.
+title, premise, ending (how it closes) and why: short, in {language}."""
+
+CHECK_PROMPT = """You are the last person to check a vlog episode before it is shown. This is everything that is said in it, in
+order: number|text. A line with === marks a cut to another place in the footage.
+TITLE: {title}
+Find lines that hurt the story and list them in drop (from, to = line numbers, both included):
+- an opening that starts in the middle of a thought
+- greetings after the opening; goodbyes or closing words before the end, with the sentences that belong to them
+- talk that is not meant for the viewer (camera, recording, editing), and noise: repeated words that mean nothing there
+- a piece right after a cut that nobody can understand without what was cut away
+- sentences after the natural ending; the last line must sound like an end, not like the start of another subject
+Keep jokes, laughs and small stumbles: they are the charm of this channel. If it is fine, drop nothing.
+opening_ok / ending_ok: would the opening and the ending feel natural after your drops? summary: one sentence in {language}.
+
+{script}"""
+
+SHOTS_PROMPT = """Choose pictures to show over parts of a spoken vlog episode. The speakers' faces are the default and are good to watch.
+EPISODE (number|text):
+{script}
+
+PICTURES (id|seconds|what is seen):
+{pictures}
+
+Add a picture only when
+- it shows what that sentence talks about (the same place, object, food or event), or
+- the talk is a longer general part about the trip or the island and a scenery shot from that place gives air.
+Never show something that contradicts the words (a night market while they talk about breakfast). Never cover a joke, a
+reaction, the first lines or the last lines, or a line where they show something on camera. Leave at least 4 lines between two
+pictures. Whole minutes without a picture are fine. Use one clip at most {same} times. why: max 6 words."""
+
+
+def filmed(clip):
+    """Sort key and label of when a clip was filmed: the date in its file name, else ''."""
+    m = DATE_RE.search(Path(clip.get("path") or "").name)
+    return "{}-{}-{} {}:{}".format(*m.groups()[:5]) if m else ""
+
+
+def filming_order(index):
+    """Clip ids by the date in the file name. A clip without one keeps its place after the files
+    that stand before it in path order."""
+    out, last = [], ""
+    for cid in sorted(index["clips"], key=lambda c: Path(index["clips"][c].get("path") or "")):
+        own = DATE_RE.search(Path(index["clips"][cid].get("path") or "").name)
+        key = "".join(own.groups()) if own else last
+        last = key
+        out.append((key, len(out), cid))
+    return [cid for _, _, cid in sorted(out)]
+
+
+# ---------------------------------------------------------------- 1. notes ------------------
+def _signature(segs):
+    text = json.dumps([NOTES_VERSION, [[g["start"], g["end"], g["text"]] for g in segs]], ensure_ascii=False)
+    return hashlib.sha1(text.encode("utf-8")).hexdigest()[:16]
+
+
+def _batches(speech, order):
+    """[[(clip id, first sentence, last sentence + 1)]]: small clips share a request."""
+    out, size = [[]], 0
+    for cid in order:
+        n, parts = len(speech[cid]), max(1, -(-len(speech[cid]) // BATCH_SENTENCES))
+        for k in range(parts):
+            a, b = n * k // parts, n * (k + 1) // parts
+            if out[-1] and size + b - a > BATCH_SENTENCES:
+                out.append([])
+                size = 0
+            out[-1].append((cid, a, b))
+            size += b - a
+    return [b for b in out if b]
+
+
+def _sections(raw, a, b):
+    """The AI's sections as clean, non-overlapping [from, to] ranges inside [a, b)."""
+    out, at = [], a
+    for s in sorted((s for s in raw if isinstance(s, dict)), key=lambda s: _num(s.get("from"), b)):
+        lo, hi = max(at, _num(s.get("from"), b)), min(b - 1, _num(s.get("to"), -1))
+        if lo > hi:
+            continue
+        kind = s.get("kind") if s.get("kind") in KINDS else "talk"
+        out.append({"from": lo, "to": hi, "kind": kind, "topic": str(s.get("topic") or "")[:140],
+                    "quality": min(3, max(1, _num(s.get("quality"), 2)))})
+        at = hi + 1
+    return out
+
+
+def _num(v, default):
+    try:
+        return int(v)
+    except (TypeError, ValueError):
+        return default
+
+
+def make_notes(index, speech, ask, workspace, language):
+    """{clip id: {"concept", "sections"}}; clips that were read before cost nothing."""
+    path = Path(workspace) / NOTES_FILE
+    try:
+        cache = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        cache = {}
+    cache = cache if isinstance(cache, dict) else {}
+    key = {cid: _signature(segs) for cid, segs in speech.items()}
+    todo = [cid for cid in filming_order(index) if cid in speech and key[cid] not in cache]
+    batches = _batches(speech, todo)
+    fresh = {}
+    for n, batch in enumerate(batches, 1):
+        print(f"[story] ({n}/{len(batches)}) reading {len(batch)} talk(s)")
+        text = "\n".join(
+            f"## id={cid} filmed={filmed(index['clips'][cid]) or '?'} seen: "
+            f"{index['clips'][cid].get('visual_summary') or '?'}\n" + "\n".join(
+                f"{i}|{speech[cid][i]['start']:.0f}|{speech[cid][i]['text'].strip()}" for i in range(a, b))
+            for cid, a, b in batch)
+        data = ask(NOTES_PROMPT.format(language=language, clips=text), NOTES_SCHEMA, "notes")
+        said = {}
+        for c in data.get("clips") or []:
+            if isinstance(c, dict):
+                said.setdefault(str(c.get("id", "")).replace("id=", "").strip(), c)
+        for cid, a, b in batch:
+            c = said.get(cid) or {}
+            note = fresh.setdefault(cid, {"concept": str(c.get("concept") or "")[:200], "sections": []})
+            got = _sections(c.get("sections") or [], a, b)
+            if not got:
+                raise RuntimeError(f"no usable notes for clip {cid}")
+            note["sections"] += got
+        for cid in {cid for cid, _, _ in batch}:
+            if fresh[cid]["sections"][-1]["to"] >= 0 and not any(cid == c for later in batches[n:] for c, _, _ in later):
+                cache[key[cid]] = fresh[cid]
+        tmp = path.with_suffix(".json.tmp")
+        tmp.write_text(json.dumps(cache, indent=1, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, path)
+    return {cid: cache[key[cid]] for cid in speech}
+
+
+# ---------------------------------------------------------------- 2. story ------------------
+def _mmss(sec):
+    return f"{int(sec // 60)}:{int(sec % 60):02d}"
+
+
+def _footage(index, speech, notes, sections, pictures):
+    lines = ["SECTIONS (id|length|kind|quality|topic):"]
+    for cid in filming_order(index):
+        if cid not in notes:
+            continue
+        mine = [(sid, s) for sid, s in sections.items() if s["clip_id"] == cid]
+        if not mine:
+            continue
+        n = notes[cid]
+        lines.append(f"# clip {cid} filmed {filmed(index['clips'][cid]) or '?'}: {n['concept']}")
+        lines += [f"{sid}|{_mmss(s['seconds'])}|{s['kind']}|{s['quality']}|{s['topic']}" for sid, s in mine]
+    lines.append("PICTURES (clips without speech: id|seconds|what is seen):")
+    lines += [f"{cid}|{index['clips'][cid]['duration']:.0f}|{filmed(index['clips'][cid])} "
+              f"{index['clips'][cid].get('visual_summary') or ''}" for cid in pictures]
+    return "\n".join(lines)
+
+
+def _number_sections(index, speech, notes):
+    out = {}
+    for n, cid in enumerate((c for c in filming_order(index) if c in notes), 1):
+        for k, s in enumerate(notes[cid]["sections"], 1):
+            if s["kind"] in NEVER_USED:
+                continue
+            segs = speech[cid][s["from"]:s["to"] + 1]
+            if segs:
+                out[f"{n}.{k}"] = {**s, "clip_id": cid, "seconds": sum(g["end"] - g["start"] for g in segs)}
+    return out
+
+
+def _tidy(parts, sections):
+    """Rules the story must keep even if the AI forgets them: greeting first, farewell last. A greeting
+    takes the talk it opens along: "Hello, we are in X" must not stand before another place."""
+    kind, clip = (lambda p: sections[p["section"]]["kind"]), (lambda p: sections[p["section"]]["clip_id"])
+    byes = [p for p in parts if kind(p) == "farewell"]
+    body = [p for p in parts if kind(p) != "farewell"]
+    i = next((i for i, p in enumerate(body) if kind(p) == "greeting"), None)
+    if i is not None:
+        j = i + 1
+        while j < len(body) and clip(body[j]) == clip(body[i]) and kind(body[j]) != "greeting":
+            j += 1
+        body = body[i:j] + [p for p in body[:i] + body[j:] if kind(p) != "greeting"]
+    return body + byes[-1:]
+
+
+def make_story(index, speech, notes, pictures, ask, length_text, episodes_text, channel, language):
+    """[{"title", "premise", "parts": [{"section", "scenic"}]}], every section at most once."""
+    sections = _number_sections(index, speech, notes)
+    if not sections:
+        raise RuntimeError("no section worth telling was found in the talks")
+    prompt = STORY_PROMPT.format(channel=channel or "-", language=language, length=length_text,
+                                 episodes=episodes_text,
+                                 footage=_footage(index, speech, notes, sections, pictures))
+    data = ask(prompt, STORY_SCHEMA, "story")
+    used, out = set(), []
+    for ep in data.get("episodes") or []:
+        parts = []
+        for p in (ep.get("parts") or [] if isinstance(ep, dict) else []):
+            sid = str(p.get("section") or "").strip() if isinstance(p, dict) else ""
+            if sid in sections and sid not in used:
+                used.add(sid)
+                scenic = str(p.get("scenic_clip_before") or "").strip()
+                parts.append({"section": sid, "why": str(p.get("why") or "")[:120],
+                              "scenic": scenic if scenic in pictures else ""})
+        parts = _tidy(parts, sections)
+        if parts:
+            out.append({"title": str(ep.get("title") or f"Part {len(out) + 1}")[:100],
+                        "premise": str(ep.get("premise") or "")[:300], "parts": parts})
+    if not out:
+        raise RuntimeError("the story has no usable section")
+    return out, sections
+
+
+# ---------------------------------------------------------------- 3. check, 4. shots --------
+def _lines(ep, sections, speech):
+    """Every sentence of the episode: [{"clip_id", "i", "part"}]."""
+    return [{"clip_id": sections[p["section"]]["clip_id"], "i": i, "part": k}
+            for k, p in enumerate(ep["parts"])
+            for i in range(sections[p["section"]]["from"], sections[p["section"]]["to"] + 1)]
+
+
+def _script(lines, speech):
+    out, prev = [], None
+    for n, ln in enumerate(lines, 1):
+        if prev and (ln["clip_id"] != prev["clip_id"] or ln["i"] != prev["i"] + 1):
+            out.append("===")
+        out.append(f"{n}|{speech[ln['clip_id']][ln['i']]['text'].strip()}")
+        prev = ln
+    return "\n".join(out)
+
+
+def check_story(ep, lines, speech, ask, language):
+    """Drop what the last reader found, at most MAX_CUT_SHARE of the episode. Returns (lines, report)."""
+    data = ask(CHECK_PROMPT.format(title=ep["title"], language=language, script=_script(lines, speech)),
+               CHECK_SCHEMA, "check")
+    drop = set()
+    for d in data.get("drop") or []:
+        a, b = _num(d.get("from"), 0), _num(d.get("to"), -1)
+        rng = set(range(max(1, a), min(len(lines), b) + 1))
+        if len(drop | rng) <= max(3, MAX_CUT_SHARE * len(lines)):
+            drop |= rng
+    kept = [ln for n, ln in enumerate(lines, 1) if n not in drop]
+    report = {"dropped": len(drop), "opening_ok": bool(data.get("opening_ok")),
+              "ending_ok": bool(data.get("ending_ok")), "summary": str(data.get("summary") or "")[:300]}
+    return (kept or lines), report
+
+
+def choose_shots(lines, index, speech, pictures, ask):
+    """{line number: clip id} of pictures that fit a sentence."""
+    if not pictures or len(lines) < 8:
+        return {}
+    pics = "\n".join(f"{cid}|{index['clips'][cid]['duration']:.0f}|{index['clips'][cid].get('visual_summary') or ''}"
+                     for cid in pictures)
+    data = ask(SHOTS_PROMPT.format(script=_script(lines, speech), pictures=pics, same=MAX_SAME_SHOT),
+               SHOTS_SCHEMA, "shots")
+    out, last, count = {}, -9, {}
+    for s in sorted((s for s in data.get("shots") or [] if isinstance(s, dict)), key=lambda s: _num(s.get("line"), 0)):
+        n, cid = _num(s.get("line"), 0), str(s.get("clip") or "").strip()
+        if cid not in pictures or not 3 <= n <= len(lines) - 3 or n - last < 4 or count.get(cid, 0) >= MAX_SAME_SHOT:
+            continue
+        out[n], last = cid, n
+        count[cid] = count.get(cid, 0) + 1
+    return out
+
+
+def _scenes(ep, lines, shots, sections, index, speech):
+    """Scenes in ai_director's raw plan format. `shots` of a scene: [[second in the clip, clip id]]."""
+    scenes, prev, seen = [], None, {}
+    for n, ln in enumerate(lines, 1):
+        g, cid = speech[ln["clip_id"]][ln["i"]], ln["clip_id"]
+        part = ep["parts"][ln["part"]]
+        new_part = prev is None or prev["part"] != ln["part"]
+        if new_part and part["scenic"] and prev is not None:
+            v, k = index["clips"][part["scenic"]], seen.get(part["scenic"], 0)
+            seen[part["scenic"]] = k + 1
+            a = min(max(0.0, v["duration"] * (0.3 + 0.25 * k)), max(0.0, v["duration"] - SCENIC_S))
+            scenes.append({"clip_id": part["scenic"], "start": round(a, 2), "end": round(min(v["duration"], a + SCENIC_S), 2),
+                           "role": "b_roll", "reason": "scenery break"})
+        doing = sections[part["section"]]["kind"] == "activity"
+        joined = (prev is not None and scenes[-1]["role"] == "a_roll"
+                  and prev["clip_id"] == cid and prev["i"] + 1 == ln["i"]
+                  and (not new_part or (scenes[-1].get("pauses") == doing
+                                        and g["start"] - scenes[-1]["end"] <= JOIN_GAP_S)))
+        if joined:
+            scenes[-1]["end"] = g["end"]
+        else:
+            scenes.append({"clip_id": cid, "start": g["start"], "end": g["end"], "role": "a_roll", "shots": [],
+                           "pauses": doing,
+                           "reason": sections[part["section"]]["topic"]})
+        if n in shots:
+            scenes[-1]["shots"].append([g["start"], shots[n]])
+        prev = ln
+    return scenes
+
+
+def plan(index, speech, ask, workspace, language="en", length_text="", episodes_text="one episode.", channel="",
+         skip_flags=()):
+    """The whole story plan: ({"chapters": [...]}, report)."""
+    pictures = [cid for cid in filming_order(index) if not speech.get(cid)
+                and index["clips"][cid].get("duration", 0) >= SCENIC_S
+                and not set(skip_flags) & set(index["clips"][cid].get("flags", []))]
+    notes = make_notes(index, speech, ask, workspace, language)
+    print("[story] building the story")
+    episodes, sections = make_story(index, speech, notes, pictures, ask, length_text, episodes_text, channel, language)
+    chapters, report = [], []
+    for k, ep in enumerate(episodes, 1):
+        lines = _lines(ep, sections, speech)
+        print(f"[story] checking episode {k}/{len(episodes)}: '{ep['title']}'")
+        try:
+            lines, rep = check_story(ep, lines, speech, ask, language)
+        except Exception as e:   # the story itself is fine: say it and go on
+            print(f"[story] NOTICE: episode {k} could not be checked again ({type(e).__name__})")
+            rep = {"dropped": 0, "unchecked": True}
+        try:
+            shots = choose_shots(lines, index, speech, pictures, ask)
+        except Exception as e:
+            print(f"[story] NOTICE: no pictures could be chosen for episode {k} ({type(e).__name__})")
+            shots = {}
+        rep.update(title=ep["title"], premise=ep["premise"], shots=len(shots))
+        print(f"[story] episode {k}: {rep['dropped']} sentence(s) removed, {len(shots)} picture(s) chosen. "
+              f"{rep.get('summary', '')}")
+        chapters.append({"title": ep["title"], "scenes": _scenes(ep, lines, shots, sections, index, speech)})
+        report.append(rep)
+    return {"chapters": chapters}, report

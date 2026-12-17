@@ -46,6 +46,10 @@ Target length (settings ai_director.target_length, LENGTH_PROFILES): "short" (~8
 3-6 min chapters, target is a ceiling), "medium" (~15-25 min, 6-8 min chapters), "long"
 (~30-45 min, 10-15 min chapters, whole conversations kept) and "series" (2-3 standalone
 YouTube episodes of ~15-25 min; extra chapters are merged into at most 3 episodes).
+
+Story first (blocks/story_planner.py): with speech and an AI provider that has ask_json, the story
+plan replaces the one-shot plan. Then no talk is added to reach the length, and B-roll appears only
+where the story asked for it. The fills and topic matching above serve the plans without a story.
 """
 import json
 import math
@@ -56,6 +60,7 @@ import time
 from collections import Counter
 from pathlib import Path
 
+from blocks import story_planner
 from blocks.transcriber import CREDIT_RE
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -146,11 +151,14 @@ INTRO_ANIM_TAGS = {"cartoon", "animated", "animation"}  # marks an animated intr
 # Usable-speech filter (drops Whisper hallucinations such as repeated credits over music).
 MIN_WPS = 1.0             # words per second of a real spoken segment
 MIN_WORDS_PER_SEG = 2.0   # clip average; single-word noise streams are not speech
-SLOW_WORD_MAX_S = 2.0      # a lone word slower than MIN_WPS still counts next to a sentence
+SLOW_WORD_MAX_S = 2.1      # a lone word slower than MIN_WPS still counts next to a sentence
 MIN_SPEECH_COVERAGE = 0.15  # share of the clip that must be speech
+GREETING_MAX_S = 6.0       # ... and a greeting may be slower still: the recogniser stretches it over the pause
+GREETING_RE = re.compile(r"(?i)\b(selam\w*|merhaba\w*|hoş ?geldiniz|hello|hi|hey|welcome)\b")
 MAX_REPEATS = 2           # the same sentence more often than this = hallucination loop
 # Speech blocks = complete thoughts: consecutive sentences with short pauses.
 BLOCK_GAP_S = 0.8
+ACTIVITY_GAP_S = 4.0      # silence kept while something is shown (eating, walking, riding)
 BLOCK_MAX_S = 30.0
 MIN_BLOCK_S = 2.0
 BROLL_SPEECH_SHARE = 0.5  # b_roll that is mostly usable speech is really a_roll
@@ -169,6 +177,7 @@ OVERLAY_MIN_S = 2.5       # shortest cutaway worth showing
 OVERLAY_PIECE_S = 0.75    # min part of a cutaway on either side of a jump cut
 JUMP_SNAP_S = 1.5         # cutaways move up to this far to hide a jump cut
 # User-starred Key Shots (workspace/key_shots.json, written by the UI).
+STORY_MODEL = "gemini-3.5-flash"   # settings ai.gemini_story_model
 KEY_SHOTS_FILE = "key_shots.json"
 KEY_PLACEMENTS = ("auto", "hook", "outro")
 KEY_HOOK_S = COLD_OPEN_S  # hook = cold-open teaser length
@@ -297,10 +306,14 @@ def _usable_speech(clip):
     coverage = sum(s["end"] - s["start"] for s in segs) / clip["duration"]
     if avg_words < MIN_WORDS_PER_SEG or coverage < MIN_SPEECH_COVERAGE:
         return []
-    # one slow word right before or after a real sentence belongs to it ("... Hoşça kalın.")
-    return [s for s in heard if s in segs or s["end"] - s["start"] <= SLOW_WORD_MAX_S and any(
-        -BLOCK_GAP_S <= g["start"] - s["end"] <= BLOCK_GAP_S
-        or -BLOCK_GAP_S <= s["start"] - g["end"] <= BLOCK_GAP_S for g in segs)]
+    # one slow word right before or after a real sentence belongs to it ("... Hoşça kalın."); the
+    # second round catches the word before that word ("Selamlar." "Adadayız." "Burada ...")
+    for _ in range(2):
+        segs = [s for s in heard if s in segs or s["end"] - s["start"] <= (
+            GREETING_MAX_S if GREETING_RE.search(s["text"]) else SLOW_WORD_MAX_S) and any(
+            -BLOCK_GAP_S <= g["start"] - s["end"] <= BLOCK_GAP_S
+            or -BLOCK_GAP_S <= s["start"] - g["end"] <= BLOCK_GAP_S for g in segs)]
+    return segs
 
 
 def _blocks(segs, used=()):
@@ -317,8 +330,8 @@ def _blocks(segs, used=()):
 
 
 def _recorded(index):
-    """Clip ids in recording (path) order: files added to the folder later sit at the index's end."""
-    return sorted(index["clips"], key=lambda cid: Path(index["clips"][cid].get("path") or ""))
+    """Clip ids in filming order: the date in the file name, else the place in the folder."""
+    return story_planner.filming_order(index)
 
 
 def _summary(index, speech):
@@ -700,6 +713,10 @@ def _clean(raw, index, cfg, speech, use_speech, single_chapter, external_intro=F
                            "clip_id": cid, "start": round(start, 2), "end": round(end, 2),
                            "role": role, "tags": clip.get("tags", []),
                            "reason": s.get("reason", "")})
+            if s.get("shots"):
+                scenes[-1]["shots"] = s["shots"]
+            if s.get("pauses"):
+                scenes[-1]["pauses"] = True
         if scenes:
             n = len(chapters) + 1
             chapters.append({"chapter_id": n, "title": ch.get("title") or f"Chapter {n}",
@@ -757,65 +774,6 @@ def _speech_topup(chapters, index, speech, goal_s):
                     break
                 _add_a_roll(ch, cid, a, b, index, "speech top-up")
                 need -= b - a
-
-
-def _add_skipped_talk(chapters, index, speech, goal_s):
-    """Still shorter than chosen: add talk the AI left out until the spoken content reaches goal_s.
-    Whole unused clips go first (most talk first), then the rest of the used ones; everything lands
-    at its place in recording order. Returns the seconds added."""
-    need = goal_s - sum(_secs(ch["scenes"], "a_roll") for ch in chapters)
-    if need <= 0 or not chapters:
-        return 0.0
-    order, used = {cid: i for i, cid in enumerate(_recorded(index))}, _used(chapters)
-    talks = {s["clip_id"] for ch in chapters for s in ch["scenes"] if s["role"] == "a_roll"}
-    free = {}
-    for cid, segs in speech.items():
-        left = [g for g in segs if not any(g["start"] < e and g["end"] > b for b, e in used.get(cid, []))]
-        free[cid] = [(a, b) for a, b in _blocks(left, used.get(cid, [])) if b - a >= MIN_BLOCK_S]
-    total = lambda cid: sum(b - a for a, b in free[cid])
-    added = 0.0
-    for cid in sorted((c for c in free if free[c]), key=lambda c: (c in talks, -total(c))):
-        if cid in talks:
-            ch = next(c for c in chapters if any(s["clip_id"] == cid and s["role"] == "a_roll" for s in c["scenes"]))
-        else:
-            ch = chapters[0]   # the last chapter that talks about something filmed earlier
-            for c in chapters:
-                if any(s["role"] == "a_roll" and order[s["clip_id"]] < order[cid] for s in c["scenes"]):
-                    ch = c
-            scenes, first = ch["scenes"], True
-            earlier = [i for i, s in enumerate(scenes) if s["role"] == "a_roll" and order[s["clip_id"]] < order[cid]]
-            spoken = [i for i, s in enumerate(scenes) if s["role"] == "a_roll"]
-            pos = earlier[-1] + 1 if earlier else spoken[0] if spoken else len(scenes)
-        for a, b in free[cid]:
-            if added >= need:
-                return added
-            if cid not in talks and first:
-                first = False
-                scenes.insert(pos, {"scene_id": "", "clip_id": cid, "start": round(a, 2), "end": round(b, 2),
-                                    "role": "a_roll", "tags": index["clips"][cid].get("tags", []),
-                                    "reason": "skipped talk"})
-            else:
-                _add_a_roll(ch, cid, a, b, index, "skipped talk")
-            added += b - a
-    return added
-
-
-def _split_long_chapters(chapters, max_n, max_s):
-    """A chapter far over its longest length is cut in two where a new clip starts talking,
-    nearest its middle (only as many times as max_n chapters allow)."""
-    while chapters and len(chapters) < max_n:
-        k = max(range(len(chapters)), key=lambda i: _secs(chapters[i]["scenes"]))
-        scenes, half = chapters[k]["scenes"], _secs(chapters[k]["scenes"]) / 2
-        talk = [i for i, s in enumerate(scenes) if s["role"] == "a_roll"]
-        cuts = [b for a, b in zip(talk, talk[1:]) if scenes[a]["clip_id"] != scenes[b]["clip_id"]]
-        if half * 2 <= max_s * 1.2 or not cuts:
-            break
-        at = min(cuts, key=lambda i: abs(_secs(scenes[:i]) - half))
-        title = chapters[k].get("title") or ""
-        chapters.insert(k + 1, {**chapters[k], "title": f"{title} (2)" if title else title, "scenes": scenes[at:]})
-        chapters[k]["scenes"] = scenes[:at]
-    for n, ch in enumerate(chapters, 1):
-        ch["chapter_id"] = n
 
 
 def _insert_broll(scenes, sc, cap):
@@ -989,8 +947,9 @@ def _tighten_speech(chapters, speech, cfg):
                 out.append(s)
                 continue
             pieces, cur = [], [segs[0]["start"], segs[0]["end"]]
+            room = max(gap, ACTIVITY_GAP_S) if s.get("pauses") else gap   # doing something is no dead air
             for g in segs[1:]:
-                if g["start"] - cur[1] > gap and cur[1] - cur[0] >= min_piece:
+                if g["start"] - cur[1] > room and cur[1] - cur[0] >= min_piece:
                     pieces.append(cur)
                     cur = [g["start"], g["end"]]
                 else:
@@ -1173,6 +1132,51 @@ def _attach_overlay(run, starts, p, src, topic=None):
         s.setdefault("overlays", []).append(o)
 
 
+def _place_story_shots(chapters, index, speech, cfg):
+    """Cutaways the story asked for (`shots` of a scene: [[second in the clip, clip id]]), and only
+    those: a shot that would cover a reaction, a run's edge or another cutaway is left out."""
+    d, placed, skipped = max(cfg["overlay_sec"], cfg["min_broll_duration_sec"]), 0, 0
+    order = {cid: i for i, cid in enumerate(_recorded(index))}
+    for ch in chapters:
+        sc, i, t = ch["scenes"], 0, 0.0
+        while i < len(sc):
+            if sc[i]["role"] != "a_roll":
+                t += sc[i]["end"] - sc[i]["start"]
+                i += 1
+                continue
+            j, run, starts, end = i, [], [], t
+            while j < len(sc) and sc[j]["role"] == "a_roll":
+                run.append(sc[j])
+                starts.append(end)
+                end += sc[j]["end"] - sc[j]["start"]
+                j += 1
+            want = {(t0 + at - s["start"], cid) for s, t0 in zip(run, starts)
+                    for at, cid in s.get("shots", []) if s["start"] - 1.0 <= at < s["end"]}
+            slots, free = [], t + OVERLAY_EDGE_S
+            for p, cid in sorted(want):
+                p = _dodge_cuts(max(p, t + OVERLAY_EDGE_S), d, starts[1:])
+                if free <= p <= end - OVERLAY_EDGE_S - d:
+                    slots.append((p, cid, False))
+                    free = p + d + OVERLAY_EDGE_S
+                else:
+                    skipped += 1
+            zones = _reaction_zones(run, starts, index, cfg["reaction_buffer_sec"])
+            slots, _, lost = _avoid_reactions(slots, zones, t, end, d, starts[1:])
+            skipped += lost
+            for p, cid, _ in slots:
+                src = _pool_window(index, speech, _used(chapters), d, set(), set(), order, cid, {cid})
+                if src:
+                    _attach_overlay(run, starts, p, src)
+                    placed += 1
+                else:
+                    skipped += 1
+            i, t = j, end
+        for s in sc:
+            s.pop("shots", None)
+            s.pop("pauses", None)
+    return placed, skipped
+
+
 def _topic_slots(slots, mentions, t0, t1, cuts, d, head, lex, shown):
     """Steer cutaway slots onto spoken topics. slots = [p]; mentions = [(timeline t, concept)].
     A slot within head/2 of a mention moves onto that sentence; otherwise a new slot is added
@@ -1335,6 +1339,27 @@ def _arrange_broll(chapters, index, speech, cfg, preferred, lex=None, mentions=N
     for key in ("reaction zones", "reaction shifted", "reaction skipped"):
         stats[key] += 0
     return stats, {k: dict(v) for k, v in topics.items()}
+
+
+# ---------------------------------------------------------------- story --------------------
+def _tell_story(provider, settings, index, speech, workspace, cfg, channel_dna, minutes, episodes):
+    """(raw plan, story report, {"model", "wanted"}) from blocks/story_planner.py. The notes and the
+    last checks are easy and go to the everyday model; building the story goes to the stronger one."""
+    wanted = settings.get("ai", {}).get("gemini_story_model") or STORY_MODEL
+    info = {"model": wanted, "wanted": wanted}
+
+    def ask(prompt, schema, step):
+        data, model = provider.ask_json(prompt, schema, [wanted] if step != "notes" else None)
+        if step == "story":
+            info["model"] = model
+        return data
+
+    raw, report = story_planner.plan(
+        index, speech, ask, workspace, language="Turkish" if settings.get("general", {}).get("language") == "tr" else "English",
+        length_text=f"about {minutes[0]}-{minutes[1]} minutes for {'all episodes together' if episodes else 'the episode'}.",
+        episodes_text=f"1 to {episodes[1]} episodes, only as many as the material carries." if episodes else "exactly one episode.",
+        channel=channel_dna, skip_flags=SKIP_FLAGS)
+    return raw, report, info
 
 
 # ---------------------------------------------------------------- key shots ----------------
@@ -2213,12 +2238,16 @@ def run(settings, mode, input_dir, workspace, index):
     if episodes and not single:
         n_chapters = min(max(n_chapters, episodes[0]), episodes[1])
     fallback = lambda: _fallback(summary, cfg, preferred, target_s, n_chapters, vlog)
-    fallback_reason, ai_info = None, {}
+    fallback_reason, ai_info, story = None, {}, None
     try:
         from providers import get_provider
         provider = get_provider(settings)
-        raw = provider.generate_edit_plan(summary, mode, constraints)
-        ai_info = dict(getattr(provider, "last_plan_info", None) or {})
+        if vlog and hasattr(provider, "ask_json"):   # talking video: the story comes first
+            raw, story, ai_info = _tell_story(provider, settings, index, speech, workspace, cfg, channel_dna,
+                                              (total_lo, total_hi), None if single else episodes)
+        else:
+            raw = provider.generate_edit_plan(summary, mode, constraints)
+            ai_info = dict(getattr(provider, "last_plan_info", None) or {})
         source = "ai"
     except Exception as e:
         fallback_reason = _safe_reason(e)
@@ -2245,6 +2274,8 @@ def run(settings, mode, input_dir, workspace, index):
         print(f"[ai_director] WARNING: {fallback_reason}; using deterministic fallback")
         chapters = _clean(fallback(), index, cfg, speech, use_speech, single, has_intro)
         source = "fallback"
+    if source != "ai":
+        story = None
     if source != "ai" and settings.get("ai_director", {}).get("keep_ai_plan"):
         try:  # a retry that got no answer must not replace an AI edit with the plain one
             had = json.loads((Path(workspace) / "edit_plan.json").read_text(encoding="utf-8")).get("source")
@@ -2252,22 +2283,17 @@ def run(settings, mode, input_dir, workspace, index):
             had = None
         if had == "ai":
             raise RuntimeError(f"[ai_director] The AI did not answer, the edit you have is kept: {fallback_reason}")
-    if episodes and not single:
+    if episodes and not single and not story:
         merged = _merge_episodes(chapters, episodes[1])
         if merged:
             print(f"[ai_director] series: {merged} chapter merge(s) -> {len(chapters)} episode(s)")
 
     vlog_cfg = {"ratio": cfg["min_speech_ratio"], "cap": cfg["max_consecutive_broll_sec"]}
-    if vlog:
+    if vlog and not story:   # a story is never filled up to a length
         _speech_topup(chapters, index, speech, split_s)
-        if length != "short" and not single:  # "short" asks for a dense cut, never for more
-            added = _add_skipped_talk(chapters, index, speech, total_lo * 60)
-            if added:
-                print(f"[ai_director] {added / 60:.1f} min of skipped talk added to reach {total_lo} min")
-                _split_long_chapters(chapters, episodes[1] if episodes else n_chapters, prof["chapter"][1] * 60)
-    if vlog or source == "ai":  # without speech the fallback already is full length, in order
+    if not story and (vlog or source == "ai"):  # without speech the fallback already is full length, in order
         _fill(chapters, index, cfg, speech, target_s, preferred, vlog_cfg if vlog else None)
-    outro = _outro(chapters, index, speech, cfg, preferred)
+    outro = None if story else _outro(chapters, index, speech, cfg, preferred)
     if outro:
         print(f"[ai_director] outro: {outro}")
     trimmed = _tighten_speech(chapters, speech, cfg) if use_speech else 0.0
@@ -2275,7 +2301,13 @@ def run(settings, mode, input_dir, workspace, index):
         print(f"[ai_director] trimmed {trimmed:.1f}s of dead air (gaps > "
               f"{cfg['max_speech_gap_sec']:g}s)")
     narrative = {}
-    if use_speech:  # Phase 1D narrative rules (channel_dna.md section 3)
+    if story:
+        narrative["story"] = story
+        last = next((s for s in reversed(chapters[-1]["scenes"]) if s["role"] == "a_roll"), None)
+        if last:
+            last["final_beat"] = True
+            narrative["final_beat"] = {"status": "ok" if story[-1].get("ending_ok") else "neutral", "action": "kept"}
+    elif use_speech:  # Phase 1D narrative rules (channel_dna.md section 3)
         byes = _strip_early_farewells(chapters, speech, cfg)
         narrative["early_farewells_removed"] = byes
         if byes:
@@ -2292,7 +2324,10 @@ def run(settings, mode, input_dir, workspace, index):
               f"{op['setup_inserted']} setup sentence(s) restored, {len(op['flagged'])} flagged")
     _pad_speech(chapters, index, cfg, speech)
     topics, lex = {}, {}
-    if vlog:
+    if story:
+        placed, left_out = _place_story_shots(chapters, index, speech, cfg)
+        print(f"[ai_director] B-roll: {placed} picture(s) that fit the words, {left_out} left out, nothing filled")
+    elif vlog:
         lex = _topic_lexicon(cfg, index, speech)
         st, topics = _arrange_broll(chapters, index, speech, cfg, preferred, lex,
                                     _topic_mentions(lex, speech))

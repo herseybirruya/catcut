@@ -25,6 +25,7 @@ Talk to the owner in Turkish. Code, comments and commit messages follow what the
 | `blocks/proxy_maker.py` | 360p proxies, clip ids, cross-project `clip_cache.json` |
 | `blocks/transcriber.py`, `blocks/media_tagger.py` | Whisper and Gemini tags, once per clip |
 | `blocks/beat_detector.py` | music choice and beats (`audio_plan.json`) |
+| `blocks/story_planner.py` | the story of a talking video: notes per talk (`story_notes.json`), episodes, check, pictures |
 | `blocks/ai_director.py` | edit plan (`edit_plan.json`) and the local fallback plan |
 | `blocks/renderer.py` | FFmpeg render and chapter cache |
 | `blocks/color.py` | colour tags and the HDR to SDR conversion, for proxies, renders and thumbnails |

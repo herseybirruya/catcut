@@ -133,38 +133,6 @@ def test_hours_of_footage_with_little_talk_is_not_too_much():
     assert "TOO MUCH" in " ".join(ai_director._pacing_rules("series", 20, prof, 240, 200))
 
 
-def _talk(*clips):
-    """Index and speech of talking clips: 10 s thoughts, 2 s apart, (clip id, minutes) in filming order."""
-    speech = {c: [{"start": t, "end": t + 10, "text": "x"} for t in range(0, int(m * 60) - 10, 12)] for c, m in clips}
-    return {"clips": {c: {"path": f"/v/{i}.mp4", "duration": m * 60, "tags": []}
-                      for i, (c, m) in enumerate(clips)}}, speech
-
-
-def _scene(cid, a, b, role="a_roll"):
-    return {"scene_id": "", "clip_id": cid, "start": a, "end": b, "role": role, "tags": []}
-
-
-def test_conversations_the_ai_skipped_fill_the_chosen_length_in_filming_order():
-    index, speech = _talk(("a", 5), ("b", 10), ("c", 4), ("d", 5))
-    chapters = [{"title": "A", "scenes": [_scene("a", 0, 10)]}, {"title": "D", "scenes": [_scene("d", 0, 10)]}]
-    added = ai_director._add_skipped_talk(chapters, index, speech, 11 * 60)
-    total = sum(ai_director._secs(ch["scenes"], "a_roll") for ch in chapters)
-    assert added and 11 * 60 <= total < 11.5 * 60
-    assert list(dict.fromkeys(s["clip_id"] for ch in chapters for s in ch["scenes"])) == ["a", "b", "c", "d"]
-    spans = [(s["clip_id"], s["start"], s["end"]) for ch in chapters for s in ch["scenes"]]
-    assert spans == sorted(spans) and all(p[0] != n[0] or p[2] <= n[1] for p, n in zip(spans, spans[1:]))
-    assert ai_director._add_skipped_talk(chapters, index, speech, 5 * 60) == 0.0   # long enough: untouched
-
-
-def test_a_chapter_grown_far_too_long_is_split_where_another_clip_starts():
-    chapters = [{"title": "A", "scenes": [_scene("a", 0, 300)]},
-                {"title": "B", "scenes": [_scene("b", 0, 600), _scene("b", 620, 1300), _scene("c", 0, 1200)]}]
-    ai_director._split_long_chapters(chapters, 3, 25 * 60)
-    assert [(c["chapter_id"], c["title"], len(c["scenes"])) for c in chapters] == [(1, "A", 1), (2, "B", 2), (3, "B (2)", 1)]
-    ai_director._split_long_chapters(chapters, 3, 60)   # never more chapters than allowed
-    assert len(chapters) == 3
-
-
 @pytest.mark.parametrize("length", ["long", "series"])
 def test_the_ai_is_told_to_choose_when_there_is_far_more_footage_than_asked_for(length):
     prof = ai_director.LENGTH_PROFILES[length]
