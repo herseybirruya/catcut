@@ -40,6 +40,7 @@ FALLBACK_BPM = 120.0
 JAMENDO_URL = "https://api.jamendo.com/v3.0/tracks/"
 API_TIMEOUT_S = 15
 API_DURATION = (90, 600)       # seconds; long enough to loop smoothly under a chapter
+MONTAGE_PLAYLIST = 6
 PLAYLIST_SLACK = 0.6           # playlist tracks must score within this of the best match
 API_BONUS = 0.1                # hybrid: small preference for the tag-matched API track
 ANALYZE_OFFSET_S, ANALYZE_S = 20.0, 60.0   # analyze a representative minute, not the intro
@@ -343,6 +344,8 @@ def run(settings, mode, input_dir, workspace, index):
     print(f"[beat_detector] vibe '{vibe}' (votes {votes}), source '{source}'")
 
     size = max(1, int(cfg["playlist_size"]))
+    if size > 1 and mode.get("montage"):   # music all the way through: a long one needs more songs
+        size = max(size, MONTAGE_PLAYLIST)
     api = _jamendo_pick(cfg, vibe, size) if source in ("api", "hybrid") else []
     candidates = {}  # path -> (origin, attribution)
     for path, attr in api:

@@ -28,7 +28,7 @@ def test_one_visit_per_clip_and_day_before_night():
     assert visits == ["a", "b", "dark"]
     for cid in visits:
         own = [s for s in scenes if s["clip_id"] == cid]
-        assert len(own) == mp.SHOTS_PER_CLIP and all(x["end"] < y["start"] for x, y in zip(own, own[1:]))
+        assert len(own) == 6 and all(x["end"] < y["start"] for x, y in zip(own, own[1:]))
 
 
 def test_rooms_and_blurred_moments_are_left_out():
@@ -48,7 +48,7 @@ def test_many_clips_stay_short_and_all_get_a_turn():
 def test_views_are_mixed_in_but_do_not_take_over():
     notes = {"a": _moments(100, quality=4) + [dict(m, t=m["t"] + 100) for m in _moments(100, "scenery", quality=4)]}
     shown = [s["reason"].split(",")[0] for s in mp.choose(_index(a=200), notes, ["a"], 240)]
-    assert shown.count("scenery") == mp.VIEWS_PER_CLIP and shown.count("wanted") == mp.SHOTS_PER_CLIP - mp.VIEWS_PER_CLIP
+    assert shown.count("scenery") == 2 and shown.count("wanted") == 4
 
 
 def test_moments_are_looked_at_once(tmp_path, monkeypatch):
@@ -82,3 +82,26 @@ def test_a_clip_judged_strictly_still_gets_a_short_turn():
     notes = {"a": _moments(60), "b": _moments(60, quality=2), "c": _moments(60, quality=1)}
     shown = [s["clip_id"] for s in mp.choose(_index(a=60, b=60, c=60), notes, ["a", "b", "c"], 240)]
     assert shown.count("b") == 2 and shown.count("a") > 2 and "c" not in shown
+
+
+def test_more_footage_gives_a_longer_video_up_to_the_limit():
+    def secs(clips, dur):
+        names = [f"c{i:02d}" for i in range(clips)]
+        got = mp.choose(_index(**{n: dur for n in names}), {n: _moments(dur) for n in names}, names, 900)
+        return sum(s["end"] - s["start"] for s in got)
+    assert secs(4, 120) < secs(4, 400) < secs(12, 400) <= secs(60, 400) <= 900
+
+
+def test_a_long_video_gets_parts_that_never_split_a_clip():
+    scenes = [{"clip_id": f"c{i // 8}", "start": i * 8, "end": i * 8 + 5} for i in range(96)]   # 12 clips, 8 min
+    got = mp.parts(scenes)
+    assert len(got) == 3 and [s for g in got for s in g] == scenes
+    assert all(a[-1]["clip_id"] != b[0]["clip_id"] for a, b in zip(got, got[1:]))
+    assert len(mp.parts(scenes[:24])) == 1
+
+
+def test_a_song_with_a_quiet_start_does_not_stretch_the_first_shot():
+    ch = [{"scenes": [{"clip_id": "a", "start": 10, "end": 15, "role": "b_roll"},
+                      {"clip_id": "b", "start": 10, "end": 15, "role": "b_roll"}]}]
+    ai_director._snap_to_beats(ch, _index(a=100, b=100), [[9.5, 23.4, 24.0]], 0.0)
+    assert [s["end"] for s in ch[0]["scenes"]] == [15, 14.5]

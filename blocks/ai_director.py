@@ -983,6 +983,9 @@ def _pad_speech(chapters, index, cfg, speech):
         s["end"] = round(min(hi, s["end"] + after), 2)
 
 
+BEAT_PULL_S = 2.0   # a song with a long quiet start must not stretch a shot up to its first beat
+
+
 def _snap_to_beats(chapters, index, grids, offset, floor=MIN_SCENE_S, speech=None):
     """Retime B-roll ends so cuts land on beats (timeline = chapter start, music starts there;
     each chapter snaps to the beats of its own playlist track). A shot never snaps below
@@ -998,7 +1001,7 @@ def _snap_to_beats(chapters, index, grids, offset, floor=MIN_SCENE_S, speech=Non
                 limit = min(nxt + [index["clips"][s["clip_id"]]["duration"]])
                 room = limit - s["start"]
                 want = t + max(s["end"] - s["start"], floor)
-                cands = [b for b in beats if floor <= b - t <= room]
+                cands = [b for b in beats if floor <= b - t <= room and abs(b - want) <= BEAT_PULL_S]
                 if cands:
                     s["end"] = round(s["start"] + min(cands, key=lambda b: abs(b - want)) - t, 2)
                 elif s["end"] - s["start"] < floor <= room:
@@ -2152,11 +2155,11 @@ def run(settings, mode, input_dir, workspace, index):
     single = usable_min < small_min + 1  # small folders -> one chapter
     target_s = _target_seconds(usable_min * 60, single, chapter_min, prof)
     total_lo, total_hi = prof["total"]
-    montage = isinstance(mode.get("montage"), dict) and not use_speech   # a short music video with its own length
+    montage = isinstance(mode.get("montage"), dict) and not use_speech   # a music video with its own length
     if montage:
         from blocks import montage_planner
-        (total_lo, total_hi), single, episodes = montage_planner.minutes(mode), True, None
-        print(f"[ai_director] music video: {total_lo:g}-{total_hi:g} min, whatever length is chosen")
+        (total_lo, total_hi), single, episodes = montage_planner.minutes(mode), False, None
+        print(f"[ai_director] music video: {total_lo:g}-{total_hi:g} min, by the footage, not by the chosen length")
         order = [item["id"] for item in summary]   # filming order
     else:
         episodes = prof["episodes"]

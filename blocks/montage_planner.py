@@ -2,7 +2,8 @@
 
 A clip tagged "motorcycle" can be a hotel room for half of its length, so the AI looks at small frames of
 every clip once (montage_notes.json) and says what each moment shows. Plain code does the rest: the best
-moments, every clip in one visit and in filming order, day before sunset before night, a few minutes long.
+moments, every clip in one visit and in filming order, day before sunset before night. More footage gives a
+longer video, up to the minutes of the mode; a long one has several parts, each with its own song.
 """
 import json
 import os
@@ -14,10 +15,11 @@ FRAMES_PER_CLIP = 40
 FRAMES_PER_CALL = 80
 SHOT_S = 5.0
 SHOT_GAP_S = 3.0         # two shots of one clip never touch
-SHOTS_PER_CLIP = 6       # more than this from one road gets boring
-VIEWS_PER_CLIP = 2       # of them beautiful views, so it is not road after road
+SHOTS_PER_CLIP = (6, 12) # a long ride may show more, but one road never takes over
+CLIP_S_PER_SHOT = 30.0   # one more shot for every this many seconds of a clip
+PART_S = 150.0           # a part is about this long: the length of a song
 GOOD = 3                 # of 5
-DEFAULT_MINUTES = (2, 4)
+DEFAULT_MINUTES = (2, 15)
 LIGHTS = ("day", "sunset", "night")
 SHOWS = ("wanted", "scenery", "other")
 
@@ -26,7 +28,7 @@ SCHEMA = {"type": "object", "required": ["frames"], "properties": {"frames": {"t
         "n": {"type": "integer"}, "shows": {"type": "string", "enum": list(SHOWS)},
         "light": {"type": "string", "enum": list(LIGHTS)}, "quality": {"type": "integer"}}}}}}
 
-PROMPT = """These are {count} frames of travel clips, numbered 1 to {count}. They are for a short
+PROMPT = """These are {count} frames of travel clips, numbered 1 to {count}. They are for a
 music video without talking about: {subject}. Judge every frame and return one entry for each number.
 - shows: "wanted" = {subject}, filmed while it happens. "scenery" = a wide, beautiful view (open sea, beach, sunset, mountains).
   "other" = everything else: rooms, hotels, shops, walking, parking places, traffic cones, a tree or a wall close by,
@@ -122,7 +124,8 @@ def choose(index, notes, order, most_s):
     for cid in order:
         dur, picked = index["clips"][cid]["duration"], []
         good = [m for m in notes.get(cid, []) if m["shows"] != "other" and m["quality"] >= GOOD]
-        limit = SHOTS_PER_CLIP
+        least, most = SHOTS_PER_CLIP
+        limit = int(min(most, max(least, dur / CLIP_S_PER_SHOT)))
         if not good:   # the AI was strict with this clip: a short look at its best riding is still worth it
             good, limit = [m for m in notes.get(cid, []) if m["shows"] == "wanted" and m["quality"] == GOOD - 1], 2
         if not good or dur < 2.5:
@@ -131,7 +134,7 @@ def choose(index, notes, order, most_s):
         best = sorted(good, key=lambda m: (-m["quality"], m["shows"] != "wanted", abs(m["t"] - dur / 2)))
         views = [m for m in best if m["shows"] == "scenery" and m["quality"] > GOOD]
         for m in [*best[:1], *views, *best]:
-            if m in views and sum(p["shows"] == "scenery" for p in picked) >= VIEWS_PER_CLIP:
+            if m in views and sum(p["shows"] == "scenery" for p in picked) >= limit // 3:
                 continue
             start = min(max(0.0, m["t"] - length / 2), dur - length)
             if all(abs(start - p["start"]) >= length + SHOT_GAP_S for p in picked):
@@ -142,7 +145,7 @@ def choose(index, notes, order, most_s):
         per_clip[cid] = picked
     # One shot per clip and round, so a folder with many clips shows many places.
     taken, total = {cid: [] for cid in per_clip}, 0.0
-    for i in range(SHOTS_PER_CLIP):
+    for i in range(SHOTS_PER_CLIP[1]):
         for cid, shots in sorted(per_clip.items(), key=lambda x: -x[1][i]["quality"] if i < len(x[1]) else 0):
             if i < len(shots) and total + shots[i]["end"] - shots[i]["start"] <= most_s:
                 taken[cid].append(shots[i])
@@ -158,6 +161,24 @@ def choose(index, notes, order, most_s):
             for _, _, cid, shots in sorted(visits, key=lambda v: v[:2]) for s in shots]
 
 
+def parts(scenes):
+    """Scenes cut into parts of about PART_S, never in the middle of a clip's visit."""
+    visits = []
+    for s in scenes:
+        if not visits or visits[-1][-1]["clip_id"] != s["clip_id"]:
+            visits.append([])
+        visits[-1].append(s)
+    secs = lambda group: sum(s["end"] - s["start"] for s in group)
+    count = max(1, round(secs(scenes) / PART_S))
+    out, done, goal = [[]], 0.0, secs(scenes) / count
+    for v in visits:
+        if out[-1] and len(out) < count and done + secs(v) / 2 > goal * len(out):
+            out.append([])
+        out[-1] += v
+        done += secs(v)
+    return out
+
+
 def plan(provider, index, order, mode, workspace):
     """Raw plan for ai_director. provider None: without AI."""
     subject = str((mode.get("montage") or {}).get("subject") or ", ".join(mode.get("preferred_tags") or ["travel"]))
@@ -167,4 +188,6 @@ def plan(provider, index, order, mode, workspace):
         raise RuntimeError("no fitting moments were found in the footage")
     print(f"[montage_planner] {len(scenes)} shots of {len({s['clip_id'] for s in scenes})} clip(s), "
           f"{sum(s['end'] - s['start'] for s in scenes) / 60:.1f} min")
-    return {"chapters": [{"title": mode.get("title") or "Montage", "scenes": scenes}]}
+    groups = parts(scenes)
+    return {"chapters": [{"title": (mode.get("title") or "Montage") if len(groups) == 1 else None, "scenes": g}
+                         for g in groups]}
