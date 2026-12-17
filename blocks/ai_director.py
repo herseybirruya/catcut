@@ -1358,7 +1358,7 @@ def _tell_story(provider, settings, index, speech, workspace, cfg, channel_dna, 
         index, speech, ask, workspace, language="Turkish" if settings.get("general", {}).get("language") == "tr" else "English",
         length_text=f"about {minutes[0]}-{minutes[1]} minutes for {'all episodes together' if episodes else 'the episode'}.",
         episodes_text=f"1 to {episodes[1]} episodes, only as many as the material carries." if episodes else "exactly one episode.",
-        channel=channel_dna, skip_flags=SKIP_FLAGS)
+        channel=channel_dna, skip_flags=SKIP_FLAGS, min_minutes=minutes[0])
     return raw, report, info
 
 

@@ -16,13 +16,14 @@ import re
 from pathlib import Path
 
 NOTES_FILE = "story_notes.json"
-NOTES_VERSION = 2
+NOTES_VERSION = 4
 KINDS = ("greeting", "talk", "activity", "banter", "farewell", "behind_camera", "unclear")
 NEVER_USED = ("behind_camera", "unclear")
 BATCH_SENTENCES = 260      # one notes request; longer talks are split
 MAX_SAME_SHOT = 3          # cutaways one clip may give to one episode
 SCENIC_S = 5.0             # length of a scenery break between two topics
 JOIN_GAP_S = 1.5           # consecutive sections closer than this become one scene
+SECOND_LOOK_SHARE = 0.8    # a story under this share of the wished length is looked at once more
 MAX_CUT_SHARE = 0.25       # the last check may remove at most this share of an episode
 DATE_RE = re.compile(r"(20\d{2})[-_]?(\d{2})[-_]?(\d{2})[-_ T]?(\d{2})[-_.]?(\d{2})[-_.]?(\d{2})")
 
@@ -61,11 +62,15 @@ kind:
 - talk: they tell the viewer something (experience, prices, advice, opinion)
 - activity: something is happening or being shown (walking somewhere, eating, riding, a room tour)
 - banter: jokes or playful talk between them that is fun to watch
-- farewell: they close the video (thanks, goodbye, "that's all for today")
+- farewell: they close the video (thanks, goodbye, "that's all for today"), with the last tips that belong to it. It ends
+  there: what follows about the recording, its sound or music, or copyright is a new behind_camera section
 - behind_camera: not meant for the viewer: setting up the camera or sound, "are we recording", what to edit later,
   private talk before the greeting or after the farewell
 - unclear: noise, song lyrics, strangers, or text that makes no sense
-topic: what is said, max 12 words, in {language}. quality: 1 weak, 2 fine, 3 a highlight.
+topic: what is said, max 12 words, in {language}. quality: 1 weak (empty or unclear), 2 fine, 3 a highlight. What a traveller can use (prices, events, parties,
+how long to stay, how to get around, warnings) is never 1.
+folder= is the name the creator gave to the folder: it usually says where or what they filmed. Talking about another
+place does not move them there: name such a section as a memory of that place.
 concept: what this clip is as a whole, max 15 words, in {language} (example: "a walk to the shop, told on the way").
 Every sentence belongs to exactly one section. Use the given numbers and ids.
 
@@ -78,6 +83,8 @@ CHANNEL: {channel}
 {footage}
 
 Make {episodes} Each episode is a separate video that a stranger can follow.
+- place: the folder name in [] usually says where a clip was filmed, whatever they talk about in it. A title or premise
+  names the place where the clips were filmed; a meal eaten in one place is never told as part of another place.
 - subject: decide what the episode is about (one place, one day or one theme) and say it in premise. Talk about an
   earlier trip or another place never opens the episode; it comes later as a comparison, or stays out.
 - beginning: open with a greeting section followed by the next sections of the same clip, or with a section that tells
@@ -88,11 +95,22 @@ Make {episodes} Each episode is a separate video that a stranger can follow.
   greeting only at the start.
 - do not jump back and forth between clips. Go to another place or day only at a topic change.
 - length: {length} This is a wish, not a duty. Keep everything that is interesting or useful and belongs to the story;
-  leave out weak, repeated and off-topic sections. A shorter good episode beats a longer one with filler.
+  leave out weak, repeated and off-topic sections. Inside the main talk of an episode keep the sections that tell
+  something about its subject: prices, events, parties, advice. A shorter good episode beats a longer one with filler.
 - use every section at most once.
 scenic_clip_before: id of a clip from PICTURES for a short scenery break before this part, only when place or topic really
 changes; otherwise "". Not more than about one break per three minutes.
 title, premise, ending (how it closes) and why: short, in {language}."""
+
+AGAIN_NOTE = """
+
+You already made a first version. It uses {used} of the {all} minutes above:
+{before}
+These sections were left out:
+{left}
+Look at them once more. Keep the good parts of the first version. Where a left-out section belongs to an episode, put it
+in. Where left-out sections carry a story of their own (a meal, a day on the road, a trip, a market), make another
+episode of them if more than one episode is allowed. Leave out what is still weak. Answer with ALL episodes, complete."""
 
 CHECK_PROMPT = """You are the last person to check a vlog episode before it is shown. This is everything that is said in it, in
 order: number|text. A line with === marks a cut to another place in the footage.
@@ -127,6 +145,16 @@ def filmed(clip):
     """Sort key and label of when a clip was filmed: the date in its file name, else ''."""
     m = DATE_RE.search(Path(clip.get("path") or "").name)
     return "{}-{}-{} {}:{}".format(*m.groups()[:5]) if m else ""
+
+
+def folders(index):
+    """{clip id: folder name} as far as the folders tell the clips apart or name the whole shoot."""
+    parents = {cid: Path(c.get("path") or "").parent for cid, c in index["clips"].items()}
+    try:
+        root = Path(os.path.commonpath([str(p) for p in parents.values()]))
+    except ValueError:   # two drives, or no paths
+        return {cid: p.name for cid, p in parents.items()}
+    return {cid: "/".join([root.name, *p.relative_to(root).parts]).strip("/") for cid, p in parents.items()}
 
 
 def filming_order(index):
@@ -193,12 +221,12 @@ def make_notes(index, speech, ask, workspace, language):
     cache = cache if isinstance(cache, dict) else {}
     key = {cid: _signature(segs) for cid, segs in speech.items()}
     todo = [cid for cid in filming_order(index) if cid in speech and key[cid] not in cache]
-    batches = _batches(speech, todo)
+    batches, folder = _batches(speech, todo), folders(index)
     fresh = {}
     for n, batch in enumerate(batches, 1):
         print(f"[story] ({n}/{len(batches)}) reading {len(batch)} talk(s)")
         text = "\n".join(
-            f"## id={cid} filmed={filmed(index['clips'][cid]) or '?'} seen: "
+            f"## id={cid} filmed={filmed(index['clips'][cid]) or '?'} folder={folder[cid] or '?'} seen: "
             f"{index['clips'][cid].get('visual_summary') or '?'}\n" + "\n".join(
                 f"{i}|{speech[cid][i]['start']:.0f}|{speech[cid][i]['text'].strip()}" for i in range(a, b))
             for cid, a, b in batch)
@@ -229,7 +257,7 @@ def _mmss(sec):
 
 
 def _footage(index, speech, notes, sections, pictures):
-    lines = ["SECTIONS (id|length|kind|quality|topic):"]
+    lines, folder = ["SECTIONS (id|length|kind|quality|topic):"], folders(index)
     for cid in filming_order(index):
         if cid not in notes:
             continue
@@ -237,10 +265,10 @@ def _footage(index, speech, notes, sections, pictures):
         if not mine:
             continue
         n = notes[cid]
-        lines.append(f"# clip {cid} filmed {filmed(index['clips'][cid]) or '?'}: {n['concept']}")
+        lines.append(f"# clip {cid} filmed {filmed(index['clips'][cid]) or '?'} [{folder[cid]}]: {n['concept']}")
         lines += [f"{sid}|{_mmss(s['seconds'])}|{s['kind']}|{s['quality']}|{s['topic']}" for sid, s in mine]
     lines.append("PICTURES (clips without speech: id|seconds|what is seen):")
-    lines += [f"{cid}|{index['clips'][cid]['duration']:.0f}|{filmed(index['clips'][cid])} "
+    lines += [f"{cid}|{index['clips'][cid]['duration']:.0f}|{filmed(index['clips'][cid])} [{folder[cid]}] "
               f"{index['clips'][cid].get('visual_summary') or ''}" for cid in pictures]
     return "\n".join(lines)
 
@@ -272,7 +300,33 @@ def _tidy(parts, sections):
     return body + byes[-1:]
 
 
-def make_story(index, speech, notes, pictures, ask, length_text, episodes_text, channel, language):
+def _in_filming_order(parts, sections):
+    """Sections of one clip keep their order (nobody finishes a soup before opening it). The places the
+    story gave to that clip stay where they are."""
+    out = list(parts)
+    for cid in {sections[p["section"]]["clip_id"] for p in parts}:
+        at = [i for i, p in enumerate(parts) if sections[p["section"]]["clip_id"] == cid]
+        for i, p in zip(at, sorted((parts[i] for i in at), key=lambda p: sections[p["section"]]["from"])):
+            out[i] = {**p, "scenic": parts[i]["scenic"]}
+    return out
+
+
+def _add_goodbye(parts, sections):
+    """An episode that opens with a talk's greeting also closes with that talk's goodbye."""
+    if not parts or any(sections[p["section"]]["kind"] == "farewell" for p in parts):
+        return parts
+    first = sections[parts[0]["section"]]
+    bye = [sid for sid, s in sections.items() if s["kind"] == "farewell" and s["clip_id"] == first["clip_id"]]
+    if first["kind"] != "greeting" or not bye:
+        return parts
+    return parts + [{"section": bye[-1], "why": "goodbye of the same talk", "scenic": ""}]
+
+
+def _minutes(episodes, sections):
+    return sum(sections[p["section"]]["seconds"] for ep in episodes for p in ep["parts"]) / 60
+
+
+def make_story(index, speech, notes, pictures, ask, length_text, episodes_text, channel, language, min_minutes=0):
     """[{"title", "premise", "parts": [{"section", "scenic"}]}], every section at most once."""
     sections = _number_sections(index, speech, notes)
     if not sections:
@@ -280,7 +334,27 @@ def make_story(index, speech, notes, pictures, ask, length_text, episodes_text, 
     prompt = STORY_PROMPT.format(channel=channel or "-", language=language, length=length_text,
                                  episodes=episodes_text,
                                  footage=_footage(index, speech, notes, sections, pictures))
-    data = ask(prompt, STORY_SCHEMA, "story")
+    out = _episodes(ask(prompt, STORY_SCHEMA, "story"), sections, pictures)
+    total, got = sum(s["seconds"] for s in sections.values()) / 60, _minutes(out, sections)
+    if got < min(min_minutes, total) * SECOND_LOOK_SHARE:   # a small model likes to stop at the first good talk
+        print(f"[story] the first version uses {got:.0f} of {total:.0f} min, looking at the rest once more")
+        taken = {p["section"] for ep in out for p in ep["parts"]}
+        note = AGAIN_NOTE.format(
+            used=f"{got:.0f}", all=f"{total:.0f}",
+            before="\n".join(f"{ep['title']}: {', '.join(p['section'] for p in ep['parts'])}" for ep in out) or "-",
+            left="\n".join(f"{sid}|{_mmss(s['seconds'])}|{s['kind']}|{s['quality']}|{s['topic']}"
+                           for sid, s in sections.items() if sid not in taken))
+        try:
+            again = _episodes(ask(prompt + note, STORY_SCHEMA, "story"), sections, pictures)
+            out = max(out, again, key=lambda eps: _minutes(eps, sections))
+        except Exception as e:   # the first version is still a story
+            print(f"[story] NOTICE: the second look failed ({type(e).__name__}), the first version is used")
+    if not out:
+        raise RuntimeError("the story has no usable section")
+    return out, sections
+
+
+def _episodes(data, sections, pictures):
     used, out = set(), []
     for ep in data.get("episodes") or []:
         parts = []
@@ -291,13 +365,12 @@ def make_story(index, speech, notes, pictures, ask, length_text, episodes_text, 
                 scenic = str(p.get("scenic_clip_before") or "").strip()
                 parts.append({"section": sid, "why": str(p.get("why") or "")[:120],
                               "scenic": scenic if scenic in pictures else ""})
-        parts = _tidy(parts, sections)
+        parts = _add_goodbye(_tidy(_in_filming_order(parts, sections), sections), sections)
         if parts:
             out.append({"title": str(ep.get("title") or f"Part {len(out) + 1}")[:100],
                         "premise": str(ep.get("premise") or "")[:300], "parts": parts})
-    if not out:
-        raise RuntimeError("the story has no usable section")
-    return out, sections
+            used.update(p["section"] for p in parts)
+    return out
 
 
 # ---------------------------------------------------------------- 3. check, 4. shots --------
@@ -318,14 +391,21 @@ def _script(lines, speech):
     return "\n".join(out)
 
 
-def check_story(ep, lines, speech, ask, language):
-    """Drop what the last reader found, at most MAX_CUT_SHARE of the episode. Returns (lines, report)."""
+def check_story(ep, lines, speech, ask, language, sections):
+    """Drop what the last reader found, at most MAX_CUT_SHARE of the episode; a greeting or a goodbye
+    may get shorter but never disappears. Returns (lines, report)."""
     data = ask(CHECK_PROMPT.format(title=ep["title"], language=language, script=_script(lines, speech)),
                CHECK_SCHEMA, "check")
     drop = set()
     for d in data.get("drop") or []:
         a, b = _num(d.get("from"), 0), _num(d.get("to"), -1)
         rng = set(range(max(1, a), min(len(lines), b) + 1))
+        for k, p in enumerate(ep["parts"]):
+            mine = {n for n, ln in enumerate(lines, 1) if ln["part"] == k}
+            if sections[p["section"]]["kind"] == "greeting":
+                rng -= set(sorted(mine)[:2])   # "Hello. We are in X." is the opening
+            elif sections[p["section"]]["kind"] == "farewell" and mine <= drop | rng:
+                rng -= mine
         if len(drop | rng) <= max(3, MAX_CUT_SHARE * len(lines)):
             drop |= rng
     kept = [ln for n, ln in enumerate(lines, 1) if n not in drop]
@@ -383,20 +463,21 @@ def _scenes(ep, lines, shots, sections, index, speech):
 
 
 def plan(index, speech, ask, workspace, language="en", length_text="", episodes_text="one episode.", channel="",
-         skip_flags=()):
+         skip_flags=(), min_minutes=0):
     """The whole story plan: ({"chapters": [...]}, report)."""
     pictures = [cid for cid in filming_order(index) if not speech.get(cid)
                 and index["clips"][cid].get("duration", 0) >= SCENIC_S
                 and not set(skip_flags) & set(index["clips"][cid].get("flags", []))]
     notes = make_notes(index, speech, ask, workspace, language)
     print("[story] building the story")
-    episodes, sections = make_story(index, speech, notes, pictures, ask, length_text, episodes_text, channel, language)
+    episodes, sections = make_story(index, speech, notes, pictures, ask, length_text, episodes_text, channel, language,
+                                    min_minutes)
     chapters, report = [], []
     for k, ep in enumerate(episodes, 1):
         lines = _lines(ep, sections, speech)
         print(f"[story] checking episode {k}/{len(episodes)}: '{ep['title']}'")
         try:
-            lines, rep = check_story(ep, lines, speech, ask, language)
+            lines, rep = check_story(ep, lines, speech, ask, language, sections)
         except Exception as e:   # the story itself is fine: say it and go on
             print(f"[story] NOTICE: episode {k} could not be checked again ({type(e).__name__})")
             rep = {"dropped": 0, "unchecked": True}

@@ -124,3 +124,47 @@ def test_silence_stays_while_something_is_shown():
     talk, eating = cut(), cut(pauses=True)
     ai_director._tighten_speech(talk, {"c": segs}, cfg), ai_director._tighten_speech(eating, {"c": segs}, cfg)
     assert (len(talk[0]["scenes"]), len(eating[0]["scenes"])) == (2, 1)
+
+
+def test_the_ai_is_told_in_which_folder_a_clip_was_filmed(footage, tmp_path):
+    index, speech = footage
+    for cid, where in (("talk", "Island"), ("ride", "Island"), ("sea", "Island/party"), ("bad", "Island")):
+        index["clips"][cid]["path"] = f"/v/{where}/" + index["clips"][cid]["path"].split("/")[-1]
+    log = []
+    sp.plan(index, speech, _ask(log=log), tmp_path)
+    said = dict(reversed(log))
+    assert "folder=Island seen" in said["notes"] and "/v/" not in said["notes"]
+    assert "[Island/party] DJI_20260929120000_c" in said["story"] and "[Island]: sohbet" in said["story"]
+
+
+def test_the_last_check_never_removes_the_hello_or_the_whole_goodbye(footage, tmp_path):
+    check = {"drop": [{"from": 1, "to": 4, "why": ""}], "opening_ok": True, "ending_ok": True}
+    raw, _ = sp.plan(*footage, _ask(check=check), tmp_path)
+    assert raw["chapters"][0]["scenes"][0]["start"] == 16.0
+
+
+def test_an_episode_closes_with_the_goodbye_of_the_talk_that_opened_it():
+    sec = lambda kind, cid="a": {"clip_id": cid, "kind": kind}
+    sections = {"1.1": sec("greeting"), "1.2": sec("talk"), "1.3": sec("farewell"), "2.1": sec("talk", "b")}
+    add = lambda *ids: [p["section"] for p in sp._add_goodbye([{"section": i} for i in ids], sections)]
+    assert add("1.1", "1.2") == ["1.1", "1.2", "1.3"]
+    assert add("2.1") == ["2.1"] and add("1.1", "1.3") == ["1.1", "1.3"]
+
+
+def test_a_story_that_uses_little_is_looked_at_once_more(footage, tmp_path):
+    log, small = [], {"episodes": [{"title": "Ada", "premise": "", "ending": "", "parts": [part("1.2")]}]}
+    def ask(prompt, schema, step):
+        log.append(step)
+        return small if step == "story" and log.count("story") == 1 else _ask()(prompt, schema, step)
+    raw, _ = sp.plan(*footage, ask, tmp_path, min_minutes=8)
+    assert log.count("story") == 2 and {s["clip_id"] for s in raw["chapters"][0]["scenes"]} >= {"talk", "ride"}
+    log.clear()
+    sp.plan(*footage, ask, tmp_path)   # no length wished: one request
+    assert log.count("story") == 1
+
+
+def test_one_clip_is_told_in_the_order_it_was_filmed():
+    sections = {"1.1": {"clip_id": "a", "from": 0}, "1.2": {"clip_id": "a", "from": 9}, "2.1": {"clip_id": "b", "from": 0}}
+    parts = [{"section": "1.2", "scenic": ""}, {"section": "2.1", "scenic": ""}, {"section": "1.1", "scenic": "sea"}]
+    assert [(p["section"], p["scenic"]) for p in sp._in_filming_order(parts, sections)] == [
+        ("1.1", ""), ("2.1", ""), ("1.2", "sea")]
