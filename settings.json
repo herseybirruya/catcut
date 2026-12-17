@@ -18,7 +18,7 @@
     "ducking_level_percent": 20,
     "beat_sync_enabled": true,
     "mute_broll_audio": true,
-    "music_source": "hybrid",
+    "music_source": "local",
     "music_during_speech": "off",
     "mastering_enabled": true,
     "target_lufs": -14,
@@ -54,7 +54,7 @@
     "api_cache_folder": "music/api_cache"
   },
   "ai_director": {
-    "target_length": "series",
+    "target_length": "medium",
     "target_chapter_minutes": 5,
     "max_shaky_clip_seconds": 4,
     "speech_pad_before_sec": 0.15,
