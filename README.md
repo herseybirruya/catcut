@@ -83,12 +83,16 @@ choose, so the folder decides how good the story is. The free AI model does clea
 
 - **Split by topic** ("Island guide", "Breakfast at 7-Eleven"), or by day if there is no clear topic.
 - **Name the folder after the place or topic.** CatCut reads the name to know where you were filming.
+- **Name files too, if you can,** and keep the date: `DJI_20260929123427_zen_beach.MP4`. The AI then knows which beach it
+  is and shows it when you talk about it. Do it before the first draft: a renamed file counts as new.
 - **Split before the first draft.** A clip that is moved later counts as new and is processed again.
 - **To keep your originals where they are, use symbolic links, not Finder aliases** (CatCut follows links, skips
   aliases, and does not process a linked clip twice). macOS / Linux:
   `ln -s "/full/path/clip.MP4" "/full/path/My topic/"`
 - **Say hello and goodbye on camera.** CatCut cannot invent an opening that was not filmed.
-- **Avoid loud music while you talk.** CatCut cannot remove music from a recording, and it can bring a copyright claim.
+- **Avoid loud music while you talk.** CatCut cannot remove music from a recording, and it can bring a copyright
+  claim. Free tools such as [Demucs](https://github.com/adefossez/demucs) can take music out from behind a voice, but a
+  song with a *singer* often stays audible, because the singer is a voice too. A quiet place is the only sure way.
 
 More on filming and splitting: [docs/cekim-rehberi.md](docs/cekim-rehberi.md) (Turkish).
 
