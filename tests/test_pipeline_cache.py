@@ -414,3 +414,16 @@ def test_missing_shared_broll_folder_is_said_and_skipped(project, monkeypatch, t
     index = proxy_maker.run({"general": {"shared_broll_folder": str(tmp_path / "yok")}}, TALK, raw, ws, {"clips": {}})
     assert len(index["clips"]) == 1 and "shared B-roll folder not found" in capsys.readouterr().out
     assert proxy_maker.shared_folder({"general": {"shared_broll_folder": str(raw)}}, TALK, raw) is None
+
+
+def test_useall_in_a_shortcut_name_marks_the_same_clip_without_new_analysis(project, monkeypatch, tmp_path):
+    ws, raw, shared, _ = _shared(project, monkeypatch, tmp_path)
+    index = proxy_maker.run({}, TALK, shared, ws, {"clips": {}})
+    cid = next(k for k, c in index["clips"].items() if Path(c["path"]).name == "zenbeach.mp4")
+    folder = tmp_path / "konu"
+    folder.mkdir()
+    (folder / "sahil yuruyusu useall.mp4").symlink_to(shared / "zenbeach.mp4")
+    index = proxy_maker.run({}, TALK, folder, ws, index)
+    assert list(index["clips"]) == [cid] and index["clips"][cid]["use_all"] is True  # same id: nothing redone
+    index = proxy_maker.run({}, TALK, shared, ws, index)   # its plain name elsewhere: an ordinary clip again
+    assert "use_all" not in index["clips"][cid]

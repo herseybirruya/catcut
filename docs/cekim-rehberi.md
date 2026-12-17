@@ -63,6 +63,10 @@ sırasını bu tarihten anlar.
 - Her görüntü 8-10 saniye, kamera sabit ya da çok yavaş. Çekerken konuşma.
 - Her yer için bir geniş manzara yeter, genel sohbetin arasına o girer.
 - Her cümlenin üstüne görüntü gerekmez. Yüzünüz de iyi görüntüdür.
+- **Bütün kullanılsın istediğin çekim:** sahile yürüyüş gibi zaten kesilmesi gerekmeyen sinematik bir görüntüyse
+  dosya adının sonuna `useall` ekle: `DJI_20260929101559_sahil_useall.MP4`. CatCut onu parçalamaz, en yakın konu
+  geçişinde baştan sona, müzikle tek parça oynatır. Kısayolun adına yazman da yeter. Uzun bir videoya yazarsan
+  taslak da o kadar uzar.
 
 ## 6. Taslaktan önce 1 dakikalık kontrol
 

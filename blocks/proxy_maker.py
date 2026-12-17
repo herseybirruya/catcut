@@ -11,6 +11,7 @@ a file that fails on VideoToolbox is retried once with libx264.
 import hashlib
 import json
 import os
+import re
 import subprocess
 import sys
 import time
@@ -21,6 +22,7 @@ from blocks import color
 VIDEO_EXTS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi"}  # matched case-insensitively
 OTHER_VIDEO_EXTS = {".mts", ".m2ts", ".3gp", ".wmv", ".mpg", ".mpeg", ".insv"}  # named, not used
 DEFAULT_FPS = 30
+USE_ALL_RE = re.compile(r"(?<![^\W\d_])use[_ -]?all(?![^\W\d_])", re.I)  # in a file name: show this picture whole, uncut
 PROGRESS_EVERY_S = 3  # a big file says how far it is this often
 _ENCODER = None    # probed once per process: "h264_videotoolbox" or "libx264"
 _CFR = None        # ["-fps_mode", "cfr"] (FFmpeg >= 5.1) or the legacy ["-vsync", "cfr"]
@@ -226,7 +228,7 @@ def run(settings, mode, input_dir, workspace, index):
     total = len(files)
     cache, seen, unread, short = load_clip_cache(workspace), set(), [], []
     for i, src in enumerate(files, 1):
-        src = src.resolve()
+        shown, src = src.name, src.resolve()  # shown: the name in the folder (a shortcut's own)
         step = f"({i}/{total})"  # parsed by the UI progress bar
         # Stable ID from the absolute path so re-runs hit the cache.
         clip_id = hashlib.sha1(str(src).encode()).hexdigest()[:10]
@@ -283,6 +285,10 @@ def run(settings, mode, input_dir, workspace, index):
             entry["shared"] = True
         else:
             entry.pop("shared", None)
+        if USE_ALL_RE.search(shown) or USE_ALL_RE.search(src.name):  # "useall" in the name: one whole picture
+            entry["use_all"] = True
+        else:
+            entry.pop("use_all", None)
         entry.setdefault("tags", [])  # filled later by media_tagger
         flags = set(entry.get("flags", []))
         if cfg["auto_flag_bad_clips"]:

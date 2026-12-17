@@ -185,3 +185,38 @@ def test_the_ai_sees_the_name_of_a_picture(footage, tmp_path):
     sp.plan(index, speech, _ask(log=log), tmp_path, skip_flags={"pocket_shot"})
     said = dict(log)
     assert 'named "zenbeach"' in said["story"] and 'named "zenbeach"' in said["shots"]
+
+
+def _run_director(index, monkeypatch, tmp_path, shots=(), log=None):
+    class Provider:
+        def ask_json(self, prompt, schema, models=None):
+            step = {id(sp.NOTES_SCHEMA): "notes", id(sp.STORY_SCHEMA): "story",
+                    id(sp.CHECK_SCHEMA): "check", id(sp.SHOTS_SCHEMA): "shots"}[id(schema)]
+            return _ask(shots=list(shots), log=log)(prompt, schema, step), (models or ["lite"])[0]
+    monkeypatch.setattr("providers.get_provider", lambda settings, name=None: Provider())
+    ai_director.run({"ai_director": {"target_length": "series"}},
+                    {"id": "m", "speech_dominant": True, "pipeline": ["transcriber"]}, None, tmp_path, index)
+    plan = json.loads((tmp_path / "edit_plan.json").read_text(encoding="utf-8"))
+    return [s for ch in plan["chapters"] for s in ch["scenes"]]
+
+
+def test_a_useall_picture_plays_whole_once_and_is_never_cut_into_cutaways(footage, tmp_path, monkeypatch):
+    index, _ = footage
+    walk = _clip("DJI_20260929110000_sahil_useall", 42, [{"start": 3, "end": 6, "text": "bak bak deniz çok güzel"}] * 1)
+    index["clips"]["walk"] = {**walk, "use_all": True}   # (a few words in it: still a picture)
+    log = []
+    scenes = _run_director(index, monkeypatch, tmp_path, [{"line": 12, "clip": "walk"}], log)
+    whole = [s for s in scenes if s["clip_id"] == "walk"]
+    assert len(whole) == 1 and whole[0]["role"] == "b_roll"
+    assert (whole[0]["start"], whole[0]["end"]) == (0.0, 42.0)          # longer than the 18 s B-roll cap
+    assert not [o for s in scenes for o in s.get("overlays", []) if o["clip_id"] == "walk"]
+    shots_prompt = next(p for s, p in log if s == "shots")
+    assert "\nwalk|" not in shots_prompt
+
+
+def test_a_useall_picture_the_story_chose_as_a_break_is_not_shown_twice(footage, tmp_path):
+    index, speech = footage
+    index["clips"]["sea"]["use_all"] = True
+    raw, _ = sp.plan(index, speech, _ask(), tmp_path, skip_flags={"pocket_shot"})
+    sea = [s for s in raw["chapters"][0]["scenes"] if s["clip_id"] == "sea"]
+    assert len(sea) == 1 and (sea[0]["start"], sea[0]["end"]) == (0.0, 60.0) and sea[0]["use_all"]

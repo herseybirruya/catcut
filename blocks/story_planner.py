@@ -454,14 +454,20 @@ def choose_shots(lines, index, speech, pictures, ask):
     return out
 
 
-def _scenes(ep, lines, shots, sections, index, speech):
-    """Scenes in ai_director's raw plan format. `shots` of a scene: [[second in the clip, clip id]]."""
+def _scenes(ep, lines, shots, sections, index, speech, whole=(), placed=None):
+    """Scenes in ai_director's raw plan format. `shots` of a scene: [[second in the clip, clip id]].
+    whole: "useall" clips; one chosen as a scenery break plays whole, once (placed collects them)."""
+    placed = set() if placed is None else placed
     scenes, prev, seen = [], None, {}
     for n, ln in enumerate(lines, 1):
         g, cid = speech[ln["clip_id"]][ln["i"]], ln["clip_id"]
         part = ep["parts"][ln["part"]]
         new_part = prev is None or prev["part"] != ln["part"]
-        if new_part and part["scenic"] and prev is not None:
+        if new_part and part["scenic"] and prev is not None and part["scenic"] in whole:
+            if part["scenic"] not in placed:  # "useall": the whole clip, once
+                placed.add(part["scenic"])
+                scenes.append(_whole(part["scenic"], index))
+        elif new_part and part["scenic"] and prev is not None:
             v, k = index["clips"][part["scenic"]], seen.get(part["scenic"], 0)
             seen[part["scenic"]] = k + 1
             a = min(max(0.0, v["duration"] * (0.3 + 0.25 * k)), max(0.0, v["duration"] - SCENIC_S))
@@ -484,12 +490,35 @@ def _scenes(ep, lines, shots, sections, index, speech):
     return scenes
 
 
+def _whole(cid, index):
+    """A "useall" clip as one uncut B-roll scene."""
+    return {"clip_id": cid, "start": 0.0, "end": round(index["clips"][cid]["duration"], 2),
+            "role": "b_roll", "use_all": True, "reason": "whole picture (useall)"}
+
+
+def _insert_whole(chapters, cid, index):
+    """Put a "useall" clip before the talk filmed closest to it, at a topic change (a chapter's
+    start only when there is no topic change at all)."""
+    order = {c: n for n, c in enumerate(filming_order(index))}
+    at = order.get(cid, 0)
+    spots = [(k, i) for k, ch in enumerate(chapters) for i, s in enumerate(ch["scenes"])
+             if s["role"] == "a_roll" and i > 0 and ch["scenes"][i - 1]["role"] == "a_roll"
+             and ch["scenes"][i - 1].get("reason") != s.get("reason")]
+    spots = spots or [(k, 0) for k, ch in enumerate(chapters) if ch["scenes"]]
+    if not spots:
+        return
+    k, i = min(spots, key=lambda x: (abs(order.get(chapters[x[0]]["scenes"][x[1]]["clip_id"], 0) - at), x))
+    chapters[k]["scenes"].insert(i, _whole(cid, index))
+
+
 def plan(index, speech, ask, workspace, language="en", length_text="", episodes_text="one episode.", channel="",
          skip_flags=(), min_minutes=0):
     """The whole story plan: ({"chapters": [...]}, report)."""
     pictures = [cid for cid in filming_order(index) if not speech.get(cid)
                 and index["clips"][cid].get("duration", 0) >= SCENIC_S
                 and not set(skip_flags) & set(index["clips"][cid].get("flags", []))]
+    whole = [cid for cid in pictures if index["clips"][cid].get("use_all")]
+    placed = set()
     notes = make_notes(index, speech, ask, workspace, language)
     print("[story] building the story")
     episodes, sections = make_story(index, speech, notes, pictures, ask, length_text, episodes_text, channel, language,
@@ -504,13 +533,19 @@ def plan(index, speech, ask, workspace, language="en", length_text="", episodes_
             print(f"[story] NOTICE: episode {k} could not be checked again ({type(e).__name__})")
             rep = {"dropped": 0, "unchecked": True}
         try:
-            shots = choose_shots(lines, index, speech, pictures, ask)
+            shots = choose_shots(lines, index, speech, [c for c in pictures if c not in whole], ask)
         except Exception as e:
             print(f"[story] NOTICE: no pictures could be chosen for episode {k} ({type(e).__name__})")
             shots = {}
         rep.update(title=ep["title"], premise=ep["premise"], shots=len(shots))
         print(f"[story] episode {k}: {rep['dropped']} sentence(s) removed, {len(shots)} picture(s) chosen. "
               f"{rep.get('summary', '')}")
-        chapters.append({"title": ep["title"], "scenes": _scenes(ep, lines, shots, sections, index, speech)})
+        chapters.append({"title": ep["title"], "scenes": _scenes(ep, lines, shots, sections, index, speech, whole, placed)})
         report.append(rep)
+    for cid in whole:  # not chosen as a scenery break: at the topic change nearest to when it was filmed
+        if cid not in placed:
+            _insert_whole(chapters, cid, index)
+    if whole:
+        print(f"[story] {len(whole)} \"useall\" picture(s) shown whole: "
+              + ", ".join(Path(index['clips'][c].get('path') or c).name for c in whole))
     return {"chapters": chapters}, report

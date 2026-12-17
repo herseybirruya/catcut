@@ -718,6 +718,8 @@ def _clean(raw, index, cfg, speech, use_speech, single_chapter, external_intro=F
                 scenes[-1]["shots"] = s["shots"]
             if s.get("pauses"):
                 scenes[-1]["pauses"] = True
+            if s.get("use_all") and role == "b_roll":  # "useall" in the file name: kept whole
+                scenes[-1]["use_all"] = True
         if scenes:
             n = len(chapters) + 1
             chapters.append({"chapter_id": n, "title": ch.get("title") or f"Chapter {n}",
@@ -1804,7 +1806,7 @@ def validate_edit_plan(plan, index, cfg, speech=None, vlog=False):
                 fixes.append(f"{sid}: {s['role']} was muted -> audio restored")
             if vlog and s["role"] == "b_roll":
                 room, length = cap - run, s["end"] - s["start"]
-                if length > room + 1e-6 and not s.get("key_shot"):
+                if length > room + 1e-6 and not s.get("key_shot") and not s.get("use_all"):
                     if room < min_b:
                         fixes.append(f"{sid}: dropped (B-roll run > {cap:g}s)")
                         continue
@@ -1860,8 +1862,8 @@ def validate_edit_plan(plan, index, cfg, speech=None, vlog=False):
                              f"dropped ({total:.1f}s < {min_b:g}s floor)")
         if vlog:  # a standalone B-roll block too short for music would be a silent gap
             for i0, i1 in reversed(_broll_blocks(kept)):
-                if any(x.get("key_shot") for x in kept[i0:i1]):
-                    continue  # user-starred: never pruned
+                if any(x.get("key_shot") or x.get("use_all") for x in kept[i0:i1]):
+                    continue  # user-starred or "useall": never pruned
                 if _secs(kept[i0:i1]) < MUSIC_MIN_S:
                     fixes.append(f"{kept[i0].get('scene_id', '?')}: dropped (standalone B-roll "
                                  f"< {MUSIC_MIN_S:g}s would be silent)")
@@ -2132,7 +2134,8 @@ def run(settings, mode, input_dir, workspace, index):
     if use_speech:
         for cid, c in index["clips"].items():
             # a clip of the shared B-roll folder (proxy_maker) is a picture, never a talk
-            if "duration" in c and not SKIP_FLAGS & set(c.get("flags", [])) and not c.get("shared"):
+            if "duration" in c and not SKIP_FLAGS & set(c.get("flags", [])) and not c.get("shared") \
+                    and not c.get("use_all"):  # "useall" in the file name: a whole picture
                 segs = _usable_speech(c)
                 if segs:
                     speech[cid] = segs
