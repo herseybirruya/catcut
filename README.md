@@ -25,7 +25,7 @@ complicated multi-track timeline.
 | What | Notes |
 |---|---|
 | **Python 3.10+** | [python.org/downloads](https://www.python.org/downloads/) |
-| **FFmpeg** (with `ffprobe`) | macOS: `brew install ffmpeg ffmpeg-full` (the second one burns subtitles into Reels) · Windows: `winget install Gyan.FFmpeg` · Linux: `sudo apt install ffmpeg` |
+| **FFmpeg** (with `ffprobe`) | macOS: `brew install ffmpeg ffmpeg-full` (the second one burns subtitles into Reels; no `brew` yet? install [Homebrew](https://brew.sh) first with the one line on its home page) · Windows: `winget install Gyan.FFmpeg` · Linux: `sudo apt install ffmpeg` |
 | **Free Gemini API key** | Get one at [aistudio.google.com/apikey](https://aistudio.google.com/apikey) |
 
 macOS on Apple Silicon gets hardware-accelerated encoding (VideoToolbox) and fast local
@@ -40,25 +40,40 @@ subtitles) and tells you how to fix anything missing before the server starts.
 
 ## Quickstart (macOS, Windows, Linux)
 
-**1. Get the code and install the dependencies**
+**1. Get the code and install the dependencies (once)**
+
+Get the code in one of two ways:
+
+- **With git** (recommended, updates are one command): `git clone https://github.com/herseybirruya/catcut.git`
+  and later `git pull` inside the folder to update.
+- **Without git:** on the GitHub page click the green **<> Code** button, then **Download ZIP**, and unzip it.
+  For a new version, download the ZIP again and move `.env` and the `workspace` folder (your key and your
+  projects) from the old folder into the new one.
+
+Then open a terminal in that folder (on a Mac: right-click the folder in Finder → **New Terminal at Folder**)
+and run:
 
 ```bash
-git clone https://github.com/herseybirruya/catcut.git
-cd catcut
-python -m venv .venv
-# macOS / Linux:
+# macOS / Linux (on a Mac, `python` alone often does not exist: type python3)
+python3 -m venv .venv
 source .venv/bin/activate
-# Windows (PowerShell):
-.venv\Scripts\Activate.ps1
+python -m pip install -r requirements.txt
 
+# Windows (PowerShell)
+py -m venv .venv
+.venv\Scripts\Activate.ps1
 python -m pip install -r requirements.txt
 ```
 
-**2. Start CatCut**
+It takes a few minutes. If the last line says `Successfully installed ...`, it worked.
+
+**2. Start CatCut** (every time)
 
 ```bash
-python start.py
+python3 start.py
 ```
+
+(On Windows: `py start.py`. It finds the `.venv` by itself, no need to activate it again.)
 
 On a Mac you can double-click `CatCut.command` in Finder instead. If macOS refuses to open it the
 first time, choose **Open Anyway** in System Settings → Privacy & Security. Use Chrome, or Safari 16.4 or newer.
