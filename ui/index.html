@@ -218,6 +218,7 @@
   .mbox { width: min(860px, 100%); background: var(--card); border: 1px solid var(--line); border-radius: 16px; padding: 14px; box-shadow: 0 30px 80px rgba(0,0,0,.6); }
   .mhead { display: flex; align-items: center; gap: 12px; margin-bottom: 10px; font-size: 0.8125rem; color: var(--muted); }
   .mhead b { color: var(--ink); font-weight: 600; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mhead .star-btn.t-rm { color: var(--coral); border-color: var(--coral); }
   .mhead .star-btn { background: transparent; border: 1px solid var(--line); color: var(--muted); padding: 5px 11px; border-radius: 9px; font-size: .8rem; font-weight: 600; white-space: nowrap; }
   .mhead .star-btn:hover { border-color: #ffc15e; color: #ffc15e; }
   .mhead .star-btn.on { border-color: #ffc15e; color: #ffc15e; background: rgba(255,193,94,.12); }
@@ -683,7 +684,7 @@
 <div id="imodal" aria-hidden="true"><img id="imodal-img" alt=""></div>
 <div id="tune" aria-hidden="true">
   <div class="mbox">
-    <div class="mhead"><b id="ttitle"></b><button class="star-btn" id="t-star"></button><button class="ghost" id="tclose" data-i="close"></button></div>
+    <div class="mhead"><b id="ttitle"></b><button class="star-btn t-rm" id="t-rm"></button><button class="star-btn" id="t-star"></button><button class="ghost" id="tclose" data-i="close"></button></div>
     <div class="ttop">
     <div class="tvwrap" id="tvwrap"><video id="tvideo" playsinline preload="metadata"></video></div>
     <div id="tbarwrap">
@@ -889,6 +890,8 @@ const L = {
   nb_front: ["← Öne Taşı", "← Move Earlier"], nb_back: ["Sonraya Taşı →", "Move Later →"],
   nb_front_t: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"], nb_front_t0: ["Bu sahneyi bir önceki sahnenin önüne al", "Place this scene before the previous scene"],
   nb_back_t: ["Bu sahneyi bir sonraki sahnenin arkasına al", "Place this scene after the next scene"],
+  t_rm_done: ["✂️ Sahne çıkarılacaklara eklendi. Videoyu yeniden oluşturunca gider; “Geri Al” ile vazgeçebilirsin.", "✂️ Scene marked for removal. It goes when you render again; “Undo” brings it back."],
+  t_rm_back: ["Sahne geri alındı, videoda kalacak.", "Scene kept, it stays in the video."],
   nb_rm: ["✂️ Bu Sahneyi Çıkar", "✂️ Remove This Scene"], nb_tune: ["🔧 İnce Ayar", "🔧 Fine-Tune"], undo_back: ["Geri Al", "Undo"],
   moved: ["Sahne taşındı • Toplu render için hazır", "Scene moved • Ready for batch render"], move_stale: ["Bu sahne planda değişti — önce bekleyen değişiklikleri renderla", "This scene changed in the plan — render pending changes first"],
   undo: ["↶ Önceki Plana Dön", "↶ Restore Previous Plan"], undo_long: ["↶ Önceki Plana Dön (Geri Al)", "↶ Restore Previous Plan (Undo)"], cancel: ["Vazgeç", "Cancel"],
@@ -2319,6 +2322,7 @@ function openTune() {
   const v = $("tvideo");
   $("ttitle").textContent = `${t("t_title")} · ${T.ctx.scene_id} · ${T.ctx.role || ""}`;
   updateTStar();
+  $("t-rm").textContent = excluded.has(T.id) ? t("undo_back") : t("nb_rm");
   $("tune").classList.add("open");
   T.ws = T.ctx.win_start; T.we = T.ctx.win_end; T.stopAt = null;
   v.src = "/api/proxy/" + encodeURIComponent(T.ctx.clip_id);
@@ -2716,6 +2720,13 @@ $("t-apply").addEventListener("click", () => tSave(true));
 $("tclose").addEventListener("click", closeTune);
 // click the picture = play/pause (same as the ▶/⏸ button)
 $("tvideo").addEventListener("click", () => { if (T) $("t-pp").click(); });
+$("t-rm").addEventListener("click", () => {
+  if (!T) return;
+  const id = T.id, off = !excluded.has(id);
+  off ? excluded.add(id) : excluded.delete(id);
+  confirming = false; closeTune(); renderScenes(); updateNow();
+  toast(t(off ? "t_rm_done" : "t_rm_back"), "good");
+});
 function updateTStar() {
   const c = T && clips.find(x => x.id === T.ctx.clip_id), b = $("t-star");
   b.classList.toggle("on", !!(c && c.starred));
