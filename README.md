@@ -184,6 +184,9 @@ your folder ──► proxy_maker ─► transcriber ─► media_tagger ─► 
 - `orchestrator.py` runs the blocks listed in `modes/<mode>.json`, in order (0 LLM tokens).
 - All blocks share two JSON files in `workspace/`: `media_index.json` (per-clip metadata,
   transcripts, tags, quality flags) and `edit_plan.json` (the scene cards).
+- For talking videos `blocks/story_planner.py` builds the story first (opening, topics, closing) and
+  adds pictures afterwards; a draft is never padded to reach the chosen length. How to film and split
+  footage for it: [docs/cekim-rehberi.md](docs/cekim-rehberi.md) (Turkish).
 - Every block declares its settings and their defaults in a `SETTINGS_SCHEMA`; `settings.json` holds
   the values you changed.
 - Proxies live in `workspace/proxies/` and can be removed with one click. Your 4K originals are
