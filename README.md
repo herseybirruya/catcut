@@ -109,7 +109,7 @@ choose, so the folder decides how good the story is. The free AI model does clea
   claim. Free tools such as [Demucs](https://github.com/adefossez/demucs) can take music out from behind a voice, but a
   song with a *singer* often stays audible, because the singer is a voice too. A quiet place is the only sure way.
 
-More on filming and splitting: [docs/cekim-rehberi.md](docs/cekim-rehberi.md) (Turkish).
+More on filming and splitting: [docs/shooting-guide.md](docs/shooting-guide.md).
 
 ## What CatCut is for (and what it is not)
 
@@ -241,7 +241,7 @@ your folder ──► proxy_maker ─► transcriber ─► media_tagger ─► 
   transcripts, tags, quality flags) and `edit_plan.json` (the scene cards).
 - For talking videos `blocks/story_planner.py` builds the story first (opening, topics, closing) and
   adds pictures afterwards; a draft is never padded to reach the chosen length. How to film and split
-  footage for it: [docs/cekim-rehberi.md](docs/cekim-rehberi.md) (Turkish).
+  footage for it: [docs/shooting-guide.md](docs/shooting-guide.md).
 - Every block declares its settings and their defaults in a `SETTINGS_SCHEMA`; `settings.json` holds
   the values you changed.
 - Proxies live in `workspace/proxies/` and can be removed with one click. Your 4K originals are
